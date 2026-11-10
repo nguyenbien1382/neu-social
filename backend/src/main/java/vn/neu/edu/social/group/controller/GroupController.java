@@ -1,0 +1,92 @@
+package vn.neu.edu.social.group.controller;
+
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import vn.neu.edu.social.auth.security.AuthUser;
+import vn.neu.edu.social.common.ApiResponse;
+import vn.neu.edu.social.common.CursorPage;
+import vn.neu.edu.social.common.PageResponse;
+import vn.neu.edu.social.group.dto.GroupDocumentItem;
+import vn.neu.edu.social.group.dto.GroupRequest;
+import vn.neu.edu.social.group.dto.GroupResponse;
+import vn.neu.edu.social.group.entity.MemberStatus;
+import vn.neu.edu.social.group.service.GroupService;
+import vn.neu.edu.social.post.dto.PostRequest;
+import vn.neu.edu.social.post.dto.PostResponse;
+import vn.neu.edu.social.post.service.PostService;
+
+@RestController
+@RequestMapping("/api/groups")
+@RequiredArgsConstructor
+public class GroupController {
+
+    private final GroupService groupService;
+    private final PostService postService;
+
+    @PostMapping
+    public ApiResponse<GroupResponse> create(@AuthenticationPrincipal AuthUser user,
+                                             @Valid @RequestBody GroupRequest req) {
+        return ApiResponse.ok(groupService.create(user, req));
+    }
+
+    @GetMapping
+    public ApiResponse<PageResponse<GroupResponse>> discover(@AuthenticationPrincipal AuthUser user,
+                                                             @RequestParam(required = false) String q,
+                                                             @RequestParam(required = false) Long courseId,
+                                                             @RequestParam(required = false) Long majorId,
+                                                             @RequestParam(required = false) Short cohort,
+                                                             @RequestParam(defaultValue = "0") int page,
+                                                             @RequestParam(defaultValue = "12") int size) {
+        return ApiResponse.ok(groupService.discover(user, q, courseId, majorId, cohort, page, cap(size)));
+    }
+
+    @GetMapping("/mine")
+    public ApiResponse<PageResponse<GroupResponse>> mine(@AuthenticationPrincipal AuthUser user,
+                                                         @RequestParam(defaultValue = "JOINED") MemberStatus status,
+                                                         @RequestParam(defaultValue = "0") int page,
+                                                         @RequestParam(defaultValue = "12") int size) {
+        return ApiResponse.ok(groupService.mine(user, status, page, Math.max(1, Math.min(size, 100))));
+    }
+
+    @GetMapping("/{id:\\d+}")
+    public ApiResponse<GroupResponse> get(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        return ApiResponse.ok(groupService.get(user, id));
+    }
+
+    @PutMapping("/{id:\\d+}")
+    public ApiResponse<GroupResponse> update(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
+                                             @Valid @RequestBody GroupRequest req) {
+        return ApiResponse.ok(groupService.update(user, id, req));
+    }
+
+    @DeleteMapping("/{id:\\d+}")
+    public ApiResponse<Void> delete(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        groupService.delete(user, id);
+        return ApiResponse.ok(null);
+    }
+
+    @GetMapping("/{id:\\d+}/posts")
+    public ApiResponse<CursorPage<PostResponse>> posts(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
+                                                       @RequestParam(required = false) Long before,
+                                                       @RequestParam(defaultValue = "10") int size) {
+        return ApiResponse.ok(postService.groupPosts(user, id, before, Math.max(1, Math.min(size, 30))));
+    }
+
+    @PostMapping("/{id:\\d+}/posts")
+    public ApiResponse<PostResponse> createPost(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
+                                                @Valid @RequestBody PostRequest req) {
+        return ApiResponse.ok(postService.createInGroup(user, id, req));
+    }
+
+    @GetMapping("/{id:\\d+}/documents")
+    public ApiResponse<PageResponse<GroupDocumentItem>> documents(@AuthenticationPrincipal AuthUser user,
+                                                                  @PathVariable Long id,
+                                                                  @RequestParam(defaultValue = "0") int page,
+                                                                  @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(groupService.documents(user, id, page, cap(size)));
+    }
+
+    private int cap(int size) { return Math.max(1, Math.min(size, 50)); }
+}

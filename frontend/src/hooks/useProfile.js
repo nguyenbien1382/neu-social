@@ -1,0 +1,28 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { catalogApi, profileApi } from '../api/profileApi';
+import { useAuth } from '../context/AuthContext';
+
+export const useProfile = (id) =>
+  useQuery({ queryKey: ['profile', Number(id)], queryFn: () => profileApi.get(id) });
+
+export const useMyProfile = () =>
+  useQuery({ queryKey: ['profile', 'me'], queryFn: profileApi.getMine });
+
+export const useFaculties = () =>
+  useQuery({ queryKey: ['faculties'], queryFn: catalogApi.faculties, staleTime: Infinity });
+
+export const useMajors = () =>
+  useQuery({ queryKey: ['majors'], queryFn: catalogApi.majors, staleTime: Infinity });
+
+export function useUpdateProfile() {
+  const queryClient = useQueryClient();
+  const { updateUser } = useAuth();
+  return useMutation({
+    mutationFn: profileApi.updateMine,
+    onSuccess: (profile) => {
+      queryClient.setQueryData(['profile', 'me'], profile);
+      queryClient.setQueryData(['profile', profile.id], profile);
+      updateUser({ fullName: profile.fullName, avatarUrl: profile.avatarUrl });
+    },
+  });
+}

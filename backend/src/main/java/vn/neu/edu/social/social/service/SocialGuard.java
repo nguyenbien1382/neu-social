@@ -1,0 +1,68 @@
+package vn.neu.edu.social.social.service;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import vn.neu.edu.social.auth.entity.AccountStatus;
+import vn.neu.edu.social.auth.repository.AccountRepository;
+import vn.neu.edu.social.common.AppException;
+import vn.neu.edu.social.social.entity.BlockId;
+import vn.neu.edu.social.social.entity.FriendshipStatus;
+import vn.neu.edu.social.social.repository.BlockRepository;
+import vn.neu.edu.social.social.repository.FriendshipRepository;
+
+@Component
+@RequiredArgsConstructor
+public class SocialGuard {
+
+    private final AccountRepository accountRepository;
+    private final FriendshipRepository friendshipRepository;
+    private final BlockRepository blockRepository;
+
+    public boolean areFriends(Long a, Long b) {
+        // A friendship is kept while one side blocks the other, but it does not count until unblocked
+        return !a.equals(b)
+                && friendshipRepository.existsBetweenWithStatus(a, b, FriendshipStatus.ACCEPTED)
+                && !isBlocked(a, b);
+    }
+
+    /** Did blocker block blocked? (one direction) */
+    public boolean hasBlocked(Long blocker, Long blocked) {
+        return blockRepository.existsById(new BlockId(blocker, blocked));
+    }
+
+    /** Is there a block between a and b, in either direction? */
+    public boolean isBlocked(Long a, Long b) {
+        return blockRepository.existsEitherWay(a, b);
+    }
+
+    public boolean isActive(Long accountId) {
+        return accountRepository.findById(accountId)
+                .map(a -> a.getStatus() == AccountStatus.ACTIVE)
+                .orElse(false);
+    }
+
+    public void requireActive(Long accountId) {
+        if (!isActive(accountId)) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Tài khoản của bạn hiện không thể thực hiện thao tác này");
+        }
+    }
+
+    /**
+     * Checks that "me" may interact with target: not myself, target exists and is ACTIVE,
+     * and no block in either direction.
+     */
+    public void requireReachable(Long me, Long targetId) {
+        if (me.equals(targetId)) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "Không thể thực hiện thao tác này với chính mình");
+        }
+        // old: boolean active = accountRepository.findById(targetId).map(a -> a.getStatus() == AccountStatus.ACTIVE).orElse(false);
+        boolean active = isActive(targetId);
+        if (!active || hasBlocked(targetId, me)) {
+            throw new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng");
+        }
+        if (hasBlocked(me, targetId)) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "Bạn đã chặn người dùng này");
+        }
+    }
+}

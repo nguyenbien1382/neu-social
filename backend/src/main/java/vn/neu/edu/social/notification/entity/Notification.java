@@ -1,0 +1,45 @@
+package vn.neu.edu.social.notification.entity;
+
+import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import org.hibernate.annotations.CreationTimestamp;
+
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "notifications")
+@Getter @Setter @NoArgsConstructor
+public class Notification {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "recipient_id", nullable = false)
+    private Long recipientId;
+
+    @Column(name = "actor_id")
+    private Long actorId;                // null for system notifications (Phase 9)
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private NotificationType type;
+
+    @Column(name = "target_type", length = 30)
+    private String targetType;           // USER, POST, COMMENT, GROUP, CONVERSATION...
+
+    @Column(name = "target_id")
+    private Long targetId;
+
+    @Column(nullable = false, length = 500)
+    private String content;
+
+    @Column(name = "is_read", nullable = false)
+    private boolean read = false;
+
+    @CreationTimestamp
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
+}

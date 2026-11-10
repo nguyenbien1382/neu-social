@@ -1,0 +1,210 @@
+import { useEffect, useState } from 'react';
+import {
+  Alert, Box, Button, Chip, Dialog, Divider, IconButton, List, ListItem,
+  ListItemIcon, ListItemText, Stack, Typography,
+} from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import InsertDriveFileIcon from '@mui/icons-material/InsertDriveFile';
+import { fileApi } from '../../api/fileApi';
+import { formatRelative } from '../../utils/time';
+import { formatSize, POST_VISIBILITY } from '../../utils/format';
+import CommentSection from './CommentSection';
+import { AuthorAvatar, AuthorLink } from './Author';
+
+const PREVIEW_LENGTH = 400;
+
+const ARROW_SX = {
+  position: 'absolute', top: '50%', transform: 'translateY(-50%)',
+  color: '#fff', bgcolor: 'rgba(0,0,0,0.5)', '&:hover': { bgcolor: 'rgba(0,0,0,0.7)' },
+};
+
+export default function PostContent({ post, full = false }) {
+  const [expanded, setExpanded] = useState(full);
+  const images = post.attachments.filter((a) => a.fileType === 'IMAGE');
+  const documents = post.attachments.filter((a) => a.fileType === 'DOCUMENT');
+  const isLong = (post.content?.length ?? 0) > PREVIEW_LENGTH;
+  const text = isLong && !expanded ? `${post.content.slice(0, PREVIEW_LENGTH)}…` : post.content;
+
+  return (
+    <>
+      <Box sx={{ px: 2, pb: 1 }}>
+        {(post.postType === 'QUESTION' || post.course) && (
+          <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
+            {post.postType === 'QUESTION' && <Chip size="small" color="warning" label="Câu hỏi" />}
+            {post.course && <Chip size="small" variant="outlined" label={`${post.course.code} - ${post.course.name}`} />}
+          </Stack>
+        )}
+        {text && <Typography sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{text}</Typography>}
+        {isLong && !full && (
+          <Button size="small" sx={{ px: 0 }} onClick={() => setExpanded((v) => !v)}>
+            {expanded ? 'Thu gọn' : 'Xem thêm'}
+          </Button>
+        )}
+        {post.tags.length > 0 && (
+          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5, mt: 1 }}>
+            {post.tags.map((t) => <Chip key={t.id} size="small" label={`#${t.name}`} />)}
+          </Stack>
+        )}
+      </Box>
+      <PostImages images={images} post={post} />
+      <PostDocuments documents={documents} />
+    </>
+  );
+}
+
+function PostImages({ images, post }) {
+  const [viewIndex, setViewIndex] = useState(null);   // index into all images, not just the 4 shown
+  const viewing = viewIndex === null ? null : images[viewIndex];
+
+  // Left/Right arrow keys move between images while the viewer is open
+  useEffect(() => {
+    if (viewIndex === null) return undefined;
+    const onKey = (e) => {
+      if (e.target.closest('input, textarea')) return;   // moving the cursor in a comment box
+      if (e.key === 'ArrowLeft') setViewIndex((i) => Math.max(0, i - 1));
+      if (e.key === 'ArrowRight') setViewIndex((i) => Math.min(images.length - 1, i + 1));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [viewIndex, images.length]);
+
+  // Load the neighbours of the open image so the arrows switch instantly
+  useEffect(() => {
+    if (viewIndex === null) return;
+    [viewIndex - 1, viewIndex + 1].forEach((i) => {
+      if (images[i]) new Image().src = images[i].url;
+    });
+  }, [viewIndex, images]);
+
+  if (images.length === 0) return null;
+  const shown = images.slice(0, 4);
+  const extra = images.length - shown.length;
+
+  return (
+    <Box sx={{ display: 'grid', gridTemplateColumns: shown.length === 1 ? '1fr' : '1fr 1fr', gap: 0.5 }}>
+      {shown.map((img, index) => (
+        <Box key={img.id} onClick={() => setViewIndex(index)}
+             sx={{ position: 'relative', display: 'block', cursor: 'pointer' }}>
+          <Box component="img" src={img.url} alt={img.originalName} loading="lazy" decoding="async"
+               sx={{ display: 'block', width: '100%', objectFit: 'cover',
+                     height: shown.length === 1 ? 'auto' : 240, maxHeight: 520 }} />
+          {extra > 0 && index === shown.length - 1 && (
+            <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(0,0,0,0.5)', color: '#fff',
+                       display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 32 }}>
+              +{extra}
+            </Box>
+          )}
+        </Box>
+      ))}
+
+      <Dialog open={viewing !== null} onClose={() => setViewIndex(null)} fullWidth maxWidth="xl">
+        {viewing && (
+          <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, height: { md: '90vh' } }}>
+            <Box sx={{ flex: 1, position: 'relative', bgcolor: 'common.black', display: 'flex',
+                       alignItems: 'center', justifyContent: 'center', minHeight: 0 }}>
+              <Box component="img" src={viewing.url} alt={viewing.originalName}
+                   sx={{ display: 'block', maxWidth: '100%', maxHeight: { xs: '60vh', md: '90vh' },
+                         objectFit: 'contain' }} />
+
+              {viewIndex > 0 && (
+                <IconButton aria-label="Ảnh trước" onClick={() => setViewIndex(viewIndex - 1)}
+                            sx={{ ...ARROW_SX, left: 8 }}>
+                  <ChevronLeftIcon />
+                </IconButton>
+              )}
+              {viewIndex < images.length - 1 && (
+                <IconButton aria-label="Ảnh sau" onClick={() => setViewIndex(viewIndex + 1)}
+                            sx={{ ...ARROW_SX, right: 8 }}>
+                  <ChevronRightIcon />
+                </IconButton>
+              )}
+              {images.length > 1 && (
+                <Typography variant="caption"
+                            sx={{ position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)',
+                                  color: '#fff', bgcolor: 'rgba(0,0,0,0.5)', px: 1.5, py: 0.25, borderRadius: 3 }}>
+                  {viewIndex + 1} / {images.length}
+                </Typography>
+              )}
+            </Box>
+            <PostInfoPanel post={post} onClose={() => setViewIndex(null)} />
+          </Box>
+        )}
+      </Dialog>
+    </Box>
+  );
+}
+
+function PostInfoPanel({ post, onClose }) {
+  return (
+    <Box sx={{ width: { xs: 'auto', md: 360 }, flexShrink: 0, overflowY: 'auto', p: 2 }}>
+      <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>
+        <IconButton size="small" onClick={onClose}><CloseIcon fontSize="small" /></IconButton>
+      </Stack>
+
+      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 2 }}>
+        <AuthorAvatar author={post.author} anonymous={post.anonymous} />
+        <Box>
+          <AuthorLink author={post.author} anonymous={post.anonymous} sx={{ fontWeight: 600 }} />
+          <Typography variant="body2" color="text.secondary">
+            {formatRelative(post.createdAt)} · {POST_VISIBILITY[post.visibility]}
+            {post.updatedAt && ' · đã chỉnh sửa'}
+          </Typography>
+        </Box>
+      </Stack>
+
+      {(post.postType === 'QUESTION' || post.course) && (
+        <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
+          {post.postType === 'QUESTION' && <Chip size="small" color="warning" label="Câu hỏi" />}
+          {post.course && <Chip size="small" variant="outlined" label={`${post.course.code} - ${post.course.name}`} />}
+        </Stack>
+      )}
+
+      {post.content && (
+        <Typography sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{post.content}</Typography>
+      )}
+
+      {post.tags.length > 0 && (
+        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5, mt: 1 }}>
+          {post.tags.map((t) => <Chip key={t.id} size="small" label={`#${t.name}`} />)}
+        </Stack>
+      )}
+
+      <Divider sx={{ my: 2 }} />
+      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Bình luận</Typography>
+      <Box sx={{ mx: -2 }}>
+        <CommentSection post={post} />
+      </Box>
+    </Box>
+  );
+}
+
+function PostDocuments({ documents }) {
+  const [error, setError] = useState('');
+  if (documents.length === 0) return null;
+
+  const handleDownload = async (doc) => {
+    setError('');
+    try {
+      await fileApi.download(doc.id, doc.originalName);
+    } catch {
+      setError('Không thể tải tệp, vui lòng thử lại');
+    }
+  };
+
+  return (
+    <Box sx={{ px: 2, pb: 1 }}>
+      <List dense>
+        {documents.map((doc) => (
+          <ListItem key={doc.id} disableGutters
+                    secondaryAction={<Button size="small" onClick={() => handleDownload(doc)}>Tải xuống</Button>}>
+            <ListItemIcon><InsertDriveFileIcon /></ListItemIcon>
+            <ListItemText primary={doc.originalName} secondary={formatSize(doc.size)} />
+          </ListItem>
+        ))}
+      </List>
+      {error && <Alert severity="error">{error}</Alert>}
+    </Box>
+  );
+}

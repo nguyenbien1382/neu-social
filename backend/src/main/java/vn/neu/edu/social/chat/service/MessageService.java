@@ -1,0 +1,160 @@
+package vn.neu.edu.social.chat.service;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import vn.neu.edu.social.auth.security.AuthUser;
+import vn.neu.edu.social.chat.dto.ForwardRequest;
+import vn.neu.edu.social.chat.dto.MessageResponse;
+import vn.neu.edu.social.chat.dto.SendMessageRequest;
+import vn.neu.edu.social.chat.entity.Conversation;
+import vn.neu.edu.social.chat.entity.ConversationMember;
+import vn.neu.edu.social.chat.entity.ConversationType;
+import vn.neu.edu.social.chat.entity.Message;
+import vn.neu.edu.social.chat.repository.ConversationMemberRepository;
+import vn.neu.edu.social.chat.repository.ConversationRepository;
+import vn.neu.edu.social.chat.repository.MessageRepository;
+import vn.neu.edu.social.common.AppException;
+import vn.neu.edu.social.common.CursorPage;
+import vn.neu.edu.social.common.realtime.RealtimeEvent;
+import vn.neu.edu.social.common.realtime.RealtimePublisher;
+import vn.neu.edu.social.file.service.FileStorageService;
+import vn.neu.edu.social.post.entity.Post;
+import vn.neu.edu.social.post.entity.PostType;
+import vn.neu.edu.social.post.service.PostAccessPolicy;
+import vn.neu.edu.social.post.service.PostLookup;
+import vn.neu.edu.social.social.service.SocialGuard;
+
+import java.util.LinkedHashSet;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class MessageService {
+
+    private final ConversationRepository conversationRepository;
+    private final ConversationMemberRepository memberRepository;
+    private final MessageRepository messageRepository;
+    private final ChatAccess chatAccess;
+    private final ChatAssembler assembler;
+    private final SocialGuard socialGuard;
+    private final FileStorageService fileStorageService;
+    private final PostLookup postLookup;
+    private final PostAccessPolicy postAccessPolicy;
+    private final RealtimePublisher publisher;
+
+    /** Where a new message goes, after the "may I write here?" checks. */
+    private record Target(Conversation conversation, ConversationMember mine, List<Long> memberIds) {}
+
+    // ---------- UC05 main flow: send ----------
+
+    @Transactional
+    public MessageResponse send(AuthUser me, Long conversationId, SendMessageRequest req) {
+        Target target = openForWriting(me, conversationId);
+
+        Message m = new Message();
+        m.setConversationId(conversationId);
+        m.setSenderId(me.id());
+        m.setMessageType(req.type());
+        String text = (req.content() == null || req.content().isBlank()) ? null : req.content().trim();
+        m.setContent(text);
+
+        switch (req.type()) {
+            case TEXT -> {
+                if (text == null) throw bad("Tin nhắn không được để trống");
+            }
+            case FILE -> {
+                if (req.fileId() == null) throw bad("Thiếu tệp đính kèm");
+                m.setFile(fileStorageService.getOwnedFiles(List.of(req.fileId()), me.id()).get(0));
+            }
+            case POST -> {
+                if (req.postId() == null) throw bad("Thiếu bài viết");
+                Post post = postLookup.requireViewable(me, req.postId());
+                if (post.getPostType() == PostType.SHARE && post.getOriginalPostId() != null) {
+                    post = postLookup.requireViewable(me, post.getOriginalPostId());   // share the original
+                }
+                if (!postAccessPolicy.isShareable(post)) throw bad("Bài viết này không thể chia sẻ");
+                m.setPostId(post.getId());
+            }
+        }
+
+        if (req.replyToId() != null) {
+            Message quoted = messageRepository.findById(req.replyToId())
+                    .filter(q -> q.getConversationId().equals(conversationId))
+                    .orElseThrow(() -> bad("Tin nhắn được trả lời không tồn tại"));
+            if (quoted.isRecalled()) throw bad("Không thể trả lời tin nhắn đã bị thu hồi");
+            m.setReplyToId(quoted.getId());
+        }
+
+        deliver(target, m);
+        return assembler.toMessages(List.of(m), me).get(0);
+    }
+
+    // ---------- forward ----------
+
+    /** Copies a message into each chosen conversation, marked as forwarded. */
+    @Transactional
+    public void forward(AuthUser me, Long messageId, ForwardRequest req) {
+        Message source = chatAccess.requireMessage(messageId, me.id());
+        if (source.isRecalled()) throw bad("Không thể chuyển tiếp tin nhắn đã bị thu hồi");
+
+        for (Long conversationId : new LinkedHashSet<>(req.conversationIds())) {
+            Target target = openForWriting(me, conversationId);
+            Message copy = new Message();
+            copy.setConversationId(conversationId);
+            copy.setSenderId(me.id());
+            copy.setMessageType(source.getMessageType());
+            copy.setContent(source.getContent());
+            copy.setFile(source.getFile());          // members of the target may then download it
+            copy.setPostId(source.getPostId());      // each viewer's access is checked when shown
+            copy.setForwarded(true);
+            deliver(target, copy);
+        }
+    }
+
+    // ---------- history ----------
+
+    /** Newest first; the frontend shows it bottom-up, so no reversing is needed. */
+    @Transactional(readOnly = true)
+    public CursorPage<MessageResponse> history(AuthUser me, Long conversationId, Long before, int size) {
+        chatAccess.requireMember(conversationId, me.id());
+        List<Message> rows = messageRepository.findHistory(conversationId, me.id(),
+                before == null ? Long.MAX_VALUE : before,
+                PageRequest.of(0, size + 1));                       // one extra row = "there is more"
+        boolean more = rows.size() > size;
+        if (more) rows = rows.subList(0, size);
+        Long next = more ? rows.get(rows.size() - 1).getId() : null;
+        return new CursorPage<>(assembler.toMessages(rows, me), next);
+    }
+
+    // ---------- helpers ----------
+
+    private Target openForWriting(AuthUser me, Long conversationId) {
+        socialGuard.requireActive(me.id());
+        ConversationMember mine = chatAccess.requireMember(conversationId, me.id());
+        Conversation c = conversationRepository.findById(conversationId).orElseThrow();
+        List<Long> memberIds = memberRepository.findAccountIds(conversationId);
+
+        if (c.getType() == ConversationType.DIRECT) {
+            boolean blocked = memberIds.stream()
+                    .anyMatch(id -> !id.equals(me.id()) && socialGuard.isBlocked(me.id(), id));
+            if (blocked) {
+                throw new AppException(HttpStatus.FORBIDDEN, "Bạn không thể nhắn tin cho người dùng này");
+            }
+        }
+        return new Target(c, mine, memberIds);
+    }
+
+    private void deliver(Target target, Message m) {
+        messageRepository.save(m);
+        target.conversation().setLastMessageAt(m.getCreatedAt());
+        target.mine().setLastReadAt(m.getCreatedAt());   // writing means I have read the conversation
+        publisher.publish(target.memberIds(), RealtimeEvent.message(m.getConversationId()));
+    }
+
+    private AppException bad(String message) {
+        return new AppException(HttpStatus.BAD_REQUEST, message);
+    }
+}

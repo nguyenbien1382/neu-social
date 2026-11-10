@@ -1,0 +1,278 @@
+package vn.neu.edu.social.interaction.service;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Limit;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import vn.neu.edu.social.auth.entity.AccountRole;
+import vn.neu.edu.social.auth.security.AuthUser;
+import vn.neu.edu.social.common.AppException;
+import vn.neu.edu.social.common.CursorPage;
+import vn.neu.edu.social.common.IdCount;
+import vn.neu.edu.social.file.entity.StoredFile;
+import vn.neu.edu.social.file.repository.StoredFileRepository;
+import vn.neu.edu.social.file.service.FileStorageService;
+import vn.neu.edu.social.interaction.dto.CommentRequest;
+import vn.neu.edu.social.interaction.dto.CommentResponse;
+import vn.neu.edu.social.interaction.dto.CommentUpdateRequest;
+import vn.neu.edu.social.interaction.entity.Comment;
+import vn.neu.edu.social.interaction.entity.CommentStatus;
+import vn.neu.edu.social.interaction.repository.CommentRepository;
+import vn.neu.edu.social.notification.entity.NotificationType;
+import vn.neu.edu.social.notification.service.NotificationService;
+import vn.neu.edu.social.post.dto.AttachmentItem;
+import vn.neu.edu.social.post.entity.Post;
+import vn.neu.edu.social.post.service.PostLookup;
+import vn.neu.edu.social.social.dto.UserCard;
+import vn.neu.edu.social.social.repository.BlockRepository;
+import vn.neu.edu.social.social.service.SocialGuard;
+import vn.neu.edu.social.social.service.UserCardMapper;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
+
+/**
+ * Known simplification: the post's commentCount includes comments by people blocked with the viewer,
+ * while the lists here hide them.
+ */
+@Service
+@RequiredArgsConstructor
+public class CommentService {
+
+    /** Stand-in for an empty "excluded" list (no account has ID -1). */
+    private static final List<Long> NONE = List.of(-1L);
+
+    /** Deepest allowed comment level (1 = top level). */
+    private static final int MAX_DEPTH = 3;
+
+    private final CommentRepository commentRepository;
+    private final BlockRepository blockRepository;
+    private final PostLookup postLookup;
+    private final SocialGuard socialGuard;
+    private final UserCardMapper userCards;
+    private final NotificationService notificationService;
+    private final FileStorageService fileStorageService;
+    private final StoredFileRepository fileRepository;
+
+    // ---------- UC06 main flow and flow 3.3 ----------
+
+    @Transactional
+    public CommentResponse create(AuthUser me, Long postId, CommentRequest req) {
+        socialGuard.requireActive(me.id());
+        Post post = postLookup.requireViewable(me, postId);
+        if (req.anonymous() && post.getGroupId() == null) {
+            throw bad("Chỉ có thể bình luận ẩn danh trong nhóm");
+        }
+        String content = blankToNull(req.content());
+        if (content == null && req.imageFileId() == null) {
+            throw bad("Bình luận cần có nội dung hoặc hình ảnh");
+        }
+        if (req.imageFileId() != null) {
+            fileStorageService.getOwnedImage(req.imageFileId(), me.id());   // must be my own IMAGE file
+        }
+
+        Comment parent = null;
+        if (req.parentId() != null) {
+            parent = commentRepository.findById(req.parentId())
+                    .filter(c -> c.getPostId().equals(postId) && c.getStatus() == CommentStatus.VISIBLE)
+                    // not for anonymous comments: "no longer exists" after a block would reveal the author
+                    .filter(c -> c.isAnonymous() || !socialGuard.isBlocked(me.id(), c.getAuthorId()))
+                    .orElseThrow(() -> bad("Bình luận bạn trả lời không còn tồn tại"));
+        }
+
+        Comment c = new Comment();
+        c.setPostId(postId);
+        c.setAuthorId(me.id());
+        c.setAnonymous(req.anonymous());
+        c.setContent(content);
+        c.setImageFileId(req.imageFileId());
+        if (parent != null) {
+            // Three levels max: a reply to a level-3 comment goes under its level-2 parent instead
+            c.setParentId(levelOf(parent) >= MAX_DEPTH ? parent.getParentId() : parent.getId());
+        }
+        commentRepository.save(c);
+
+        // Step 8 and flow 3.3: notify the person replied to, and the post owner (once each)
+        String preview = preview(c.getContent());
+        if (parent != null) {
+            notifyComment(me, c.isAnonymous(), parent.getAuthorId(), postId,
+                    "đã trả lời bình luận của bạn: " + preview);
+        }
+        if (parent == null || !parent.getAuthorId().equals(post.getAuthorId())) {
+            notifyComment(me, c.isAnonymous(), post.getAuthorId(), postId,
+                    "đã bình luận về bài viết của bạn: " + preview);
+        }
+        return toResponses(List.of(c), me, post, Map.of()).get(0);
+    }
+
+    /**
+     * An anonymous comment must not name its author in the notification, and with no actor
+     * NotificationService can no longer skip "notify yourself", so that check is done here.
+     */
+    private void notifyComment(AuthUser me, boolean anonymous, Long recipientId, Long postId, String action) {
+        if (recipientId.equals(me.id())) return;
+        if (anonymous) {
+            notificationService.notify(recipientId, null, NotificationType.COMMENT, "POST", postId,
+                    "Một thành viên ẩn danh " + action);
+        } else {
+            notificationService.notify(recipientId, me.id(), NotificationType.COMMENT, "POST", postId, action);
+        }
+    }
+
+    // ---------- reading ----------
+
+    @Transactional(readOnly = true)
+    public CursorPage<CommentResponse> topLevel(AuthUser me, Long postId, Long before, int size) {
+        Post post = postLookup.requireViewable(me, postId);
+        List<Long> excluded = excludedAuthors(me);
+        List<Comment> rows = commentRepository.findTopLevel(postId, CommentStatus.VISIBLE,
+                before == null ? Long.MAX_VALUE : before, excluded, Limit.of(size + 1));
+        return page(rows, size, me, post, excluded);
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPage<CommentResponse> replies(AuthUser me, Long commentId, Long after, int size) {
+        Comment parent = commentRepository.findById(commentId)
+                .filter(c -> c.getStatus() == CommentStatus.VISIBLE)
+                .orElseThrow(this::notFound);
+        Post post = postLookup.requireViewable(me, parent.getPostId());
+        if (levelOf(parent) >= MAX_DEPTH) {
+            return new CursorPage<>(List.of(), null);        // level-3 comments cannot have replies
+        }
+        List<Long> excluded = excludedAuthors(me);
+        List<Comment> rows = commentRepository.findReplies(commentId, CommentStatus.VISIBLE,
+                after == null ? 0L : after, excluded, Limit.of(size + 1));
+        return page(rows, size, me, post, excluded);
+    }
+
+    // ---------- UC06 flows 3.4 and 3.5 ----------
+
+    @Transactional
+    public CommentResponse update(AuthUser me, Long commentId, CommentUpdateRequest req) {
+        Comment c = requireVisible(commentId);
+        if (!c.getAuthorId().equals(me.id())) {
+            throw forbidden();
+        }
+        Post post = postLookup.requireViewable(me, c.getPostId());
+        String content = blankToNull(req.content());
+        if (content == null && c.getImageFileId() == null) {
+            throw bad("Bình luận cần có nội dung hoặc hình ảnh");
+        }
+        c.setContent(content);
+        c.setUpdatedAt(LocalDateTime.now());
+
+        long replies = commentRepository.countByParentIdAndStatus(c.getId(), CommentStatus.VISIBLE);
+        return toResponses(List.of(c), me, post, Map.of(c.getId(), replies)).get(0);
+    }
+
+    @Transactional
+    public void delete(AuthUser me, Long commentId) {
+        Comment c = requireVisible(commentId);
+        Post post = postLookup.requireViewable(me, c.getPostId());
+        boolean allowed = c.getAuthorId().equals(me.id())
+                || post.getAuthorId().equals(me.id())
+                || me.role() == AccountRole.ADMIN;
+        if (!allowed) {
+            throw forbidden();
+        }
+        c.setStatus(CommentStatus.DELETED);
+        // Replies and replies-of-replies go with it. Post commentCount is counted from VISIBLE rows,
+        // so it drops by the whole subtree automatically.
+        // Bulk JPQL update: Hibernate auto-flushes the change above first, same transaction
+        commentRepository.updateStatusOfDescendants(c.getId(), CommentStatus.DELETED);
+    }
+
+    // ---------- helpers ----------
+
+    private CursorPage<CommentResponse> page(List<Comment> rows, int size, AuthUser me, Post post,
+                                             List<Long> excluded) {
+        boolean hasMore = rows.size() > size;              // we asked for size + 1 rows
+        List<Comment> items = hasMore ? rows.subList(0, size) : rows;
+        Long next = hasMore ? items.get(items.size() - 1).getId() : null;
+
+        // Level-1 and level-2 comments can have replies; asking for level 3 just yields no rows (count 0)
+        List<Long> ids = items.stream().map(Comment::getId).toList();
+        Map<Long, Long> replyCounts = ids.isEmpty() ? Map.of()
+                : commentRepository.countReplies(ids, CommentStatus.VISIBLE, excluded).stream()
+                        .collect(Collectors.toMap(IdCount::getId, IdCount::getTotal));
+
+        return new CursorPage<>(toResponses(items, me, post, replyCounts), next);
+    }
+
+    private List<CommentResponse> toResponses(List<Comment> comments, AuthUser me, Post post,
+                                              Map<Long, Long> replyCounts) {
+        Map<Long, UserCard> authors = userCards.load(
+                comments.stream().map(Comment::getAuthorId).collect(Collectors.toSet()));
+        boolean admin = me.role() == AccountRole.ADMIN;
+        boolean postOwner = post.getAuthorId().equals(me.id());
+
+        // One query for all the pictures on this page
+        Map<Long, StoredFile> images = fileRepository.findAllById(
+                        comments.stream().map(Comment::getImageFileId).filter(Objects::nonNull).collect(Collectors.toSet()))
+                .stream().collect(Collectors.toMap(StoredFile::getId, f -> f));
+
+        return comments.stream()
+                .filter(c -> c.isAnonymous() || authors.containsKey(c.getAuthorId()))   // hides locked authors
+                .map(c -> {
+                    boolean mine = c.getAuthorId().equals(me.id());
+                    // Anonymous: never put the real author (or their id) in the response
+                    UserCard author = c.isAnonymous() ? UserCard.ANONYMOUS : authors.get(c.getAuthorId());
+                    StoredFile img = c.getImageFileId() == null ? null : images.get(c.getImageFileId());
+                    AttachmentItem image = img == null ? null
+                            : new AttachmentItem(img.getId(), img.getFileType().name(), img.getOriginalName(),
+                                    img.getSize(), fileStorageService.publicUrl(img));
+                    return new CommentResponse(c.getId(), c.getPostId(), c.getParentId(),
+                            author, c.isAnonymous(), c.getContent(), image, c.getCreatedAt(), c.getUpdatedAt(),
+                            replyCounts.getOrDefault(c.getId(), 0L), mine, mine || postOwner || admin);
+                })
+                .toList();
+    }
+
+    private List<Long> excludedAuthors(AuthUser me) {
+        List<Long> ids = blockRepository.findIdsBlockedWith(me.id());
+        return ids.isEmpty() ? NONE : ids;
+    }
+
+    private Comment requireVisible(Long id) {
+        return commentRepository.findById(id)
+                .filter(c -> c.getStatus() == CommentStatus.VISIBLE)
+                .orElseThrow(this::notFound);
+    }
+
+    /** 1 for a top-level comment, 2 for a reply to it, 3 for a reply to that (at most two lookups). */
+    private int levelOf(Comment c) {
+        int level = 1;
+        Comment cur = c;
+        while (cur.getParentId() != null && level < MAX_DEPTH) {
+            level++;
+            cur = commentRepository.findById(cur.getParentId()).orElseThrow(this::notFound);
+        }
+        return level;
+    }
+
+    private String blankToNull(String text) {
+        return text == null || text.isBlank() ? null : text.trim();
+    }
+
+    private String preview(String text) {
+        if (text == null) return "\"[Hình ảnh]\"";                 // image-only comment
+        String oneLine = text.replaceAll("\\s+", " ");
+        return "\"" + (oneLine.length() > 50 ? oneLine.substring(0, 50) + "..." : oneLine) + "\"";
+    }
+
+    private AppException notFound() {
+        return new AppException(HttpStatus.NOT_FOUND, "Bình luận không tồn tại");
+    }
+
+    private AppException forbidden() {
+        return new AppException(HttpStatus.FORBIDDEN, "Bạn không có quyền thực hiện thao tác này");
+    }
+
+    private AppException bad(String message) {
+        return new AppException(HttpStatus.BAD_REQUEST, message);
+    }
+}

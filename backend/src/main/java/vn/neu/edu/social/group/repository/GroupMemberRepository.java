@@ -1,0 +1,38 @@
+package vn.neu.edu.social.group.repository;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import vn.neu.edu.social.common.IdCount;
+import vn.neu.edu.social.group.entity.GroupMember;
+import vn.neu.edu.social.group.entity.GroupMemberId;
+import vn.neu.edu.social.group.entity.GroupRole;
+import vn.neu.edu.social.group.entity.MemberStatus;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+
+public interface GroupMemberRepository extends JpaRepository<GroupMember, GroupMemberId> {
+
+    @Query("""
+           select m.id.groupId as id, count(m) as total
+           from GroupMember m
+           where m.id.groupId in :ids and m.status = :status
+           group by m.id.groupId
+           """)
+    List<IdCount> countByGroupIds(@Param("ids") Collection<Long> ids, @Param("status") MemberStatus status);
+
+    List<GroupMember> findByIdAccountIdAndIdGroupIdIn(Long accountId, Collection<Long> groupIds);
+
+    List<GroupMember> findByIdGroupIdInAndRole(Collection<Long> groupIds, GroupRole role);
+
+    List<GroupMember> findByIdGroupIdAndStatus(Long groupId, MemberStatus status);
+
+    Page<GroupMember> findByIdGroupIdAndStatus(Long groupId, MemberStatus status, Pageable pageable);
+
+    @Query("select m.id.accountId from GroupMember m where m.id.groupId = :groupId and m.role = :role")
+    Optional<Long> findAccountIdByGroupAndRole(@Param("groupId") Long groupId, @Param("role") GroupRole role);
+}

@@ -1,0 +1,39 @@
+server:
+  port: 8081
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5433/neu_social
+    username: neu
+    password: neu123
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_batch_fetch_size: 20 # Flyway creates the tables, Hibernate only checks them
+    open-in-view: false
+  flyway:
+    enabled: true
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 55MB
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+app:
+  upload-dir: F:/neu-social-uploads
+  mail-from: ${MAIL_FROM:no-reply@neu-social.local}
+  jwt:
+    # at least 32 bytes; override with JWT_SECRET outside development
+    secret: ${JWT_SECRET:yZASyvhjuJc6cFdC1ExjfaK8MsqfSieUTSXgGpDUAc4QjP0IoMZYnBBi+Hkvqh6AZKDnHoNc9g2A5m01Tu14cw==}
+    access-token-minutes: 30
+    refresh-token-days: 7
+  verification:
+    code-minutes: 15
+  admin:
+    # AdminInitializer creates this account on startup only if both are set
+    email: admin@neusocial.local
+    password: Admin@12345

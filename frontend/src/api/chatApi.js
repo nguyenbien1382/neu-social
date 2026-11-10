@@ -1,0 +1,32 @@
+import api from './axios';
+import { unwrap } from './unwrap';
+
+export const chatApi = {
+  list: () => api.get('/conversations').then(unwrap),
+  unreadCount: () => api.get('/conversations/unread-count').then(unwrap),
+  get: (id) => api.get(`/conversations/${id}`).then(unwrap),
+  openDirect: (accountId) => api.post('/conversations/direct', { accountId }).then(unwrap),
+  createGroup: (body) => api.post('/conversations/group', body).then(unwrap),
+  rename: (id, name) => api.put(`/conversations/${id}`, { name }).then(unwrap),
+  changeAvatar: (id, avatarFileId) => api.put(`/conversations/${id}/avatar`, { avatarFileId }).then(unwrap),
+  members: (id) => api.get(`/conversations/${id}/members`).then(unwrap),
+  addMembers: (id, memberIds) => api.post(`/conversations/${id}/members`, { memberIds }).then(unwrap),
+  removeMember: (id, accountId) => api.delete(`/conversations/${id}/members/${accountId}`).then(unwrap),
+  leave: (id) => api.post(`/conversations/${id}/leave`).then(unwrap),
+  mute: (id, muted) => api.put(`/conversations/${id}/mute`, { muted }).then(unwrap),
+  markRead: (id) => api.post(`/conversations/${id}/read`).then(unwrap),
+  messages: (id, before) =>
+    api.get(`/conversations/${id}/messages`, { params: { before, size: 30 } }).then(unwrap),
+  send: (id, body) => api.post(`/conversations/${id}/messages`, body).then(unwrap),
+  pins: (id) => api.get(`/conversations/${id}/pins`).then(unwrap),
+
+  // Actions on one message
+  recall: (messageId) => api.post(`/messages/${messageId}/recall`).then(unwrap),
+  hide: (messageId) => api.post(`/messages/${messageId}/hide`).then(unwrap),
+  pin: (messageId) => api.put(`/messages/${messageId}/pin`).then(unwrap),
+  unpin: (messageId) => api.delete(`/messages/${messageId}/pin`).then(unwrap),
+  react: (messageId, emoji) => api.put(`/messages/${messageId}/reaction`, { emoji }).then(unwrap),
+  unreact: (messageId) => api.delete(`/messages/${messageId}/reaction`).then(unwrap),
+  forward: (messageId, conversationIds) =>
+    api.post(`/messages/${messageId}/forward`, { conversationIds }).then(unwrap),
+};

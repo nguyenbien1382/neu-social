@@ -1,0 +1,94 @@
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { interactionApi } from '../api/interactionApi';
+import { patchPost } from './postCache';
+
+// ---------- likes (instant update, decision 1) ----------
+
+export function useToggleLike() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    // `post` is the card's state at click time, so the request matches what the user saw
+    mutationFn: ({ post }) => (post.likedByMe ? interactionApi.unlike(post.id) : interactionApi.like(post.id)),
+    onMutate: ({ post }) => {
+      const like = !post.likedByMe;
+      patchPost(queryClient, post.id, (p) => ({ likedByMe: like, likeCount: p.likeCount + (like ? 1 : -1) }));
+    },
+    onSuccess: (res, { post }) => {
+      // Take the server's count, unless the user has clicked again in the meantime
+      patchPost(queryClient, post.id, (p) => (p.likedByMe === res.liked ? { likeCount: res.likeCount } : {}));
+    },
+    onError: (_, { post }) => {
+      patchPost(queryClient, post.id, () => ({ likedByMe: post.likedByMe, likeCount: post.likeCount }));
+    },
+  });
+}
+
+// ---------- comments ----------
+
+export const useComments = (postId) =>
+  useInfiniteQuery({
+    queryKey: ['comments', postId],
+    queryFn: ({ pageParam }) => interactionApi.comments(postId, pageParam),
+    initialPageParam: null,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+
+export const useReplies = (commentId) =>
+  useInfiniteQuery({
+    queryKey: ['replies', commentId],
+    queryFn: ({ pageParam }) => interactionApi.replies(commentId, pageParam),
+    initialPageParam: null,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+
+export function useCommentMutations(postId) {
+  const queryClient = useQueryClient();
+  // Replies are nested up to 3 levels, and a change also alters the reply count shown on its parent,
+  // which lives in the parent's own list. So refresh every open reply list, not just one.
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['comments', postId] });
+    queryClient.invalidateQueries({ queryKey: ['replies'] });
+  };
+
+  const create = useMutation({
+    mutationFn: (body) => interactionApi.createComment(postId, body),
+    onSuccess: () => {
+      refresh();
+      patchPost(queryClient, postId, (p) => ({ commentCount: p.commentCount + 1 }));
+    },
+  });
+
+  const update = useMutation({
+    mutationFn: ({ id, content }) => interactionApi.updateComment(id, content),
+    onSuccess: refresh,
+  });
+
+  const remove = useMutation({
+    mutationFn: (comment) => interactionApi.deleteComment(comment.id),
+    onSuccess: () => {
+      refresh();
+      // A comment takes all its replies (down to level 3) with it, and replyCount only counts direct
+      // children, so re-read the post's real count instead of subtracting
+      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      queryClient.invalidateQueries({ queryKey: ['userPosts'] });
+      queryClient.invalidateQueries({ queryKey: ['post', postId] });
+    },
+  });
+
+  return { create, update, remove };
+}
+
+// ---------- shares ----------
+
+export function useSharePost() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ postId, body }) => interactionApi.share(postId, body),
+    onSuccess: (_, { postId }) => {
+      patchPost(queryClient, postId, (p) => ({ shareCount: p.shareCount + 1 }));
+      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      queryClient.invalidateQueries({ queryKey: ['userPosts'] });
+      queryClient.invalidateQueries({ queryKey: ['groupPosts'] });
+    },
+  });
+}
