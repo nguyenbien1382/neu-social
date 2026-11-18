@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.chat.dto.MessageResponse;
+import vn.neu.edu.social.chat.entity.ConversationMember;
 import vn.neu.edu.social.chat.entity.Message;
 import vn.neu.edu.social.chat.entity.MessageHidden;
 import vn.neu.edu.social.chat.entity.MessageHiddenId;
@@ -87,9 +88,11 @@ public class MessageActionService {
 
     @Transactional(readOnly = true)
     public List<MessageResponse> pinned(AuthUser me, Long conversationId) {
-        chatAccess.requireMember(conversationId, me.id());
-        return assembler.toMessages(
-                messageRepository.findByConversationIdAndPinnedAtIsNotNullOrderByPinnedAtDesc(conversationId), me);
+        ConversationMember member = chatAccess.requireMember(conversationId, me.id());
+        LocalDateTime since = chatAccess.historyStart(member);
+        List<Message> pins = messageRepository.findByConversationIdAndPinnedAtIsNotNullOrderByPinnedAtDesc(conversationId)
+                .stream().filter(m -> !m.getCreatedAt().isBefore(since)).toList();   // not from before I joined
+        return assembler.toMessages(pins, me, since);
     }
 
     // ---------- reactions ----------

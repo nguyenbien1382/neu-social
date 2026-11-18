@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import {
-  Alert, Autocomplete, Box, Button, CircularProgress, Grid, Stack, Tab, Tabs, TextField, Typography,
-} from '@mui/material';
+import { Autocomplete, Box, Button, Grid, Paper, Skeleton, Stack, Tab, Tabs, TextField } from '@mui/material';
+import { Plus, School } from 'lucide-react';
+import PageHeader from '../components/ui/PageHeader';
+import { EmptyState, ErrorState } from '../components/ui/States';
 import { useDiscoverGroups, useMyGroups } from '../hooks/useGroups';
 import { useCourses } from '../hooks/usePosts';
 import { useMajors } from '../hooks/useProfile';
-import { getErrorMessage } from '../utils/errors';
 import GroupCard from '../components/group/GroupCard';
 import GroupFormDialog from '../components/group/GroupFormDialog';
 
@@ -16,13 +16,17 @@ export default function GroupsPage() {
   const [creating, setCreating] = useState(false);
 
   return (
-    <Box sx={{ maxWidth: 1000, mx: 'auto', mt: 3 }}>
-      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-        <Typography variant="h5">Nhóm học tập</Typography>
-        <Button variant="contained" onClick={() => setCreating(true)}>Tạo nhóm</Button>
-      </Stack>
+    <Box sx={{ maxWidth: 1000, mx: 'auto' }}>
+      <PageHeader title="Nhóm học tập"
+                  subtitle="Tìm nhóm theo học phần, chuyên ngành hoặc khóa để học cùng nhau."
+                  action={(
+                    <Button variant="contained" startIcon={<Plus size={18} />} onClick={() => setCreating(true)}>
+                      Tạo nhóm
+                    </Button>
+                  )} />
 
-      <Tabs value={tab} onChange={(_, v) => setSearchParams({ tab: v })} sx={{ mb: 2 }}>
+      <Tabs value={tab} onChange={(_, v) => setSearchParams({ tab: v })} variant="scrollable"
+            allowScrollButtonsMobile sx={{ mb: 2.5, borderBottom: 1, borderColor: 'divider' }}>
         <Tab value="discover" label="Khám phá" />
         <Tab value="joined" label="Nhóm của tôi" />
         <Tab value="pending" label="Đang chờ duyệt" />
@@ -62,7 +66,8 @@ function DiscoverTab() {
 
   return (
     <>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
+      <Paper sx={{ p: 2, mb: 2.5 }}>
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
         <TextField fullWidth size="small" label="Tìm theo tên nhóm" value={text}
                    onChange={(e) => setText(e.target.value)} />
         <Autocomplete fullWidth size="small" options={courses} getOptionLabel={(c) => `${c.code} - ${c.name}`}
@@ -76,6 +81,7 @@ function DiscoverTab() {
         <TextField size="small" label="Khóa" type="number" sx={{ minWidth: 100 }}
                    value={cohort} onChange={(e) => setCohort(e.target.value)} />
       </Stack>
+      </Paper>
       <GroupGrid query={query} empty="Không tìm thấy nhóm phù hợp." />
     </>
   );
@@ -87,11 +93,19 @@ function MyGroupsTab({ status, empty }) {
 }
 
 function GroupGrid({ query, empty }) {
-  if (query.isLoading) return <Box sx={{ textAlign: 'center', py: 4 }}><CircularProgress /></Box>;
-  if (query.isError) return <Alert severity="error">{getErrorMessage(query.error)}</Alert>;
+  if (query.isLoading) {
+    return (
+      <Grid container spacing={2} role="status" aria-label="Đang tải nhóm">
+        {[0, 1, 2].map((i) => (
+          <Grid key={i} size={{ xs: 12, sm: 6, md: 4 }}><Skeleton variant="rounded" height={176} sx={{ borderRadius: 4 }} /></Grid>
+        ))}
+      </Grid>
+    );
+  }
+  if (query.isError) return <Paper><ErrorState error={query.error} onRetry={() => query.refetch()} /></Paper>;
 
   const groups = query.data.pages.flatMap((p) => p.items);
-  if (groups.length === 0) return <Typography color="text.secondary" sx={{ py: 3 }}>{empty}</Typography>;
+  if (groups.length === 0) return <Paper><EmptyState icon={School} title={empty} /></Paper>;
 
   return (
     <>
@@ -103,8 +117,8 @@ function GroupGrid({ query, empty }) {
         ))}
       </Grid>
       {query.hasNextPage && (
-        <Box sx={{ textAlign: 'center', mt: 2 }}>
-          <Button onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>
+        <Box sx={{ textAlign: 'center', mt: 2.5 }}>
+          <Button variant="outlined" onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>
             {query.isFetchingNextPage ? 'Đang tải...' : 'Xem thêm'}
           </Button>
         </Box>

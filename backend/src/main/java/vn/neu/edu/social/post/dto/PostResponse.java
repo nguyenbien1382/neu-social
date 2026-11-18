@@ -27,5 +27,6 @@ public record PostResponse(
         long commentCount,
         long shareCount,
         boolean likedByMe,
+        boolean savedByMe,
         boolean shareable,                       // show the "Chia sẻ" button?
         PostResponse originalPost) {}            // SHARE only; null = original unavailable

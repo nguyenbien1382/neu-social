@@ -12,6 +12,13 @@ import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.common.CursorPage;
 import vn.neu.edu.social.file.service.FileStorageService;
 import vn.neu.edu.social.group.GroupAccessChecker;
+import vn.neu.edu.social.interaction.entity.PostLike;
+import vn.neu.edu.social.interaction.entity.PostLikeId;
+import vn.neu.edu.social.interaction.entity.SavedPost;
+import vn.neu.edu.social.interaction.entity.SavedPostId;
+import vn.neu.edu.social.interaction.repository.PostLikeRepository;
+import vn.neu.edu.social.interaction.repository.SavedPostRepository;
+import vn.neu.edu.social.notification.service.NotificationService;
 import vn.neu.edu.social.post.dto.PostRequest;
 import vn.neu.edu.social.post.dto.PostResponse;
 import vn.neu.edu.social.post.entity.Post;
@@ -26,7 +33,10 @@ import vn.neu.edu.social.social.repository.BlockRepository;
 import vn.neu.edu.social.social.service.SocialGuard;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Function;
 
 @Service
 @RequiredArgsConstructor
@@ -42,6 +52,12 @@ public class PostService {
     private final PostLookup postLookup;
     private final GroupAccessChecker groupAccessChecker;
     private final BlockRepository blockRepository;
+    private final SavedPostRepository savedPostRepository;
+    private final PostLikeRepository likeRepository;
+    private final NotificationService notificationService;
+
+    private static final LocalDateTime EPOCH = LocalDateTime.of(1970, 1, 1, 0, 0);
+    private static final LocalDateTime FAR_FUTURE = LocalDateTime.of(9999, 12, 31, 0, 0);
 
     // ---------- UC03 main flow: create ----------
 
@@ -96,6 +112,7 @@ public class PostService {
             throw new AppException(HttpStatus.FORBIDDEN, "Bạn không có quyền xóa bài viết này");
         }
         post.setStatus(PostStatus.DELETED);
+        notificationService.forgetTargets("POST", List.of(postId));
     }
 
     // ---------- groups ----------
@@ -137,8 +154,31 @@ public class PostService {
 
     @Transactional(readOnly = true)
     public CursorPage<PostResponse> feed(AuthUser me, Long before, int size) {
-        List<Post> rows = postRepository.findFeed(me.id(), cursor(before), size + 1);
+        List<Post> rows = postRepository.findFeed(me.id(), true, cursor(before), size + 1);
         return toPage(rows, size, me);
+    }
+
+    /** "Following": posts by friends, people I follow and in groups I joined; never my own. */
+    @Transactional(readOnly = true)
+    public CursorPage<PostResponse> followingFeed(AuthUser me, Long before, int size) {
+        List<Post> rows = postRepository.findFeed(me.id(), false, cursor(before), size + 1);
+        return toPage(rows, size, me);
+    }
+
+    /** "Saved": most recently saved first. The cursor is the save time (see {@link #timeCursor}). */
+    @Transactional(readOnly = true)
+    public CursorPage<PostResponse> savedFeed(AuthUser me, Long before, int size) {
+        List<Post> rows = postRepository.findSaved(me.id(), timeCursor(before), size + 1);
+        return toTimePage(rows, size, me, last -> savedPostRepository
+                .findById(new SavedPostId(me.id(), last.getId())).map(SavedPost::getCreatedAt));
+    }
+
+    /** "Liked": most recently liked first. The cursor is the like time (see {@link #timeCursor}). */
+    @Transactional(readOnly = true)
+    public CursorPage<PostResponse> likedFeed(AuthUser me, Long before, int size) {
+        List<Post> rows = postRepository.findLiked(me.id(), timeCursor(before), size + 1);
+        return toTimePage(rows, size, me, last -> likeRepository
+                .findById(new PostLikeId(last.getId(), me.id())).map(PostLike::getCreatedAt));
     }
 
     @Transactional(readOnly = true)
@@ -211,6 +251,27 @@ public class PostService {
 
     private long cursor(Long before) {
         return before == null ? Long.MAX_VALUE : before;
+    }
+
+    /**
+     * Saved/liked feeds are ordered by when the user saved/liked, not by post id, so their cursor is
+     * that timestamp as microseconds since 1970-01-01 (the column's precision). The client just
+     * passes nextCursor back as "before", like on the other feeds.
+     */
+    private LocalDateTime timeCursor(Long before) {
+        return before == null ? FAR_FUTURE : EPOCH.plus(before, ChronoUnit.MICROS);
+    }
+
+    private CursorPage<PostResponse> toTimePage(List<Post> rows, int size, AuthUser viewer,
+                                                Function<Post, Optional<LocalDateTime>> actedAt) {
+        boolean hasMore = rows.size() > size;
+        List<Post> posts = hasMore ? rows.subList(0, size) : rows;
+        Long next = hasMore
+                ? actedAt.apply(posts.get(posts.size() - 1))
+                        .map(t -> ChronoUnit.MICROS.between(EPOCH, t))
+                        .orElse(null)           // un-saved/un-liked in between: just end the list
+                : null;
+        return new CursorPage<>(assembler.toResponses(posts, viewer), next);
     }
 
     private AppException notFound() {

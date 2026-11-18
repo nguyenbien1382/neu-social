@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
-import { Alert, Box, Button, Container, Link, Paper, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Link, TextField } from '@mui/material';
+import AuthLayout from '../layouts/AuthLayout';
 import { authApi } from '../api/authApi';
 import { getErrorMessage } from '../utils/errors';
 
@@ -27,27 +28,21 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <Container maxWidth="xs" sx={{ mt: 10 }}>
-      <Paper sx={{ p: 4 }}>
-        <Typography variant="h5" sx={{ mb: 1 }}>Quên mật khẩu</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Nhập email đã đăng ký, hệ thống sẽ gửi mã để đặt lại mật khẩu.
-        </Typography>
+    <AuthLayout
+      title="Quên mật khẩu"
+      subtitle="Nhập email đã đăng ký, hệ thống sẽ gửi mã để đặt lại mật khẩu."
+      footer={<Link component={RouterLink} to="/login">Quay lại đăng nhập</Link>}
+    >
 
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
         <Box component="form" onSubmit={handleSubmit}>
           <TextField label="Email" type="email" fullWidth margin="normal"
                      value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <Button type="submit" variant="contained" fullWidth sx={{ mt: 2 }} disabled={submitting}>
+          <Button type="submit" variant="contained" size="large" fullWidth sx={{ mt: 2 }} disabled={submitting}>
             {submitting ? 'Đang gửi...' : 'Gửi mã'}
           </Button>
         </Box>
-
-        <Box sx={{ mt: 2, textAlign: 'center' }}>
-          <Link component={RouterLink} to="/login">Quay lại đăng nhập</Link>
-        </Box>
-      </Paper>
-    </Container>
+    </AuthLayout>
   );
 }

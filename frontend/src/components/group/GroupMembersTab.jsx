@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
 import {
-  Alert, Avatar, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
-  List, ListItem, ListItemAvatar, ListItemButton, ListItemText, Stack,
+  Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
 } from '@mui/material';
 import { useAuth } from '../../context/AuthContext';
 import { useGroupAction, useGroupMembers } from '../../hooks/useGroups';
-import { getErrorMessage } from '../../utils/errors';
+import { ErrorState, LoadingState } from '../ui/States';
+import UserRow from '../ui/UserRow';
 
 export default function GroupMembersTab({ group }) {
   const { user } = useAuth();
@@ -15,8 +14,8 @@ export default function GroupMembersTab({ group }) {
   const [confirm, setConfirm] = useState(null);    // { type: 'transferOwner' | 'removeMember', member }
   const isOwner = group.myRole === 'OWNER';
 
-  if (query.isLoading) return <Box sx={{ textAlign: 'center', py: 4 }}><CircularProgress /></Box>;
-  if (query.isError) return <Alert severity="error">{getErrorMessage(query.error)}</Alert>;
+  if (query.isLoading) return <LoadingState compact />;
+  if (query.isError) return <ErrorState compact error={query.error} onRetry={() => query.refetch()} />;
   const members = query.data.pages.flatMap((p) => p.items);
 
   const runConfirmed = () =>
@@ -25,30 +24,25 @@ export default function GroupMembersTab({ group }) {
 
   return (
     <>
-      <List>
-        {members.map((m) => (
-          <ListItem key={m.user.id} disablePadding
-            secondaryAction={isOwner && m.user.id !== user.id && (
-              <Stack direction="row" spacing={1}>
-                <Button size="small" onClick={() => setConfirm({ type: 'transferOwner', member: m })}>
-                  Chuyển quyền quản trị
-                </Button>
-                <Button size="small" color="error" onClick={() => setConfirm({ type: 'removeMember', member: m })}>
-                  Xóa khỏi nhóm
-                </Button>
-              </Stack>
-            )}>
-            <ListItemButton component={RouterLink} to={`/users/${m.user.id}`}>
-              <ListItemAvatar><Avatar src={m.user.avatarUrl ?? undefined}>{m.user.fullName?.[0]}</Avatar></ListItemAvatar>
-              <ListItemText
-                primary={<>{m.user.fullName} {m.role === 'OWNER' && <Chip size="small" color="primary" label="Quản trị nhóm" />}</>}
-                secondary={`Tham gia ${new Date(m.joinedAt).toLocaleDateString('vi-VN')}`} />
-            </ListItemButton>
-          </ListItem>
-        ))}
-      </List>
+      {members.map((m) => (
+        <UserRow key={m.user.id} user={m.user}
+                 badge={m.role === 'OWNER' && <Chip size="small" color="primary" label="Quản trị nhóm" />}
+                 secondary={`Tham gia ${new Date(m.joinedAt).toLocaleDateString('vi-VN')}`}
+                 actions={isOwner && m.user.id !== user.id && (
+                   <>
+                     <Button size="small" variant="outlined" onClick={() => setConfirm({ type: 'transferOwner', member: m })}>
+                       Chuyển quyền quản trị
+                     </Button>
+                     <Button size="small" color="error" onClick={() => setConfirm({ type: 'removeMember', member: m })}>
+                       Xóa khỏi nhóm
+                     </Button>
+                   </>
+                 )} />
+      ))}
       {query.hasNextPage && (
-        <Box sx={{ textAlign: 'center' }}><Button onClick={() => query.fetchNextPage()}>Xem thêm</Button></Box>
+        <Box sx={{ textAlign: 'center', py: 1.5, borderTop: 1, borderColor: 'divider' }}>
+          <Button onClick={() => query.fetchNextPage()}>Xem thêm</Button>
+        </Box>
       )}
 
       <Dialog open={Boolean(confirm)} onClose={() => setConfirm(null)}>

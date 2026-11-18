@@ -4,9 +4,7 @@ import {
   Avatar, Box, Button, ClickAwayListener, IconButton, InputBase, List, ListItem, ListItemAvatar,
   ListItemButton, ListItemIcon, ListItemText, ListSubheader, Paper, Typography,
 } from '@mui/material';
-import SearchIcon from '@mui/icons-material/Search';
-import HistoryIcon from '@mui/icons-material/History';
-import CloseIcon from '@mui/icons-material/Close';
+import { History, Search, X } from 'lucide-react';
 import { useDebounce } from '../../hooks/useDebounce';
 import {
   MIN_LENGTH, useDeleteHistory, useSaveKeyword, useSearchHistory, useSuggest,
@@ -55,15 +53,22 @@ export default function SearchBox() {
 
   return (
     <ClickAwayListener onClickAway={() => setOpen(false)}>
-      <Box sx={{
-        position: 'relative', display: 'flex', alignItems: 'center', flex: 1, maxWidth: 400,
-        bgcolor: 'rgba(255,255,255,0.15)', borderRadius: 1, px: 1,
+      <Box role="search" sx={{
+        position: 'relative', display: 'flex', alignItems: 'center', flex: 1, minWidth: 0, maxWidth: 440,
+        height: 40, px: 1.5, borderRadius: 20, border: 1.5,
+        color: 'text.secondary',
+        // Resting: a quiet tinted pill. Open: white with the teal focus ring, like every other input
+        bgcolor: open ? 'background.paper' : 'action.hover',
+        borderColor: open ? 'primary.main' : 'transparent',
+        boxShadow: (theme) => (open ? `0 0 0 3px ${theme.palette.action.focus}` : 'none'),
+        transition: 'background-color 160ms, border-color 160ms, box-shadow 160ms',
       }}>
-        <SearchIcon />
+        <Search size={18} />
         <InputBase
-          placeholder="Tìm kiếm..."
+          placeholder="Tìm bạn bè, nhóm, bài viết..."
           value={text}
-          sx={{ color: 'inherit', ml: 1, flex: 1 }}
+          inputProps={{ 'aria-label': 'Tìm kiếm' }}
+          sx={{ color: 'text.primary', ml: 1, flex: 1, minWidth: 0, fontSize: '0.9375rem' }}
           onFocus={() => setOpen(true)}
           onChange={(e) => { setText(e.target.value); setOpen(true); }}
           onKeyDown={(e) => {
@@ -73,9 +78,12 @@ export default function SearchBox() {
         />
 
         {open && (
-          <Paper elevation={6} sx={{
-            position: 'absolute', top: '100%', left: 0, right: 0, mt: 0.5,
-            maxHeight: 440, overflowY: 'auto', zIndex: 1,
+          <Paper elevation={8} sx={{
+            position: 'absolute', top: '100%', left: 0, right: 0, mt: 1, p: 0.75,
+            minWidth: { xs: 'min(calc(100vw - 24px), 320px)', sm: 0 },
+            maxHeight: 440, overflowY: 'auto', zIndex: 1, borderRadius: 3, border: 1, borderColor: 'divider',
+            color: 'text.primary',
+            '& .MuiListItemButton-root': { borderRadius: 2 },
           }}>
             {!typing ? (
               // ---------- recent searches ----------
@@ -98,11 +106,11 @@ export default function SearchBox() {
                             secondaryAction={
                               <IconButton edge="end" size="small" aria-label="Xóa"
                                           onClick={() => removeHistory.mutate(h.id)}>
-                                <CloseIcon fontSize="small" />
+                                <X size={16} />
                               </IconButton>
                             }>
                     <ListItemButton onClick={() => submit(h.keyword)}>
-                      <ListItemIcon sx={{ minWidth: 36 }}><HistoryIcon fontSize="small" /></ListItemIcon>
+                      <ListItemIcon sx={{ minWidth: 34, color: 'text.secondary' }}><History size={18} /></ListItemIcon>
                       <ListItemText primary={h.keyword} />
                     </ListItemButton>
                   </ListItem>
@@ -113,7 +121,7 @@ export default function SearchBox() {
               <List dense>
                 {data?.keywords.map((k) => (
                   <ListItemButton key={`k-${k}`} onClick={() => submit(k)}>
-                    <ListItemIcon sx={{ minWidth: 36 }}><HistoryIcon fontSize="small" /></ListItemIcon>
+                    <ListItemIcon sx={{ minWidth: 34, color: 'text.secondary' }}><History size={18} /></ListItemIcon>
                     <ListItemText primary={k} />
                   </ListItemButton>
                 ))}
@@ -142,7 +150,7 @@ export default function SearchBox() {
                 ))}
 
                 <ListItemButton onClick={() => submit(text)}>
-                  <ListItemIcon sx={{ minWidth: 36 }}><SearchIcon fontSize="small" /></ListItemIcon>
+                  <ListItemIcon sx={{ minWidth: 34, color: 'text.secondary' }}><Search size={18} /></ListItemIcon>
                   <ListItemText primary={`Tìm kiếm "${text.trim()}"`} />
                 </ListItemButton>
               </List>

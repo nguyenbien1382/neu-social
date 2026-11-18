@@ -1,14 +1,15 @@
 import { Link as RouterLink } from 'react-router-dom';
 import { Avatar, Link } from '@mui/material';
-import NoAccountsIcon from '@mui/icons-material/NoAccounts';
+import { VenetianMask } from 'lucide-react';
 
 // An anonymous author comes back from the API as a placeholder with no id, so there is nothing to link to.
 
 export function AuthorAvatar({ author, anonymous, sx }) {
   if (anonymous) {
     return (
-      <Avatar sx={{ bgcolor: 'grey.500', ...sx }}>
-        <NoAccountsIcon fontSize="inherit" />
+      <Avatar aria-label="Ẩn danh" sx={{ bgcolor: 'secondary.light', color: 'common.white', ...sx }}>
+        {/* 55% of the avatar, whatever size the caller asks for */}
+        <VenetianMask style={{ width: '55%', height: '55%' }} />
       </Avatar>
     );
   }

@@ -1,24 +1,35 @@
-import { Box, Paper, Typography } from '@mui/material';
+import { Box, Paper } from '@mui/material';
 import { useParams } from 'react-router-dom';
+import { MessagesSquare } from 'lucide-react';
 import ConversationList from '../components/chat/ConversationList';
 import ChatWindow from '../components/chat/ChatWindow';
+import { EmptyState } from '../components/ui/States';
 
 export default function ChatPage() {
   const { id } = useParams();
   const conversationId = id ? Number(id) : null;
 
   return (
-    <Paper variant="outlined" sx={{ display: 'flex', height: 'calc(100vh - 120px)', overflow: 'hidden' }}>
-      <Box sx={{ width: 320, borderRight: 1, borderColor: 'divider', overflowY: 'auto', flexShrink: 0 }}>
+    // Fills the space under the top bar; on phones also leaves room for the bottom navigation
+    <Paper sx={{ display: 'flex', overflow: 'hidden',
+                 height: { xs: 'calc(100dvh - 64px - 60px - 32px - env(safe-area-inset-bottom))',
+                           md: 'calc(100dvh - 64px - 48px)' },
+                 minHeight: 420 }}>
+      {/* Phones show one pane at a time: the list, or the open conversation (which has a back button) */}
+      <Box sx={{ display: { xs: conversationId ? 'none' : 'block', md: 'block' },
+                 width: { xs: '100%', md: 320 }, borderRight: { md: 1 }, borderColor: { md: 'divider' },
+                 overflowY: 'auto', flexShrink: 0 }}>
         <ConversationList activeId={conversationId} />
       </Box>
-      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+      <Box sx={{ display: { xs: conversationId ? 'flex' : 'none', md: 'flex' }, flex: 1, minWidth: 0,
+                 flexDirection: 'column' }}>
         {conversationId ? (
           <ChatWindow key={conversationId} conversationId={conversationId} />
         ) : (
-          <Typography color="text.secondary" sx={{ m: 'auto' }}>
-            Chọn một cuộc trò chuyện để bắt đầu
-          </Typography>
+          <Box sx={{ m: 'auto' }}>
+            <EmptyState icon={MessagesSquare} title="Tin nhắn của bạn"
+                        description="Chọn một cuộc trò chuyện để bắt đầu" />
+          </Box>
         )}
       </Box>
     </Paper>

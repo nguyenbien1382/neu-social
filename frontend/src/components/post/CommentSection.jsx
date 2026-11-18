@@ -1,6 +1,6 @@
-import { Alert, Box, Button, CircularProgress, Stack } from '@mui/material';
+import { Box, Button, Stack } from '@mui/material';
 import { useCommentMutations, useComments } from '../../hooks/useInteractions';
-import { getErrorMessage } from '../../utils/errors';
+import { ErrorState, LoadingState } from '../ui/States';
 import CommentInput from './CommentInput';
 import CommentItem from './CommentItem';
 
@@ -10,12 +10,12 @@ export default function CommentSection({ post, autoFocus }) {
   const comments = query.data?.pages.flatMap((p) => p.items) ?? [];
 
   return (
-    <Box sx={{ px: 2, py: 1.5 }}>
+    <Box sx={{ px: 2, py: 2, bgcolor: 'background.paper' }}>
       <CommentInput autoFocus={autoFocus} canBeAnonymous={Boolean(post.group)}
                     onSubmit={(body) => create.mutateAsync(body)} />
 
-      {query.isLoading && <Box sx={{ textAlign: 'center', py: 2 }}><CircularProgress size={22} /></Box>}
-      {query.isError && <Alert severity="error" sx={{ mt: 1 }}>{getErrorMessage(query.error)}</Alert>}
+      {query.isLoading && <LoadingState compact label="Đang tải bình luận..." />}
+      {query.isError && <ErrorState compact error={query.error} onRetry={() => query.refetch()} />}
 
       <Stack spacing={1.5} sx={{ mt: 2 }}>
         {comments.map((c) => <CommentItem key={c.id} comment={c} post={post} />)}

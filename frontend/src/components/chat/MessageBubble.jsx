@@ -1,17 +1,15 @@
 import { useState } from 'react';
 import {
   Avatar, Box, ButtonBase, Dialog, IconButton, Link, Menu, MenuItem, Paper, Popover, Stack, Tooltip, Typography,
+  useMediaQuery,
 } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
-import AddReactionOutlinedIcon from '@mui/icons-material/AddReactionOutlined';
-import ReplyIcon from '@mui/icons-material/Reply';
-import MoreVertIcon from '@mui/icons-material/MoreVert';
-import PushPinIcon from '@mui/icons-material/PushPin';
-import ShortcutIcon from '@mui/icons-material/Shortcut';
-import AddIcon from '@mui/icons-material/Add';
+import { EllipsisVertical, Forward, Pin, Plus, Reply, SmilePlus } from 'lucide-react';
 import { fileApi } from '../../api/fileApi';
 import { useMessageAction } from '../../hooks/useChat';
 import EmojiPicker from '../post/EmojiPicker';
+import ReportDialog from '../report/ReportDialog';
+import ConfirmDialog from '../ui/ConfirmDialog';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😆', '😮', '😢', '😡'];
 
@@ -27,11 +25,17 @@ export default function MessageBubble({ message, showSender, conversationId, onR
   const [reactAnchor, setReactAnchor] = useState(null);
   const [pickerAnchor, setPickerAnchor] = useState(null);
   const [menuAnchor, setMenuAnchor] = useState(null);
+  const [reporting, setReporting] = useState(false);
+  const [confirm, setConfirm] = useState(null);            // 'recall' | 'hide' | null
+  // Phones and tablets have no hover, so the hover buttons would never appear there
+  const touch = useMediaQuery('(hover: none)');
 
   const isImage = !recalled && type === 'FILE' && file?.fileType === 'IMAGE';
   const reactions = message.reactions ?? [];
   const myReaction = reactions.find((r) => r.mine)?.emoji;
-  const bubbleColors = { bgcolor: mine ? 'primary.main' : 'grey.100', color: mine ? 'primary.contrastText' : 'text.primary' };
+  const bubbleColors = mine
+    ? { bgcolor: 'primary.dark', color: 'common.white' }
+    : { bgcolor: 'background.paper', color: 'text.primary', border: 1, borderColor: 'divider' };
   const actionsOpen = Boolean(reactAnchor || pickerAnchor || menuAnchor);
 
   const run = (name, extra = {}) => action.mutate({ action: name, messageId: message.id, ...extra });
@@ -47,6 +51,13 @@ export default function MessageBubble({ message, showSender, conversationId, onR
   const closeMenuThen = (fn) => () => {
     setMenuAnchor(null);
     fn();
+  };
+
+  // On touch screens "react" lives in the ⋮ menu: open the reaction bar from the same button
+  const reactFromMenu = () => {
+    const button = menuAnchor;
+    setMenuAnchor(null);
+    setReactAnchor(button);
   };
 
   // The download endpoint needs the Bearer token, so fetch it with Axios instead of a plain link
@@ -112,27 +123,30 @@ export default function MessageBubble({ message, showSender, conversationId, onR
     );
   }
 
-  // ---------- buttons shown on hover: react, reply, ⋮ ----------
+  // ---------- react, reply, ⋮ ----------
+  // Mouse: all three appear on hover (or when a button has keyboard focus).
+  // Touch: only ⋮ is shown, always; react and reply are inside its menu, so the bubble keeps its width.
   const actions = (
     <Stack direction={mine ? 'row-reverse' : 'row'} className="msg-actions"
-           sx={{ alignItems: 'center', opacity: actionsOpen ? 1 : 0, transition: 'opacity 0.15s', flexShrink: 0 }}>
-      {!recalled && (
+           sx={{ alignItems: 'center', opacity: actionsOpen || touch ? 1 : 0, transition: 'opacity 0.15s',
+                 flexShrink: 0 }}>
+      {!recalled && !touch && (
         <Tooltip title="Bày tỏ cảm xúc">
-          <IconButton size="small" onClick={(e) => setReactAnchor(e.currentTarget)}>
-            <AddReactionOutlinedIcon fontSize="small" />
+          <IconButton size="small" aria-label="Bày tỏ cảm xúc" onClick={(e) => setReactAnchor(e.currentTarget)}>
+            <SmilePlus size={17} />
           </IconButton>
         </Tooltip>
       )}
-      {!recalled && (
+      {!recalled && !touch && (
         <Tooltip title="Trả lời">
-          <IconButton size="small" onClick={() => onReply(message)}>
-            <ReplyIcon fontSize="small" />
+          <IconButton size="small" aria-label="Trả lời" onClick={() => onReply(message)}>
+            <Reply size={17} />
           </IconButton>
         </Tooltip>
       )}
       <Tooltip title="Xem thêm">
-        <IconButton size="small" onClick={(e) => setMenuAnchor(e.currentTarget)}>
-          <MoreVertIcon fontSize="small" />
+        <IconButton size="small" aria-label="Tùy chọn tin nhắn" onClick={(e) => setMenuAnchor(e.currentTarget)}>
+          <EllipsisVertical size={17} />
         </IconButton>
       </Tooltip>
     </Stack>
@@ -140,7 +154,7 @@ export default function MessageBubble({ message, showSender, conversationId, onR
 
   return (
     <Box sx={{ display: 'flex', gap: 1, justifyContent: mine ? 'flex-end' : 'flex-start', mb: 1,
-               '&:hover .msg-actions': { opacity: 1 } }}>
+               '&:hover .msg-actions, &:focus-within .msg-actions': { opacity: 1 } }}>
       {!mine && <Avatar src={sender.avatarUrl || undefined} sx={{ width: 32, height: 32 }}>{sender.fullName?.[0]}</Avatar>}
 
       {/* Column that only grows as wide as its content, up to 75% of the chat */}
@@ -151,7 +165,7 @@ export default function MessageBubble({ message, showSender, conversationId, onR
         )}
         {message.forwarded && !recalled && (
           <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-            <ShortcutIcon sx={{ fontSize: 14 }} /> Đã chuyển tiếp
+            <Forward size={14} /> Đã chuyển tiếp
           </Typography>
         )}
 
@@ -179,7 +193,7 @@ export default function MessageBubble({ message, showSender, conversationId, onR
           <Stack direction="row" spacing={0.5} sx={{ mt: -0.5, zIndex: 1 }}>
             {reactions.map((r) => (
               <ButtonBase key={r.emoji} onClick={() => react(r.emoji)}
-                          sx={{ px: 0.75, borderRadius: 3, fontSize: 13, bgcolor: 'background.paper',
+                          sx={{ px: 0.75, py: 0.125, borderRadius: 3, fontSize: 13, bgcolor: r.mine ? 'surface.sage' : 'background.paper',
                                 border: 1, borderColor: r.mine ? 'primary.main' : 'divider' }}>
                 {r.emoji}{r.count > 1 && <Box component="span" sx={{ ml: 0.25 }}>{r.count}</Box>}
               </ButtonBase>
@@ -189,8 +203,17 @@ export default function MessageBubble({ message, showSender, conversationId, onR
 
         {downloadError && <Typography variant="caption" color="error">{downloadError}</Typography>}
         <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-          {message.pinned && <PushPinIcon sx={{ fontSize: 13 }} />}
+          {message.pinned && <Pin size={13} />}
           {time(message.createdAt)}
+          {!mine && !recalled && (
+            <>
+              {' · '}
+              <Link component="button" type="button" variant="caption" color="inherit" underline="hover"
+                    onClick={() => setReporting(true)}>
+                Báo cáo
+              </Link>
+            </>
+          )}
         </Typography>
       </Box>
 
@@ -208,8 +231,9 @@ export default function MessageBubble({ message, showSender, conversationId, onR
               {emoji}
             </ButtonBase>
           ))}
-          <IconButton size="small" onClick={(e) => { setPickerAnchor(e.currentTarget); setReactAnchor(null); }}>
-            <AddIcon fontSize="small" />
+          <IconButton size="small" aria-label="Chọn biểu tượng cảm xúc khác"
+                      onClick={(e) => { setPickerAnchor(e.currentTarget); setReactAnchor(null); }}>
+            <Plus size={18} />
           </IconButton>
         </Stack>
       </Popover>
@@ -217,18 +241,8 @@ export default function MessageBubble({ message, showSender, conversationId, onR
 
       {/* ⋮ menu: recall, pin, forward */}
       <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
-        {mine && !recalled && (
-          <MenuItem onClick={closeMenuThen(() => {
-            if (window.confirm('Thu hồi tin nhắn này với mọi người?')) run('recall');
-          })}>
-            Thu hồi với mọi người
-          </MenuItem>
-        )}
-        <MenuItem onClick={closeMenuThen(() => {
-          if (window.confirm('Tin nhắn sẽ bị ẩn với bạn, những người khác vẫn thấy. Tiếp tục?')) run('hide');
-        })}>
-          Thu hồi với bạn
-        </MenuItem>
+        {touch && !recalled && <MenuItem onClick={reactFromMenu}>Bày tỏ cảm xúc</MenuItem>}
+        {touch && !recalled && <MenuItem onClick={closeMenuThen(() => onReply(message))}>Trả lời</MenuItem>}
         {!recalled && (
           <MenuItem onClick={closeMenuThen(() => run(message.pinned ? 'unpin' : 'pin'))}>
             {message.pinned ? 'Bỏ ghim' : 'Ghim tin nhắn'}
@@ -237,7 +251,25 @@ export default function MessageBubble({ message, showSender, conversationId, onR
         {!recalled && (
           <MenuItem onClick={closeMenuThen(() => onForward(message))}>Chuyển tiếp</MenuItem>
         )}
+        {mine && !recalled && (
+          <MenuItem onClick={closeMenuThen(() => setConfirm('recall'))}>Thu hồi với mọi người</MenuItem>
+        )}
+        <MenuItem onClick={closeMenuThen(() => setConfirm('hide'))}>Thu hồi với bạn</MenuItem>
       </Menu>
+
+      <ConfirmDialog open={Boolean(confirm)} danger
+                     title={confirm === 'recall' ? 'Thu hồi với mọi người?' : 'Thu hồi với bạn?'}
+                     text={confirm === 'recall'
+                       ? 'Tin nhắn này sẽ bị thu hồi với mọi người trong cuộc trò chuyện.'
+                       : 'Tin nhắn sẽ bị ẩn với bạn, những người khác vẫn thấy.'}
+                     confirmLabel="Thu hồi"
+                     onConfirm={() => { run(confirm); setConfirm(null); }}
+                     onClose={() => setConfirm(null)} />
+
+      {!mine && (
+        <ReportDialog open={reporting} onClose={() => setReporting(false)}
+                      targetType="MESSAGE" targetId={message.id} />
+      )}
 
       {isImage && (
         <Dialog open={viewing} onClose={() => setViewing(false)} maxWidth="lg">

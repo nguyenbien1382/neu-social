@@ -6,8 +6,22 @@ import { useRealtime } from '../realtime/RealtimeProvider';
 // Poll only while the socket is down (decision 11)
 const usePolling = () => (useRealtime().connected ? false : 5000);
 
+/**
+ * My conversations, 20 at a time. `data` is the flat list (deduplicated: a chat that moves to the top
+ * between two page loads could show up twice); fetchNextPage / hasNextPage load the rest.
+ */
 export const useConversations = () =>
-  useQuery({ queryKey: ['conversations', 'list'], queryFn: chatApi.list, refetchInterval: usePolling() });
+  useInfiniteQuery({
+    queryKey: ['conversations', 'list'],
+    queryFn: ({ pageParam }) => chatApi.list(pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.hasNext ? last.page + 1 : undefined),
+    select: (data) => {
+      const seen = new Set();
+      return data.pages.flatMap((p) => p.items).filter((c) => !seen.has(c.id) && seen.add(c.id));
+    },
+    refetchInterval: usePolling(),
+  });
 
 export const useUnreadConversations = () =>
   useQuery({ queryKey: ['conversations', 'unread'], queryFn: chatApi.unreadCount, refetchInterval: usePolling() });

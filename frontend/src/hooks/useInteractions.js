@@ -16,9 +16,33 @@ export function useToggleLike() {
     onSuccess: (res, { post }) => {
       // Take the server's count, unless the user has clicked again in the meantime
       patchPost(queryClient, post.id, (p) => (p.likedByMe === res.liked ? { likeCount: res.likeCount } : {}));
+      markStale(queryClient, 'liked');
     },
     onError: (_, { post }) => {
       patchPost(queryClient, post.id, () => ({ likedByMe: post.likedByMe, likeCount: post.likeCount }));
+    },
+  });
+}
+
+/**
+ * The "Đã thích" / "Đã lưu" tabs are now out of date, but refetching the one on screen would make a
+ * card vanish the moment you unlike / unsave it, with no way to undo. Reload it next time it opens.
+ */
+const markStale = (queryClient, kind) =>
+  queryClient.invalidateQueries({ queryKey: ['feed', kind], refetchType: 'none' });
+
+// ---------- saved posts (instant update, same as likes) ----------
+
+export function useToggleSave() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ post }) => (post.savedByMe ? interactionApi.unsave(post.id) : interactionApi.save(post.id)),
+    onMutate: ({ post }) => {
+      patchPost(queryClient, post.id, () => ({ savedByMe: !post.savedByMe }));
+    },
+    onSuccess: () => markStale(queryClient, 'saved'),
+    onError: (_, { post }) => {
+      patchPost(queryClient, post.id, () => ({ savedByMe: post.savedByMe }));
     },
   });
 }

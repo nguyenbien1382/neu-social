@@ -2,11 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Alert, Box, Button, IconButton, Menu, MenuItem, TextField, Typography,
 } from '@mui/material';
-import AttachFileIcon from '@mui/icons-material/AttachFile';
-import MoreVertIcon from '@mui/icons-material/MoreVert';
-import SendIcon from '@mui/icons-material/Send';
-import CloseIcon from '@mui/icons-material/Close';
-import PushPinIcon from '@mui/icons-material/PushPin';
+import { ArrowLeft, EllipsisVertical, Paperclip, Pin, SearchX, SendHorizontal, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { fileApi } from '../../api/fileApi';
 import {
@@ -17,6 +13,8 @@ import ForwardMessageDialog from './ForwardMessageDialog';
 import ChatAvatar from './ChatAvatar';
 import { previewOf } from './messageText';
 import ChatMembersDialog from './ChatMembersDialog';
+import ConfirmDialog from '../ui/ConfirmDialog';
+import { EmptyState } from '../ui/States';
 
 const messageOf = (e, fallback) => e.response?.data?.message ?? fallback;
 
@@ -37,6 +35,7 @@ export default function ChatWindow({ conversationId }) {
   const [replyingTo, setReplyingTo] = useState(null);       // the message being answered
   const [forwarding, setForwarding] = useState(null);       // the message being forwarded
   const [pinsAnchor, setPinsAnchor] = useState(null);
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const fileInput = useRef(null);
 
   const items = messages.data?.pages.flatMap((p) => p.items) ?? [];   // newest first
@@ -49,7 +48,13 @@ export default function ChatWindow({ conversationId }) {
   }, [conversationId, newestId]);
 
   if (isError) {
-    return <Typography color="text.secondary" sx={{ m: 'auto' }}>Không tìm thấy cuộc trò chuyện</Typography>;
+    return (
+      <Box sx={{ m: 'auto' }}>
+        <EmptyState icon={SearchX} title="Không tìm thấy cuộc trò chuyện"
+                    description="Cuộc trò chuyện này không tồn tại hoặc bạn không còn là thành viên."
+                    action={<Button variant="outlined" onClick={() => navigate('/messages')}>Về danh sách tin nhắn</Button>} />
+      </Box>
+    );
   }
   if (!conversation) return null;
 
@@ -82,17 +87,25 @@ export default function ChatWindow({ conversationId }) {
     }
   };
 
-  const leave = () => {
+  const askLeave = () => {
     setMenuAnchor(null);
-    if (window.confirm('Bạn có chắc muốn rời nhóm chat này?')) {
-      action.mutate({ action: 'leave' }, { onSuccess: () => navigate('/messages') });
-    }
+    setConfirmLeave(true);
   };
+  const leave = () =>
+    action.mutate({ action: 'leave' }, {
+      onSuccess: () => navigate('/messages'),
+      onError: (e) => { setConfirmLeave(false); setError(messageOf(e, 'Không rời được nhóm chat')); },
+    });
 
   return (
     <>
       {/* Header */}
-      <Box sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1.5, borderBottom: 1, borderColor: 'divider' }}>
+      <Box sx={{ px: { xs: 1, sm: 2 }, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.25,
+                 borderBottom: 1, borderColor: 'divider' }}>
+        <IconButton aria-label="Quay lại danh sách" onClick={() => navigate('/messages')}
+                    sx={{ display: { md: 'none' } }}>
+          <ArrowLeft size={20} />
+        </IconButton>
         <ChatAvatar conversation={conversation} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography variant="subtitle1" noWrap>{conversation.name}</Typography>
@@ -102,7 +115,9 @@ export default function ChatWindow({ conversationId }) {
             </Typography>
           )}
         </Box>
-        <IconButton onClick={(e) => setMenuAnchor(e.currentTarget)}><MoreVertIcon /></IconButton>
+        <IconButton aria-label="Tùy chọn cuộc trò chuyện" onClick={(e) => setMenuAnchor(e.currentTarget)}>
+          <EllipsisVertical size={20} />
+        </IconButton>
         <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
           {!isGroup && conversation.otherUser && (
             <MenuItem onClick={() => navigate(`/users/${conversation.otherUser.id}`)}>Xem trang cá nhân</MenuItem>
@@ -111,7 +126,7 @@ export default function ChatWindow({ conversationId }) {
             {conversation.muted ? 'Bật thông báo' : 'Tắt thông báo'}
           </MenuItem>
           {isGroup && <MenuItem onClick={() => { setMenuAnchor(null); setMembersOpen(true); }}>Thành viên</MenuItem>}
-          {isGroup && <MenuItem onClick={leave}>Rời nhóm chat</MenuItem>}
+          {isGroup && <MenuItem onClick={askLeave} sx={{ color: 'error.main' }}>Rời nhóm chat</MenuItem>}
         </Menu>
       </Box>
 
@@ -120,7 +135,7 @@ export default function ChatWindow({ conversationId }) {
         <Box onClick={(e) => setPinsAnchor(e.currentTarget)}
              sx={{ px: 2, py: 0.75, display: 'flex', alignItems: 'center', gap: 1, cursor: 'pointer',
                    borderBottom: 1, borderColor: 'divider', '&:hover': { bgcolor: 'action.hover' } }}>
-          <PushPinIcon fontSize="small" color="primary" />
+          <Box component="span" sx={{ display: 'inline-flex', color: 'primary.dark' }}><Pin size={16} /></Box>
           <Typography variant="body2" noWrap sx={{ flex: 1, minWidth: 0 }}>
             <b>{pins[0].sender.fullName}:</b> {previewOf(pins[0])}
           </Typography>
@@ -144,7 +159,8 @@ export default function ChatWindow({ conversationId }) {
       </Menu>
 
       {/* Messages: column-reverse keeps the view pinned to the newest message */}
-      <Box sx={{ flex: 1, overflowY: 'auto', p: 2, display: 'flex', flexDirection: 'column-reverse' }}>
+      <Box sx={{ flex: 1, overflowY: 'auto', p: 2, display: 'flex', flexDirection: 'column-reverse',
+                 bgcolor: 'surface.muted' }}>
         {items.map((m, i) => (
           <MessageBubble key={m.id} message={m} conversationId={conversationId}
                          showSender={isGroup && items[i + 1]?.sender.id !== m.sender.id}
@@ -156,7 +172,9 @@ export default function ChatWindow({ conversationId }) {
           </Button>
         )}
         {!messages.isLoading && items.length === 0 && (
-          <Typography color="text.secondary" align="center">Hãy gửi tin nhắn đầu tiên</Typography>
+          <Typography variant="body2" color="text.secondary" align="center" sx={{ py: 3 }}>
+            Chưa có tin nhắn nào. Hãy gửi lời chào đầu tiên!
+          </Typography>
         )}
       </Box>
 
@@ -171,15 +189,16 @@ export default function ChatWindow({ conversationId }) {
             <Typography variant="body2" noWrap>{previewOf(replyingTo)}</Typography>
           </Box>
           <IconButton size="small" aria-label="Hủy trả lời" onClick={() => setReplyingTo(null)}>
-            <CloseIcon fontSize="small" />
+            <X size={16} />
           </IconButton>
         </Box>
       )}
-      <Box sx={{ p: 1.5, display: 'flex', alignItems: 'flex-end', gap: 1, borderTop: 1, borderColor: 'divider' }}>
+      <Box sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, borderTop: 1, borderColor: 'divider' }}>
         <input ref={fileInput} type="file" hidden onChange={onFile} />
-        <IconButton onClick={() => fileInput.current?.click()}><AttachFileIcon /></IconButton>
+        <IconButton aria-label="Đính kèm tệp" onClick={() => fileInput.current?.click()}><Paperclip size={20} /></IconButton>
         <TextField
           fullWidth multiline maxRows={4} size="small" placeholder="Nhập tin nhắn..."
+          sx={{ '& .MuiOutlinedInput-root': { borderRadius: 5 } }}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -190,12 +209,20 @@ export default function ChatWindow({ conversationId }) {
             }
           }}
         />
-        <IconButton color="primary" onClick={sendText} disabled={!text.trim() || send.isPending}>
-          <SendIcon />
+        <IconButton aria-label="Gửi" onClick={sendText} disabled={!text.trim() || send.isPending}
+                    sx={{ bgcolor: 'primary.dark', color: 'common.white', '&:hover': { bgcolor: 'brand.tealDeep' },
+                          '&.Mui-disabled': { bgcolor: 'action.disabledBackground' } }}>
+          <SendHorizontal size={19} />
         </IconButton>
       </Box>
 
       <ForwardMessageDialog message={forwarding} onClose={() => setForwarding(null)} />
+
+      <ConfirmDialog open={confirmLeave} danger busy={action.isPending}
+                     title="Rời nhóm chat?"
+                     text="Bạn sẽ không nhận được tin nhắn mới của nhóm này nữa."
+                     confirmLabel="Rời nhóm"
+                     onConfirm={leave} onClose={() => setConfirmLeave(false)} />
 
       {isGroup && (
         <ChatMembersDialog open={membersOpen} onClose={() => setMembersOpen(false)} conversation={conversation} />

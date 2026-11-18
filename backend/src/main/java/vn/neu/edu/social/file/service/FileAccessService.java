@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.neu.edu.social.auth.entity.AccountRole;
 import vn.neu.edu.social.auth.security.AuthUser;
+import vn.neu.edu.social.chat.entity.ConversationType;
 import vn.neu.edu.social.chat.repository.MessageRepository;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.file.entity.StoredFile;
@@ -43,7 +44,7 @@ public class FileAccessService {
                         .flatMap(Optional::stream)
                         .anyMatch(p -> postAccessPolicy.canView(viewer, p));
         // A file sent in chat is readable by every member of that conversation
-        if (!viaPost && !viaComment && !messageRepository.isFileSharedWith(f.getId(), viewer.id())) {
+        if (!viaPost && !viaComment && !messageRepository.isFileSharedWith(f.getId(), viewer.id(), ConversationType.GROUP)) {
             throw notFound();
         }
         return f;

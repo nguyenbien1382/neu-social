@@ -4,6 +4,7 @@ import {
   Alert, Autocomplete, Avatar, Button, Dialog, DialogActions, DialogContent, DialogTitle,
   FormControlLabel, Radio, RadioGroup, Stack, Switch, TextField, Typography,
 } from '@mui/material';
+import { Camera, Globe, Lock } from 'lucide-react';
 import { fileApi } from '../../api/fileApi';
 import { useCourses } from '../../hooks/usePosts';
 import { useMajors } from '../../hooks/useProfile';
@@ -12,6 +13,21 @@ import { shrinkImage } from '../../utils/image';
 import { getErrorMessage } from '../../utils/errors';
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+
+// value, icon, title, what it means
+const PRIVACY_OPTIONS = [
+  ['PUBLIC', Globe, 'Công khai', 'Ai cũng xem được bài viết, thành viên và tài liệu.'],
+  ['PRIVATE', Lock, 'Riêng tư', 'Chỉ thành viên xem được nội dung, tham gia cần được duyệt.'],
+];
+
+// Each privacy choice is a bordered card; the chosen one is tinted
+const optionSx = (selected) => ({
+  m: 0, px: 1, py: 0.75, alignItems: 'flex-start', borderRadius: 3, border: 1,
+  borderColor: selected ? 'primary.main' : 'divider',
+  bgcolor: selected ? 'surface.sage' : 'transparent',
+  transition: 'background-color 160ms, border-color 160ms',
+  '& .MuiFormControlLabel-label': { pt: 0.9, pb: 0.5 },
+});
 
 export default function GroupFormDialog({ open, onClose, group }) {
   if (!open) return null;
@@ -97,11 +113,14 @@ function FormBody({ onClose, group }) {
         <DialogContent dividers>
           {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-          <Stack direction="row" spacing={2} sx={{ alignItems: 'center', mb: 2 }}>
-            <Avatar variant="rounded" src={preview ?? group?.avatarUrl ?? undefined} sx={{ width: 72, height: 72 }}>
+          <Stack direction="row" spacing={2}
+                 sx={{ alignItems: 'center', mb: 2, p: 1.5, borderRadius: 3, bgcolor: 'surface.muted' }}>
+            <Avatar variant="rounded" src={preview ?? group?.avatarUrl ?? undefined}
+                    sx={{ width: 72, height: 72, fontSize: 28, borderRadius: 3, border: 3,
+                          borderColor: 'background.paper', boxShadow: 1 }}>
               {form.name[0]}
             </Avatar>
-            <Button variant="outlined" component="label">
+            <Button variant="outlined" component="label" startIcon={<Camera size={17} />}>
               Ảnh đại diện nhóm
               <input hidden type="file" accept={IMAGE_TYPES.join(',')} onChange={pickAvatar} />
             </Button>
@@ -122,25 +141,39 @@ function FormBody({ onClose, group }) {
                         onChange={(_, c) => set('courseId', c?.id ?? null)}
                         renderInput={(params) => <TextField {...params} label="Học phần (không bắt buộc)" />} />
 
-          <Stack direction="row" spacing={2} sx={{ mt: 2 }}>
+          {/* Side by side from tablet up; stacked on phones, where 120px next to a dropdown is too tight */}
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 2 }}>
             <Autocomplete fullWidth options={majors} getOptionLabel={(m) => m.name}
                           value={majors.find((m) => m.id === form.majorId) ?? null}
                           onChange={(_, m) => set('majorId', m?.id ?? null)}
                           renderInput={(params) => <TextField {...params} label="Chuyên ngành" />} />
-            <TextField label="Khóa" type="number" sx={{ width: 120 }}
+            <TextField label="Khóa" type="number" sx={{ width: { xs: '100%', sm: 120 }, flexShrink: 0 }}
                        value={form.cohort} onChange={(e) => set('cohort', e.target.value)}
                        slotProps={{ htmlInput: { min: 1, max: 99 } }} />
           </Stack>
 
-          <Typography variant="subtitle2" sx={{ mt: 3 }}>Quyền riêng tư</Typography>
-          <RadioGroup value={form.privacy} onChange={(e) => set('privacy', e.target.value)}>
-            <FormControlLabel value="PUBLIC" control={<Radio />}
-                              label="Công khai: ai cũng xem được bài viết, thành viên và tài liệu" />
-            <FormControlLabel value="PRIVATE" control={<Radio />}
-                              label="Riêng tư: chỉ thành viên xem được nội dung, tham gia cần được duyệt" />
+          <Typography variant="subtitle2" component="h3" sx={{ mt: 3, mb: 1 }}>Quyền riêng tư</Typography>
+          <RadioGroup value={form.privacy} onChange={(e) => set('privacy', e.target.value)} sx={{ gap: 1 }}>
+            {PRIVACY_OPTIONS.map(([value, Icon, title, text]) => (
+              <FormControlLabel key={value} value={value} control={<Radio />} sx={optionSx(form.privacy === value)}
+                                label={(
+                                  <>
+                                    <Typography variant="body2" component="span"
+                                                sx={{ display: 'flex', alignItems: 'center', gap: 0.75,
+                                                      fontWeight: 600, color: 'secondary.main' }}>
+                                      <Icon size={15} /> {title}
+                                    </Typography>
+                                    <Typography variant="caption" color="text.secondary" component="span"
+                                                sx={{ display: 'block' }}>
+                                      {text}
+                                    </Typography>
+                                  </>
+                                )} />
+            ))}
           </RadioGroup>
 
           <FormControlLabel
+            sx={{ mt: 1.5, ml: 0, gap: 0.5 }}
             control={<Switch checked={form.privacy === 'PRIVATE' || form.requiresApproval}
                              disabled={form.privacy === 'PRIVATE'}
                              onChange={(e) => set('requiresApproval', e.target.checked)} />}

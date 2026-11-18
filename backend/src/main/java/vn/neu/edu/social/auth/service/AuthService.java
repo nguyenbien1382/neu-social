@@ -10,8 +10,10 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.neu.edu.social.auth.dto.*;
 import vn.neu.edu.social.auth.entity.*;
 import vn.neu.edu.social.auth.repository.AccountRepository;
+import vn.neu.edu.social.profile.entity.Major;
 import vn.neu.edu.social.profile.entity.Profile;
 import vn.neu.edu.social.profile.entity.ProfileVisibility;
+import vn.neu.edu.social.profile.repository.MajorRepository;
 import vn.neu.edu.social.profile.repository.ProfileRepository;
 import vn.neu.edu.social.auth.security.JwtService;
 import vn.neu.edu.social.common.AppException;
@@ -22,6 +24,7 @@ public class AuthService {
 
     private final AccountRepository accountRepository;
     private final ProfileRepository profileRepository;
+    private final MajorRepository majorRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final VerificationService verificationService;
@@ -36,6 +39,8 @@ public class AuthService {
         if (studentCode != null && profileRepository.existsByStudentCode(studentCode)) {
             throw new AppException(HttpStatus.CONFLICT, "Mã sinh viên đã được sử dụng");
         }
+        Major major = req.majorId() == null ? null : majorRepository.findById(req.majorId())
+                .orElseThrow(() -> new AppException(HttpStatus.BAD_REQUEST, "Chuyên ngành không tồn tại"));
 
         Account account = new Account();
         account.setEmail(email);
@@ -46,6 +51,8 @@ public class AuthService {
         profile.setAccount(account);
         profile.setFullName(req.fullName().trim());
         profile.setStudentCode(studentCode);
+        profile.setMajor(major);
+        profile.setCohort(req.cohort());
         profileRepository.save(profile);
 
         verificationService.createAndSend(account, VerificationType.ACTIVATION);

@@ -27,6 +27,7 @@ import vn.neu.edu.social.post.service.PostAccessPolicy;
 import vn.neu.edu.social.post.service.PostLookup;
 import vn.neu.edu.social.social.service.SocialGuard;
 
+import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
 import java.util.List;
 
@@ -83,13 +84,14 @@ public class MessageService {
         if (req.replyToId() != null) {
             Message quoted = messageRepository.findById(req.replyToId())
                     .filter(q -> q.getConversationId().equals(conversationId))
+                    .filter(q -> chatAccess.canSee(target.mine(), q))     // not from before I joined
                     .orElseThrow(() -> bad("Tin nhắn được trả lời không tồn tại"));
             if (quoted.isRecalled()) throw bad("Không thể trả lời tin nhắn đã bị thu hồi");
             m.setReplyToId(quoted.getId());
         }
 
         deliver(target, m);
-        return assembler.toMessages(List.of(m), me).get(0);
+        return assembler.toMessages(List.of(m), me, chatAccess.historyStart(target.mine())).get(0);
     }
 
     // ---------- forward ----------
@@ -119,14 +121,14 @@ public class MessageService {
     /** Newest first; the frontend shows it bottom-up, so no reversing is needed. */
     @Transactional(readOnly = true)
     public CursorPage<MessageResponse> history(AuthUser me, Long conversationId, Long before, int size) {
-        chatAccess.requireMember(conversationId, me.id());
+        LocalDateTime since = chatAccess.historyStart(chatAccess.requireMember(conversationId, me.id()));
         List<Message> rows = messageRepository.findHistory(conversationId, me.id(),
-                before == null ? Long.MAX_VALUE : before,
+                before == null ? Long.MAX_VALUE : before, since,
                 PageRequest.of(0, size + 1));                       // one extra row = "there is more"
         boolean more = rows.size() > size;
         if (more) rows = rows.subList(0, size);
         Long next = more ? rows.get(rows.size() - 1).getId() : null;
-        return new CursorPage<>(assembler.toMessages(rows, me), next);
+        return new CursorPage<>(assembler.toMessages(rows, me, since), next);
     }
 
     // ---------- helpers ----------

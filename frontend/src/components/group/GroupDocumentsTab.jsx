@@ -1,53 +1,62 @@
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import {
-  Alert, Box, Button, CircularProgress, Link, List, ListItem, ListItemIcon, ListItemText, Stack, Typography,
+  Alert, Box, Button, Link, Stack, Typography,
 } from '@mui/material';
-import InsertDriveFileIcon from '@mui/icons-material/InsertDriveFile';
+import { Download, FileText, FolderOpen } from 'lucide-react';
+import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import { fileApi } from '../../api/fileApi';
 import { useGroupDocuments } from '../../hooks/useGroups';
 import { formatSize } from '../../utils/format';
-import { getErrorMessage } from '../../utils/errors';
 
 export default function GroupDocumentsTab({ group }) {
   const query = useGroupDocuments(group.id);
   const [error, setError] = useState('');
 
-  if (query.isLoading) return <Box sx={{ textAlign: 'center', py: 4 }}><CircularProgress /></Box>;
-  if (query.isError) return <Alert severity="error">{getErrorMessage(query.error)}</Alert>;
+  if (query.isLoading) return <LoadingState compact />;
+  if (query.isError) return <ErrorState compact error={query.error} onRetry={() => query.refetch()} />;
   const docs = query.data.pages.flatMap((p) => p.items);
-  if (docs.length === 0) return <Typography color="text.secondary" sx={{ py: 3 }}>Nhóm chưa có tài liệu nào.</Typography>;
+  if (docs.length === 0) {
+    return <EmptyState compact icon={FolderOpen} title="Nhóm chưa có tài liệu nào"
+                       description="Tài liệu đính kèm trong bài viết của nhóm sẽ được gom lại ở đây." />;
+  }
 
   const download = (doc) =>
     fileApi.download(doc.fileId, doc.originalName).catch(() => setError('Không thể tải tệp, vui lòng thử lại'));
 
   return (
     <>
-      {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
-      <List>
-        {docs.map((doc) => (
-          <ListItem key={doc.fileId} divider
-            secondaryAction={
-              <Stack direction="row" spacing={1}>
-                <Button size="small" component={RouterLink} to={`/posts/${doc.postId}`}>Xem bài viết</Button>
-                <Button size="small" variant="outlined" onClick={() => download(doc)}>Tải xuống</Button>
-              </Stack>
-            }>
-            <ListItemIcon><InsertDriveFileIcon /></ListItemIcon>
-            <ListItemText
-              primary={doc.originalName}
-              secondary={
-                <>
-                  {formatSize(doc.size)} · {doc.anonymous
-                    ? doc.uploader.fullName
-                    : <Link component={RouterLink} to={`/users/${doc.uploader.id}`}>{doc.uploader.fullName}</Link>} · {new Date(doc.postedAt).toLocaleDateString('vi-VN')}
-                </>
-              } />
-          </ListItem>
-        ))}
-      </List>
+      {error && <Alert severity="error" sx={{ m: 1.5 }}>{error}</Alert>}
+      {docs.map((doc) => (
+        <Box key={doc.fileId}
+             sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1.5, rowGap: 1,
+                   px: { xs: 1.5, sm: 2 }, py: 1.25, '& + &': { borderTop: 1, borderColor: 'divider' } }}>
+          <Box sx={{ width: 40, height: 40, borderRadius: 2, flexShrink: 0, display: 'grid', placeItems: 'center',
+                     bgcolor: 'surface.sage', color: 'primary.dark' }}>
+            <FileText size={20} />
+          </Box>
+          <Box sx={{ flex: '1 1 180px', minWidth: 0 }}>
+            <Typography variant="body2" noWrap sx={{ fontWeight: 600, color: 'secondary.main' }}>
+              {doc.originalName}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" component="div">
+              {formatSize(doc.size)} · {doc.anonymous
+                ? doc.uploader.fullName
+                : <Link component={RouterLink} to={`/users/${doc.uploader.id}`}>{doc.uploader.fullName}</Link>} · {new Date(doc.postedAt).toLocaleDateString('vi-VN')}
+            </Typography>
+          </Box>
+          <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
+            <Button size="small" component={RouterLink} to={`/posts/${doc.postId}`}>Xem bài viết</Button>
+            <Button size="small" variant="outlined" startIcon={<Download size={15} />} onClick={() => download(doc)}>
+              Tải xuống
+            </Button>
+          </Stack>
+        </Box>
+      ))}
       {query.hasNextPage && (
-        <Box sx={{ textAlign: 'center' }}><Button onClick={() => query.fetchNextPage()}>Xem thêm</Button></Box>
+        <Box sx={{ textAlign: 'center', py: 1.5, borderTop: 1, borderColor: 'divider' }}>
+          <Button onClick={() => query.fetchNextPage()}>Xem thêm</Button>
+        </Box>
       )}
     </>
   );

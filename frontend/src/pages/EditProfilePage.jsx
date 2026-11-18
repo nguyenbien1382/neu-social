@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Alert, Avatar, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent,
-  DialogTitle, MenuItem, Paper, Stack, TextField, Typography,
+  Alert, Avatar, Box, Button, Dialog, DialogActions, DialogContent,
+  DialogTitle, MenuItem, Paper, Stack, TextField,
 } from '@mui/material';
+import { Camera } from 'lucide-react';
 import { useFaculties, useMajors, useMyProfile, useUpdateProfile } from '../hooks/useProfile';
 import { fileApi } from '../api/fileApi';
 import { getErrorMessage } from '../utils/errors';
+import PageHeader from '../components/ui/PageHeader';
+import { ErrorState, LoadingState } from '../components/ui/States';
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
@@ -17,9 +20,11 @@ export default function EditProfilePage() {
   const majors = useMajors();
 
   if (profile.isLoading || faculties.isLoading || majors.isLoading) {
-    return <Box sx={{ textAlign: 'center', mt: 6 }}><CircularProgress /></Box>;
+    return <LoadingState />;
   }
-  if (profile.isError) return <Alert severity="error">{getErrorMessage(profile.error)}</Alert>;
+  if (profile.isError) {
+    return <Paper sx={{ maxWidth: 640, mx: 'auto' }}><ErrorState error={profile.error} /></Paper>;
+  }
 
   return <EditProfileForm profile={profile.data} faculties={faculties.data ?? []} majors={majors.data ?? []} />;
 }
@@ -100,16 +105,19 @@ function EditProfileForm({ profile, faculties, majors }) {
   const handleCancel = () => (isDirty ? setConfirmCancel(true) : navigate(profileUrl));
 
   return (
-    <Paper sx={{ p: 4, maxWidth: 640, mx: 'auto', mt: 3 }}>
-      <Typography variant="h5" sx={{ mb: 2 }}>Chỉnh sửa hồ sơ</Typography>
+    <Box sx={{ maxWidth: 640, mx: 'auto' }}>
+    <PageHeader title="Chỉnh sửa hồ sơ" subtitle="Thông tin này hiển thị trên trang cá nhân của bạn." />
+    <Paper sx={{ p: { xs: 2, sm: 4 } }}>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
       <Box component="form" onSubmit={handleSubmit}>
-        <Stack direction="row" spacing={2} sx={{ alignItems: 'center', mb: 2 }}>
-          <Avatar src={preview ?? profile.avatarUrl ?? undefined} sx={{ width: 96, height: 96 }}>
+        <Stack direction="row" spacing={2.5}
+               sx={{ alignItems: 'center', mb: 2, p: 2, borderRadius: 3, bgcolor: 'surface.muted' }}>
+          <Avatar src={preview ?? profile.avatarUrl ?? undefined}
+                  sx={{ width: 88, height: 88, fontSize: 34, border: 3, borderColor: 'background.paper', boxShadow: 1 }}>
             {form.fullName?.[0]}
           </Avatar>
-          <Button variant="outlined" component="label">
+          <Button variant="outlined" component="label" startIcon={<Camera size={17} />}>
             Đổi ảnh đại diện
             <input hidden type="file" accept={IMAGE_TYPES.join(',')} onChange={handleAvatarPick} />
           </Button>
@@ -165,5 +173,6 @@ function EditProfileForm({ profile, faculties, majors }) {
         </DialogActions>
       </Dialog>
     </Paper>
+    </Box>
   );
 }

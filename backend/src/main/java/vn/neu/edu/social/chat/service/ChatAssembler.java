@@ -28,6 +28,7 @@ import vn.neu.edu.social.post.service.PostAssembler;
 import vn.neu.edu.social.social.dto.UserCard;
 import vn.neu.edu.social.social.service.UserCardMapper;
 
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -62,7 +63,7 @@ public class ChatAssembler {
 
         Map<Long, List<ConversationMember>> members = memberRepository.findByIdConversationIdIn(ids)
                 .stream().collect(Collectors.groupingBy(m -> m.getId().getConversationId()));
-        Map<Long, Message> latest = messageRepository.findLatest(ids, me).stream()
+        Map<Long, Message> latest = messageRepository.findLatest(ids, me, ConversationType.GROUP).stream()
                 .collect(Collectors.toMap(Message::getConversationId, m -> m));
         Map<Long, Long> unread = messageRepository.countUnread(me, ids).stream()
                 .collect(Collectors.toMap(r -> (Long) r[0], r -> (Long) r[1]));
@@ -114,7 +115,11 @@ public class ChatAssembler {
 
     // ---------- messages ----------
 
-    public List<MessageResponse> toMessages(List<Message> messages, AuthUser viewer) {
+    /**
+     * since = the viewer's {@link ChatAccess#historyStart}: a reply can quote a message from before the
+     * viewer joined the group chat, and that quote must not show its text.
+     */
+    public List<MessageResponse> toMessages(List<Message> messages, AuthUser viewer, LocalDateTime since) {
         if (messages.isEmpty()) return List.of();
         List<Long> ids = messages.stream().map(Message::getId).toList();
 
@@ -153,12 +158,16 @@ public class ChatAssembler {
                     recalled || m.getPostId() == null ? null : posts.get(m.getPostId()),
                     m.getCreatedAt(), m.getSenderId().equals(viewer.id()),
                     recalled, m.isForwarded(), m.isPinned(),
-                    q == null ? null : quote(q, cards),
+                    q == null ? null : quote(q, cards, since),
                     recalled ? List.of() : summarize(reactions.getOrDefault(m.getId(), List.of()), viewer.id()));
         }).toList();
     }
 
-    private ReplyPreview quote(Message q, Map<Long, UserCard> cards) {
+    private ReplyPreview quote(Message q, Map<Long, UserCard> cards, LocalDateTime since) {
+        if (q.getCreatedAt().isBefore(since)) {
+            return new ReplyPreview(q.getId(), q.getSenderId(), card(cards, q.getSenderId()).fullName(),
+                    q.getMessageType().name(), "Tin nhắn trước khi bạn tham gia nhóm", false);
+        }
         String text = q.isRecalled() ? "Tin nhắn đã bị thu hồi" : switch (q.getMessageType()) {
             case TEXT -> shorten(q.getContent());
             case FILE -> q.getFile() != null && q.getFile().getFileType() == FileType.IMAGE

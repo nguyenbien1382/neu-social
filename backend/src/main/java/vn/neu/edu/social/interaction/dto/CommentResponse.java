@@ -17,4 +17,4 @@ public record CommentResponse(
         LocalDateTime updatedAt,
         long replyCount,                         // level-1 and level-2 comments (always 0 at level 3)
         boolean canEdit,                         // I wrote it
-        boolean canDelete) {}                    // I wrote it, or I own the post, or I'm an admin
+        boolean canDelete) {}                    // I wrote it, I own the post or its group, or I'm an admin

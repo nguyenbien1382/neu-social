@@ -31,6 +31,27 @@ public class PostController {
         return ApiResponse.ok(postService.feed(user, before, cap(size)));
     }
 
+    @GetMapping("/posts/feed/following")
+    public ApiResponse<CursorPage<PostResponse>> followingFeed(@AuthenticationPrincipal AuthUser user,
+                                                               @RequestParam(required = false) Long before,
+                                                               @RequestParam(defaultValue = "10") int size) {
+        return ApiResponse.ok(postService.followingFeed(user, before, cap(size)));
+    }
+
+    @GetMapping("/posts/feed/saved")
+    public ApiResponse<CursorPage<PostResponse>> savedFeed(@AuthenticationPrincipal AuthUser user,
+                                                           @RequestParam(required = false) Long before,
+                                                           @RequestParam(defaultValue = "10") int size) {
+        return ApiResponse.ok(postService.savedFeed(user, before, cap(size)));
+    }
+
+    @GetMapping("/posts/feed/liked")
+    public ApiResponse<CursorPage<PostResponse>> likedFeed(@AuthenticationPrincipal AuthUser user,
+                                                           @RequestParam(required = false) Long before,
+                                                           @RequestParam(defaultValue = "10") int size) {
+        return ApiResponse.ok(postService.likedFeed(user, before, cap(size)));
+    }
+
     @GetMapping("/posts/{id:\\d+}")
     public ApiResponse<PostResponse> get(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
         return ApiResponse.ok(postService.get(user, id));

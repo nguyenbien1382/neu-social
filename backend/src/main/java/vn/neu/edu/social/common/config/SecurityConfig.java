@@ -39,6 +39,8 @@ public class SecurityConfig {
                                 "/api/auth/register", "/api/auth/verify", "/api/auth/resend-code",
                                 "/api/auth/login", "/api/auth/refresh",
                                 "/api/auth/forgot-password", "/api/auth/reset-password").permitAll()
+                        // the register form needs faculties/majors before the user has a token; read only
+                        .requestMatchers(HttpMethod.GET, "/api/catalog/**").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e

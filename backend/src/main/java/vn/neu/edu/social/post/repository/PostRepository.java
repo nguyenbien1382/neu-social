@@ -13,21 +13,58 @@ import vn.neu.edu.social.group.dto.GroupDocumentRow;
 import vn.neu.edu.social.post.entity.Post;
 import vn.neu.edu.social.post.entity.PostStatus;
 import vn.neu.edu.social.post.entity.PostVisibility;
+import vn.neu.edu.social.report.entity.ReportStatus;
+import vn.neu.edu.social.report.entity.ReportTargetType;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
 public interface PostRepository extends JpaRepository<Post, Long> {
 
     /**
+     * SQL version of PostAccessPolicy.canView for a non-admin viewer :me (post alias "p").
+     * Keep the two in sync. Splice it in as {@code AND (""" + VIEWABLE_BY_ME + """\n)}: text blocks
+     * strip trailing spaces, so a bare {@code AND """ + ...} would glue "AND" onto the fragment.
+     */
+    String VIEWABLE_BY_ME = """
+            p.status <> 'DELETED'
+            AND (p.author_id = :me OR (
+                  p.status = 'VISIBLE'
+              AND EXISTS (SELECT 1 FROM accounts a WHERE a.id = p.author_id AND a.status = 'ACTIVE')
+              AND (p.is_anonymous OR NOT EXISTS (
+                    SELECT 1 FROM blocks b
+                    WHERE (b.blocker_id = :me AND b.blocked_id = p.author_id)
+                       OR (b.blocker_id = p.author_id AND b.blocked_id = :me)))
+              AND (
+                    (p.group_id IS NULL AND (
+                        p.visibility = 'PUBLIC'
+                     OR (p.visibility = 'FRIENDS' AND EXISTS (
+                            SELECT 1 FROM friendships f
+                            WHERE f.status = 'ACCEPTED'
+                              AND ((f.sender_id = :me AND f.receiver_id = p.author_id)
+                                OR (f.sender_id = p.author_id AND f.receiver_id = :me))))))
+                 OR (p.group_id IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM study_groups g
+                        WHERE g.id = p.group_id AND g.status = 'ACTIVE'
+                          AND (g.privacy = 'PUBLIC' OR EXISTS (
+                                SELECT 1 FROM group_members gm
+                                WHERE gm.group_id = g.id AND gm.account_id = :me
+                                  AND gm.status = 'JOINED'))))
+              )))
+            """;
+
+    /**
      * News feed: newest first, older than :before, at most :limit rows.
      * Native SQL because it checks friendships, follows, blocks and group_members in one statement.
+     * With includeMine = false it is the "Following" feed: only other people's posts.
      */
     @Query(value = """
             SELECT p.* FROM posts p
             JOIN accounts a ON a.id = p.author_id AND a.status = 'ACTIVE'
             WHERE p.status = 'VISIBLE'
               AND p.id < :before
+              AND (:includeMine OR p.author_id <> :me)
               AND (p.is_anonymous OR NOT EXISTS (
                     SELECT 1 FROM blocks b
                     WHERE (b.blocker_id = :me AND b.blocked_id = p.author_id)
@@ -51,7 +88,34 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             ORDER BY p.id DESC
             LIMIT :limit
             """, nativeQuery = true)
-    List<Post> findFeed(@Param("me") Long me, @Param("before") Long before, @Param("limit") int limit);
+    List<Post> findFeed(@Param("me") Long me, @Param("includeMine") boolean includeMine,
+                        @Param("before") Long before, @Param("limit") int limit);
+
+    /** Posts :me saved before :before (save time), most recently saved first, that :me may still see. */
+    @Query(value = """
+            SELECT p.* FROM saved_posts s
+            JOIN posts p ON p.id = s.post_id
+            WHERE s.account_id = :me
+              AND s.created_at < :before
+              AND (""" + VIEWABLE_BY_ME + """
+            )
+            ORDER BY s.created_at DESC, s.post_id DESC
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Post> findSaved(@Param("me") Long me, @Param("before") LocalDateTime before, @Param("limit") int limit);
+
+    /** Posts :me liked before :before (like time), most recently liked first, that :me may still see. */
+    @Query(value = """
+            SELECT p.* FROM post_likes l
+            JOIN posts p ON p.id = l.post_id
+            WHERE l.account_id = :me
+              AND l.created_at < :before
+              AND (""" + VIEWABLE_BY_ME + """
+            )
+            ORDER BY l.created_at DESC, l.post_id DESC
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Post> findLiked(@Param("me") Long me, @Param("before") LocalDateTime before, @Param("limit") int limit);
 
     /** Posts on a user's profile (not in groups), filtered by the visibilities the viewer may see. */
     @Query("""
@@ -66,6 +130,9 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                                 @Param("visibilities") Collection<PostVisibility> visibilities,
                                 @Param("before") Long before,
                                 Limit limit);
+
+    @Query("select p.id from Post p where p.groupId = :groupId")
+    List<Long> findIdsByGroupId(@Param("groupId") Long groupId);
 
     @Query("select p from Post p join p.attachments f where f.id = :fileId")
     List<Post> findByAttachmentId(@Param("fileId") Long fileId);
@@ -97,20 +164,58 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                               @Param("accountStatus") AccountStatus accountStatus,
                               Limit limit);
 
-    /** Files attached to visible posts of a group (the group's "documents" tab). */
+    /**
+     * Files attached to visible posts of a group (the group's "documents" tab). Same author rules as
+     * {@link #findGroupPosts}: no authors in :excluded (blocked with the viewer; never for anonymous
+     * posts) and only ACTIVE accounts. Filtering here, not afterwards, keeps every page full.
+     */
     @Query(value = """
            select new vn.neu.edu.social.group.dto.GroupDocumentRow(
                   f.id, f.originalName, f.size, p.id, p.authorId, p.createdAt, p.anonymous)
            from Post p join p.attachments f
            where p.groupId = :groupId and p.status = :status and f.fileType = :fileType
+             and (p.anonymous = true or p.authorId not in :excluded)
+             and exists (select 1 from Account a where a.id = p.authorId and a.status = :accountStatus)
            order by f.id desc
            """,
            countQuery = """
            select count(f) from Post p join p.attachments f
            where p.groupId = :groupId and p.status = :status and f.fileType = :fileType
+             and (p.anonymous = true or p.authorId not in :excluded)
+             and exists (select 1 from Account a where a.id = p.authorId and a.status = :accountStatus)
            """)
     Page<GroupDocumentRow> findGroupDocuments(@Param("groupId") Long groupId,
                                               @Param("status") PostStatus status,
                                               @Param("fileType") FileType fileType,
+                                              @Param("excluded") Collection<Long> excluded,
+                                              @Param("accountStatus") AccountStatus accountStatus,
                                               Pageable pageable);
+
+    /**
+     * Admin post table, newest first. :pattern matches the content, :author the author's name, email
+     * or student code (both "%%" for no filter). :reported is 0 = any, 1 = has pending reports,
+     * 2 = has none.
+     */
+    @Query("""
+           select p from Post p
+           where p.status in :statuses
+             and lower(coalesce(p.content, '')) like :pattern escape '\\'
+             and exists (select 1 from Profile pr join pr.account a
+                         where pr.accountId = p.authorId
+                           and (lower(pr.fullName) like :author escape '\\' or lower(a.email) like :author escape '\\'
+                                or lower(coalesce(pr.studentCode, '')) like :author escape '\\'))
+             and (:reported = 0
+                  or (:reported = 1 and exists (select 1 from Report r
+                        where r.targetType = :reportType and r.targetId = p.id and r.status = :reportStatus))
+                  or (:reported = 2 and not exists (select 1 from Report r
+                        where r.targetType = :reportType and r.targetId = p.id and r.status = :reportStatus)))
+           order by p.id desc
+           """)
+    Page<Post> searchForAdmin(@Param("statuses") Collection<PostStatus> statuses,
+                              @Param("pattern") String pattern,
+                              @Param("author") String author,
+                              @Param("reported") int reported,
+                              @Param("reportType") ReportTargetType reportType,
+                              @Param("reportStatus") ReportStatus reportStatus,
+                              Pageable pageable);
 }

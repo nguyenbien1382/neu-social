@@ -1,16 +1,19 @@
 import { useState } from 'react';
 import {
-  Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
+  Box, Button, Dialog, DialogActions, DialogContent, DialogTitle,
   Link, Stack, Typography,
 } from '@mui/material';
 import { useCommentMutations, useReplies } from '../../hooks/useInteractions';
 import { formatRelative } from '../../utils/time';
 import { AuthorAvatar, AuthorLink } from './Author';
 import CommentInput from './CommentInput';
+import ReportDialog from '../report/ReportDialog';
+import { LoadingState } from '../ui/States';
 
 const ActionLink = ({ children, onClick }) => (
   <Link component="button" type="button" variant="caption" underline="hover"
-        color="text.secondary" onClick={onClick} sx={{ fontWeight: 600 }}>
+        color="text.secondary" onClick={onClick}
+        sx={{ fontWeight: 600, transition: 'color 160ms', '&:hover': { color: 'primary.dark' } }}>
     {children}
   </Link>
 );
@@ -28,6 +31,7 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
   const [showReplies, setShowReplies] = useState(false);
   const [replyTarget, setReplyTarget] = useState(null);   // { id, name }, levels 1 and 2 only
   const [viewingImage, setViewingImage] = useState(false);
+  const [reporting, setReporting] = useState(false);
 
   const avatarSize = AVATAR_SIZE[depth];
   // The backend names anonymous authors "Ẩn danh"; comments show a fuller label
@@ -62,10 +66,10 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
                           }} />
           ) : (
             <>
-              <Box sx={{ display: 'inline-block', maxWidth: '100%', bgcolor: 'action.hover',
-                         borderRadius: 2, px: 1.5, py: 0.75 }}>
+              <Box sx={{ display: 'inline-block', maxWidth: '100%', bgcolor: 'surface.muted',
+                         borderRadius: '4px 16px 16px 16px', px: 1.5, py: 1 }}>
                 <AuthorLink author={{ ...comment.author, fullName: authorName }} anonymous={comment.anonymous}
-                            variant="body2" sx={{ fontWeight: 600 }} />
+                            variant="body2" sx={{ fontWeight: 600, color: 'secondary.main' }} />
                 {comment.content && (
                   <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
                     {comment.content}
@@ -76,11 +80,11 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
                 <Box sx={{ mt: 0.5 }}>
                   <Box component="img" src={comment.image.url} alt={comment.image.originalName}
                        loading="lazy" decoding="async" onClick={() => setViewingImage(true)}
-                       sx={{ display: 'block', maxWidth: 240, maxHeight: 280, borderRadius: 2,
+                       sx={{ display: 'block', maxWidth: 240, maxHeight: 280, borderRadius: 1.5,
                              cursor: 'pointer', objectFit: 'cover' }} />
                 </Box>
               )}
-              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', ml: 1, mt: 0.25 }}>
+              <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', ml: 0.5, mt: 0.5 }}>
                 <Typography variant="caption" color="text.secondary">
                   {formatRelative(comment.createdAt)}{comment.updatedAt && ' · đã chỉnh sửa'}
                   {comment.anonymous && comment.canEdit && ' · bạn bình luận ẩn danh'}
@@ -88,6 +92,8 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
                 <ActionLink onClick={handleReplyClick}>Trả lời</ActionLink>
                 {comment.canEdit && <ActionLink onClick={() => setEditing(true)}>Sửa</ActionLink>}
                 {comment.canDelete && <ActionLink onClick={() => setConfirmDelete(true)}>Xóa</ActionLink>}
+                {/* canEdit is true only for the author, so this hides "Báo cáo" on your own comments */}
+                {!comment.canEdit && <ActionLink onClick={() => setReporting(true)}>Báo cáo</ActionLink>}
               </Stack>
             </>
           )}
@@ -127,6 +133,9 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
         </Dialog>
       )}
 
+      <ReportDialog open={reporting} onClose={() => setReporting(false)}
+                    targetType="COMMENT" targetId={comment.id} />
+
       {/* UC06 flow 3.5: confirm before deleting */}
       <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)}>
         <DialogTitle>Xóa bình luận?</DialogTitle>
@@ -151,7 +160,7 @@ function ReplyList({ comment, post, depth, onReplyTo }) {
   const query = useReplies(comment.id);
   const replies = query.data?.pages.flatMap((p) => p.items) ?? [];
 
-  if (query.isLoading) return <Box sx={{ py: 1 }}><CircularProgress size={18} /></Box>;
+  if (query.isLoading) return <LoadingState compact size={18} />;
 
   return (
     <Stack spacing={1} sx={{ mt: 1 }}>

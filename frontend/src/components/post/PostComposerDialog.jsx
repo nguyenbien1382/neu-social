@@ -3,8 +3,7 @@ import {
   Alert, Autocomplete, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   FormControlLabel, IconButton, LinearProgress, MenuItem, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography,
 } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
-import InsertDriveFileIcon from '@mui/icons-material/InsertDriveFile';
+import { FileText, ImagePlus, Paperclip, X } from 'lucide-react';
 import { fileApi } from '../../api/fileApi';
 import { useCourses, useCreatePost, useTags, useUpdatePost } from '../../hooks/usePosts';
 import { getErrorMessage } from '../../utils/errors';
@@ -197,9 +196,10 @@ function ComposerBody({ onClose, post, groupId, initialType }) {
                   ) : (
                     <Box sx={{ width: '100%', aspectRatio: '1', borderRadius: 1, bgcolor: 'action.hover' }} />
                   )}
-                  <IconButton size="small" onClick={() => removeItem(i.key)}
-                              sx={{ position: 'absolute', top: 2, right: 2, bgcolor: 'background.paper' }}>
-                    <CloseIcon fontSize="small" />
+                  <IconButton size="small" aria-label="Bỏ ảnh" onClick={() => removeItem(i.key)}
+                              sx={{ position: 'absolute', top: 4, right: 4, p: 0.5, bgcolor: 'background.paper', boxShadow: 1,
+                                    '&:hover': { bgcolor: 'background.paper' } }}>
+                    <X size={16} />
                   </IconButton>
                 </Box>
               ))}
@@ -212,20 +212,22 @@ function ComposerBody({ onClose, post, groupId, initialType }) {
                 const name = i.existing?.originalName ?? i.file.name;
                 const size = i.existing?.size ?? i.file.size;
                 return (
-                  <Chip key={i.key} icon={<InsertDriveFileIcon />} label={`${name} (${formatSize(size)})`}
+                  <Chip key={i.key} icon={<FileText size={16} />} label={`${name} (${formatSize(size)})`}
                         onDelete={() => removeItem(i.key)} />
                 );
               })}
             </Stack>
           )}
 
-          <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
-            <Button variant="outlined" size="small" component="label" disabled={items.length >= MAX_FILES}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 2, flexWrap: 'wrap' }}>
+            <Button variant="outlined" size="small" component="label" disabled={items.length >= MAX_FILES}
+                    startIcon={<ImagePlus size={16} />}>
               Thêm ảnh
               <input hidden multiple type="file" accept={IMAGE_TYPES.join(',')}
                      onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
             </Button>
-            <Button variant="outlined" size="small" component="label" disabled={items.length >= MAX_FILES}>
+            <Button variant="outlined" size="small" component="label" disabled={items.length >= MAX_FILES}
+                    startIcon={<Paperclip size={16} />}>
               Thêm tài liệu
               <input hidden multiple type="file" accept={DOC_EXT.map((x) => `.${x}`).join(',')}
                      onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />

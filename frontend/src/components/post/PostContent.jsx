@@ -1,12 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, Dialog, Divider, IconButton, List, ListItem,
-  ListItemIcon, ListItemText, Stack, Typography,
+  Alert, Box, Button, Chip, Dialog, Divider, IconButton, Stack, Typography,
 } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
-import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import InsertDriveFileIcon from '@mui/icons-material/InsertDriveFile';
+import { ChevronLeft, ChevronRight, Download, FileText, X } from 'lucide-react';
 import { fileApi } from '../../api/fileApi';
 import { formatRelative } from '../../utils/time';
 import { formatSize, POST_VISIBILITY } from '../../utils/format';
@@ -17,7 +13,7 @@ const PREVIEW_LENGTH = 400;
 
 const ARROW_SX = {
   position: 'absolute', top: '50%', transform: 'translateY(-50%)',
-  color: '#fff', bgcolor: 'rgba(0,0,0,0.5)', '&:hover': { bgcolor: 'rgba(0,0,0,0.7)' },
+  color: 'common.white', bgcolor: 'overlay.main', '&:hover': { bgcolor: 'overlay.strong' },
 };
 
 export default function PostContent({ post, full = false }) {
@@ -29,7 +25,7 @@ export default function PostContent({ post, full = false }) {
 
   return (
     <>
-      <Box sx={{ px: 2, pb: 1 }}>
+      <Box sx={{ px: 2, pb: 1.5 }}>
         {(post.postType === 'QUESTION' || post.course) && (
           <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
             {post.postType === 'QUESTION' && <Chip size="small" color="warning" label="Câu hỏi" />}
@@ -43,7 +39,7 @@ export default function PostContent({ post, full = false }) {
           </Button>
         )}
         {post.tags.length > 0 && (
-          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5, mt: 1 }}>
+          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75, mt: 1.25 }}>
             {post.tags.map((t) => <Chip key={t.id} size="small" label={`#${t.name}`} />)}
           </Stack>
         )}
@@ -91,7 +87,7 @@ function PostImages({ images, post }) {
                sx={{ display: 'block', width: '100%', objectFit: 'cover',
                      height: shown.length === 1 ? 'auto' : 240, maxHeight: 520 }} />
           {extra > 0 && index === shown.length - 1 && (
-            <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(0,0,0,0.5)', color: '#fff',
+            <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'overlay.main', color: 'common.white',
                        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 32 }}>
               +{extra}
             </Box>
@@ -111,19 +107,19 @@ function PostImages({ images, post }) {
               {viewIndex > 0 && (
                 <IconButton aria-label="Ảnh trước" onClick={() => setViewIndex(viewIndex - 1)}
                             sx={{ ...ARROW_SX, left: 8 }}>
-                  <ChevronLeftIcon />
+                  <ChevronLeft size={22} />
                 </IconButton>
               )}
               {viewIndex < images.length - 1 && (
                 <IconButton aria-label="Ảnh sau" onClick={() => setViewIndex(viewIndex + 1)}
                             sx={{ ...ARROW_SX, right: 8 }}>
-                  <ChevronRightIcon />
+                  <ChevronRight size={22} />
                 </IconButton>
               )}
               {images.length > 1 && (
                 <Typography variant="caption"
                             sx={{ position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)',
-                                  color: '#fff', bgcolor: 'rgba(0,0,0,0.5)', px: 1.5, py: 0.25, borderRadius: 3 }}>
+                                  color: 'common.white', bgcolor: 'overlay.main', px: 1.5, py: 0.25, borderRadius: 3 }}>
                   {viewIndex + 1} / {images.length}
                 </Typography>
               )}
@@ -140,7 +136,7 @@ function PostInfoPanel({ post, onClose }) {
   return (
     <Box sx={{ width: { xs: 'auto', md: 360 }, flexShrink: 0, overflowY: 'auto', p: 2 }}>
       <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>
-        <IconButton size="small" onClick={onClose}><CloseIcon fontSize="small" /></IconButton>
+        <IconButton size="small" aria-label="Đóng" onClick={onClose}><X size={18} /></IconButton>
       </Stack>
 
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 2 }}>
@@ -195,16 +191,29 @@ function PostDocuments({ documents }) {
 
   return (
     <Box sx={{ px: 2, pb: 1 }}>
-      <List dense>
+      <Stack spacing={1} sx={{ pt: 0.5 }}>
         {documents.map((doc) => (
-          <ListItem key={doc.id} disableGutters
-                    secondaryAction={<Button size="small" onClick={() => handleDownload(doc)}>Tải xuống</Button>}>
-            <ListItemIcon><InsertDriveFileIcon /></ListItemIcon>
-            <ListItemText primary={doc.originalName} secondary={formatSize(doc.size)} />
-          </ListItem>
+          <Stack key={doc.id} direction="row" spacing={1.5}
+                 sx={{ alignItems: 'center', p: 1, pr: 1.5, border: 1, borderColor: 'divider', borderRadius: 2.5,
+                       bgcolor: 'surface.muted' }}>
+            <Box sx={{ width: 40, height: 40, borderRadius: 2, flexShrink: 0, display: 'grid', placeItems: 'center',
+                       bgcolor: 'surface.sage', color: 'primary.dark' }}>
+              <FileText size={20} />
+            </Box>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography variant="body2" noWrap sx={{ fontWeight: 600, color: 'secondary.main' }}>
+                {doc.originalName}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">{formatSize(doc.size)}</Typography>
+            </Box>
+            <Button size="small" startIcon={<Download size={16} />} onClick={() => handleDownload(doc)}
+                    sx={{ flexShrink: 0 }}>
+              Tải xuống
+            </Button>
+          </Stack>
         ))}
-      </List>
-      {error && <Alert severity="error">{error}</Alert>}
+      </Stack>
+      {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
     </Box>
   );
 }

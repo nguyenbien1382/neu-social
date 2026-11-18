@@ -76,4 +76,18 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
               or c.parentId in (select d.id from Comment d where d.parentId = :id)
            """)
     int updateStatusOfDescendants(@Param("id") Long id, @Param("status") CommentStatus status);
+
+    /**
+     * Moves everything below one comment (replies and replies-of-replies, as in
+     * {@link #updateStatusOfDescendants}) from one status to another; other statuses stay as they are.
+     */
+    @Modifying
+    @Query("""
+           update Comment c set c.status = :to
+           where c.status = :from
+             and (c.parentId = :id
+                  or c.parentId in (select d.id from Comment d where d.parentId = :id))
+           """)
+    int moveDescendants(@Param("id") Long id,
+                        @Param("from") CommentStatus from, @Param("to") CommentStatus to);
 }

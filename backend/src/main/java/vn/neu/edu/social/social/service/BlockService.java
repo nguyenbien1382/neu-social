@@ -9,11 +9,14 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.neu.edu.social.auth.repository.AccountRepository;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.common.PageResponse;
+import vn.neu.edu.social.notification.service.NotificationService;
 import vn.neu.edu.social.social.dto.UserListItem;
 import vn.neu.edu.social.social.entity.Block;
 import vn.neu.edu.social.social.entity.BlockId;
+import vn.neu.edu.social.social.entity.FriendshipStatus;
 import vn.neu.edu.social.social.repository.BlockRepository;
 import vn.neu.edu.social.social.repository.FollowRepository;
+import vn.neu.edu.social.social.repository.FriendshipRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -21,6 +24,8 @@ public class BlockService {
 
     private final BlockRepository blockRepository;
     private final FollowRepository followRepository;
+    private final FriendshipRepository friendshipRepository;
+    private final NotificationService notificationService;
     private final AccountRepository accountRepository;
     private final UserCardMapper userCards;
 
@@ -41,6 +46,14 @@ public class BlockService {
         // Blocking drops follows but keeps the friendship row: while the block exists SocialGuard and the
         // friend queries treat the pair as non-friends, and unblocking restores the friendship.
         followRepository.deleteBetween(me, targetId);
+        // A pending request in either direction is dropped (with its notification): otherwise it would
+        // stay in the incoming list and could still be accepted. Unblocking does not bring it back.
+        friendshipRepository.findBetween(me, targetId)
+                .filter(f -> f.getStatus() == FriendshipStatus.PENDING)
+                .ifPresent(f -> {
+                    friendshipRepository.delete(f);
+                    notificationService.removeFriendRequest(f.getReceiverId(), f.getSenderId());
+                });
     }
 
     @Transactional

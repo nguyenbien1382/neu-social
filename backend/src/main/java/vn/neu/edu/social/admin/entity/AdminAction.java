@@ -1,0 +1,8 @@
+package vn.neu.edu.social.admin.entity;
+
+public enum AdminAction {
+    LOCK_ACCOUNT, UNLOCK_ACCOUNT, WARN_USER,
+    HIDE_POST, UNHIDE_POST, HIDE_COMMENT, UNHIDE_COMMENT,
+    LOCK_GROUP, UNLOCK_GROUP,
+    RESOLVE_REPORT, REJECT_REPORT
+}

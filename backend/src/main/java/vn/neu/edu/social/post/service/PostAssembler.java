@@ -13,6 +13,7 @@ import vn.neu.edu.social.group.repository.StudyGroupRepository;
 import vn.neu.edu.social.interaction.entity.CommentStatus;
 import vn.neu.edu.social.interaction.repository.CommentRepository;
 import vn.neu.edu.social.interaction.repository.PostLikeRepository;
+import vn.neu.edu.social.interaction.repository.SavedPostRepository;
 import vn.neu.edu.social.post.dto.AttachmentItem;
 import vn.neu.edu.social.post.dto.PostResponse;
 import vn.neu.edu.social.post.dto.TagItem;
@@ -42,6 +43,7 @@ public class PostAssembler {
     private final FileStorageService fileStorageService;
     private final PostRepository postRepository;
     private final PostLikeRepository likeRepository;
+    private final SavedPostRepository savedPostRepository;
     private final CommentRepository commentRepository;
     private final PostAccessPolicy accessPolicy;
     private final StudyGroupRepository groupRepository;
@@ -86,11 +88,12 @@ public class PostAssembler {
         Map<Long, Long> comments = toMap(commentRepository.countByPostIds(ids, CommentStatus.VISIBLE));
         Map<Long, Long> shares = toMap(postRepository.countSharesByPostIds(ids, PostStatus.VISIBLE));
         Set<Long> liked = new HashSet<>(likeRepository.findLikedPostIds(viewer.id(), ids));
+        Set<Long> saved = new HashSet<>(savedPostRepository.findSavedPostIds(viewer.id(), ids));
 
         return posts.stream().map(p -> {
             Post original = p.getOriginalPostId() == null ? null : originals.get(p.getOriginalPostId());
             PostResponse originalResponse = original == null ? null
-                    : build(original, authors, groups, groupOwners, viewer, 0, 0, 0, false, false, null);
+                    : build(original, authors, groups, groupOwners, viewer, 0, 0, 0, false, false, false, null);
             boolean shareable = (p.getPostType() == PostType.SHARE)
                     ? original != null && accessPolicy.isShareable(original)
                     : accessPolicy.isShareable(p);
@@ -98,14 +101,14 @@ public class PostAssembler {
                     likes.getOrDefault(p.getId(), 0L),
                     comments.getOrDefault(p.getId(), 0L),
                     shares.getOrDefault(p.getId(), 0L),
-                    liked.contains(p.getId()), shareable, originalResponse);
+                    liked.contains(p.getId()), saved.contains(p.getId()), shareable, originalResponse);
         }).toList();
     }
 
     private PostResponse build(Post p, Map<Long, UserCard> authors,
                                Map<Long, GroupRef> groups, Map<Long, Long> groupOwners, AuthUser viewer,
                                long likeCount, long commentCount, long shareCount,
-                               boolean likedByMe, boolean shareable, PostResponse original) {
+                               boolean likedByMe, boolean savedByMe, boolean shareable, PostResponse original) {
         // Anonymous: never put the real author (or their id) in the response, not even for the author
         // (`mine` already tells them it is theirs). A missing card is only possible for an admin
         // looking at a locked author's post.
@@ -127,7 +130,7 @@ public class PostAssembler {
                                 f.getSize(), fileStorageService.publicUrl(f)))
                         .toList(),
                 group, p.getCreatedAt(), p.getUpdatedAt(), mine, canDelete, p.isAnonymous(),
-                likeCount, commentCount, shareCount, likedByMe, shareable, original);
+                likeCount, commentCount, shareCount, likedByMe, savedByMe, shareable, original);
     }
 
     private Map<Long, Long> toMap(List<IdCount> rows) {

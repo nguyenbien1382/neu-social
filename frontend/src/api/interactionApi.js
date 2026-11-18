@@ -4,6 +4,8 @@ import { unwrap } from './unwrap';
 export const interactionApi = {
   like: (postId) => api.put(`/posts/${postId}/like`).then(unwrap),
   unlike: (postId) => api.delete(`/posts/${postId}/like`).then(unwrap),
+  save: (postId) => api.put(`/posts/${postId}/save`).then(unwrap),
+  unsave: (postId) => api.delete(`/posts/${postId}/save`).then(unwrap),
   likers: (postId, page = 0) => api.get(`/posts/${postId}/likes`, { params: { page, size: 20 } }).then(unwrap),
 
   comments: (postId, before) =>

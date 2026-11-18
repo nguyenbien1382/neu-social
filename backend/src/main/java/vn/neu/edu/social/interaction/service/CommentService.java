@@ -13,6 +13,7 @@ import vn.neu.edu.social.common.IdCount;
 import vn.neu.edu.social.file.entity.StoredFile;
 import vn.neu.edu.social.file.repository.StoredFileRepository;
 import vn.neu.edu.social.file.service.FileStorageService;
+import vn.neu.edu.social.group.GroupAccessChecker;
 import vn.neu.edu.social.interaction.dto.CommentRequest;
 import vn.neu.edu.social.interaction.dto.CommentResponse;
 import vn.neu.edu.social.interaction.dto.CommentUpdateRequest;
@@ -57,6 +58,7 @@ public class CommentService {
     private final NotificationService notificationService;
     private final FileStorageService fileStorageService;
     private final StoredFileRepository fileRepository;
+    private final GroupAccessChecker groupAccessChecker;
 
     // ---------- UC06 main flow and flow 3.3 ----------
 
@@ -99,11 +101,11 @@ public class CommentService {
         // Step 8 and flow 3.3: notify the person replied to, and the post owner (once each)
         String preview = preview(c.getContent());
         if (parent != null) {
-            notifyComment(me, c.isAnonymous(), parent.getAuthorId(), postId,
+            notifyComment(me, c.isAnonymous(), NotificationType.REPLY, parent.getAuthorId(), postId,
                     "đã trả lời bình luận của bạn: " + preview);
         }
         if (parent == null || !parent.getAuthorId().equals(post.getAuthorId())) {
-            notifyComment(me, c.isAnonymous(), post.getAuthorId(), postId,
+            notifyComment(me, c.isAnonymous(), NotificationType.COMMENT, post.getAuthorId(), postId,
                     "đã bình luận về bài viết của bạn: " + preview);
         }
         return toResponses(List.of(c), me, post, Map.of()).get(0);
@@ -113,13 +115,14 @@ public class CommentService {
      * An anonymous comment must not name its author in the notification, and with no actor
      * NotificationService can no longer skip "notify yourself", so that check is done here.
      */
-    private void notifyComment(AuthUser me, boolean anonymous, Long recipientId, Long postId, String action) {
+    private void notifyComment(AuthUser me, boolean anonymous, NotificationType type, Long recipientId,
+                               Long postId, String action) {
         if (recipientId.equals(me.id())) return;
         if (anonymous) {
-            notificationService.notify(recipientId, null, NotificationType.COMMENT, "POST", postId,
+            notificationService.notify(recipientId, null, type, "POST", postId,
                     "Một thành viên ẩn danh " + action);
         } else {
-            notificationService.notify(recipientId, me.id(), NotificationType.COMMENT, "POST", postId, action);
+            notificationService.notify(recipientId, me.id(), type, "POST", postId, action);
         }
     }
 
@@ -173,9 +176,11 @@ public class CommentService {
     public void delete(AuthUser me, Long commentId) {
         Comment c = requireVisible(commentId);
         Post post = postLookup.requireViewable(me, c.getPostId());
+        // Same people who may delete the post: its author, the group owner (decision 5), or an admin
         boolean allowed = c.getAuthorId().equals(me.id())
                 || post.getAuthorId().equals(me.id())
-                || me.role() == AccountRole.ADMIN;
+                || me.role() == AccountRole.ADMIN
+                || isGroupOwner(me, post);
         if (!allowed) {
             throw forbidden();
         }
@@ -208,7 +213,8 @@ public class CommentService {
         Map<Long, UserCard> authors = userCards.load(
                 comments.stream().map(Comment::getAuthorId).collect(Collectors.toSet()));
         boolean admin = me.role() == AccountRole.ADMIN;
-        boolean postOwner = post.getAuthorId().equals(me.id());
+        // The author, the post owner, the group owner and admins may delete (see delete())
+        boolean moderator = post.getAuthorId().equals(me.id()) || admin || isGroupOwner(me, post);
 
         // One query for all the pictures on this page
         Map<Long, StoredFile> images = fileRepository.findAllById(
@@ -227,9 +233,13 @@ public class CommentService {
                                     img.getSize(), fileStorageService.publicUrl(img));
                     return new CommentResponse(c.getId(), c.getPostId(), c.getParentId(),
                             author, c.isAnonymous(), c.getContent(), image, c.getCreatedAt(), c.getUpdatedAt(),
-                            replyCounts.getOrDefault(c.getId(), 0L), mine, mine || postOwner || admin);
+                            replyCounts.getOrDefault(c.getId(), 0L), mine, mine || moderator);
                 })
                 .toList();
+    }
+
+    private boolean isGroupOwner(AuthUser me, Post post) {
+        return post.getGroupId() != null && groupAccessChecker.isOwner(me.id(), post.getGroupId());
     }
 
     private List<Long> excludedAuthors(AuthUser me) {

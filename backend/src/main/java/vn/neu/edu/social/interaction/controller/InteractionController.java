@@ -8,8 +8,10 @@ import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.ApiResponse;
 import vn.neu.edu.social.common.PageResponse;
 import vn.neu.edu.social.interaction.dto.LikeResponse;
+import vn.neu.edu.social.interaction.dto.SaveResponse;
 import vn.neu.edu.social.interaction.dto.ShareRequest;
 import vn.neu.edu.social.interaction.service.LikeService;
+import vn.neu.edu.social.interaction.service.SaveService;
 import vn.neu.edu.social.interaction.service.ShareService;
 import vn.neu.edu.social.post.dto.PostResponse;
 import vn.neu.edu.social.social.dto.UserListItem;
@@ -21,6 +23,7 @@ public class InteractionController {
 
     private final LikeService likeService;
     private final ShareService shareService;
+    private final SaveService saveService;
 
     @PutMapping("/{id:\\d+}/like")
     public ApiResponse<LikeResponse> like(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
@@ -30,6 +33,16 @@ public class InteractionController {
     @DeleteMapping("/{id:\\d+}/like")
     public ApiResponse<LikeResponse> unlike(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
         return ApiResponse.ok(likeService.unlike(user, id));
+    }
+
+    @PutMapping("/{id:\\d+}/save")
+    public ApiResponse<SaveResponse> save(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        return ApiResponse.ok(saveService.save(user, id));
+    }
+
+    @DeleteMapping("/{id:\\d+}/save")
+    public ApiResponse<SaveResponse> unsave(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        return ApiResponse.ok(saveService.unsave(user, id));
     }
 
     @GetMapping("/{id:\\d+}/likes")

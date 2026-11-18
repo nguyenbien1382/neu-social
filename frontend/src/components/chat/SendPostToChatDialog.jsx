@@ -1,24 +1,26 @@
 import { useState } from 'react';
-import {
-  Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle,
-  List, ListItem, ListItemAvatar, ListItemText, Typography,
-} from '@mui/material';
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { chatApi } from '../../api/chatApi';
 import { useConversations } from '../../hooks/useChat';
-import ChatAvatar from './ChatAvatar';
+import ConversationPicker from './ConversationPicker';
 
 export default function SendPostToChatDialog({ open, onClose, postId }) {
-  const { data: conversations = [] } = useConversations();
+  const conversationQuery = useConversations();
+  const { data: conversations = [], isLoading } = conversationQuery;
   const [sent, setSent] = useState([]);
+  const [sending, setSending] = useState([]);          // conversations with a request in flight
   const [error, setError] = useState('');
 
   const send = async (conversationId) => {
     setError('');
+    setSending((s) => [...s, conversationId]);
     try {
       await chatApi.send(conversationId, { type: 'POST', postId });
       setSent((s) => [...s, conversationId]);
     } catch (e) {
       setError(e.response?.data?.message ?? 'Không gửi được');
+    } finally {
+      setSending((s) => s.filter((id) => id !== conversationId));
     }
   };
 
@@ -29,32 +31,15 @@ export default function SendPostToChatDialog({ open, onClose, postId }) {
   };
 
   return (
-    <Dialog open={open} onClose={close} fullWidth maxWidth="xs">
+    <Dialog open={open} onClose={close} fullWidth maxWidth="xs" scroll="paper">
       <DialogTitle>Gửi qua tin nhắn</DialogTitle>
-      <DialogContent>
-        {error && <Alert severity="error">{error}</Alert>}
-        {conversations.length === 0 && (
-          <Typography color="text.secondary" sx={{ py: 1 }}>
-            Bạn chưa có cuộc trò chuyện nào. Hãy nhắn tin cho ai đó từ trang cá nhân của họ trước.
-          </Typography>
-        )}
-        <List dense>
-          {conversations.map((c) => (
-            <ListItem key={c.id}
-                      secondaryAction={
-                        <Button size="small" disabled={sent.includes(c.id)} onClick={() => send(c.id)}>
-                          {sent.includes(c.id) ? 'Đã gửi' : 'Gửi'}
-                        </Button>
-                      }>
-              <ListItemAvatar><ChatAvatar conversation={c} /></ListItemAvatar>
-              <ListItemText primary={c.name}
-                            secondary={c.type === 'GROUP' ? `Nhóm · ${c.memberCount} thành viên` : null} />
-            </ListItem>
-          ))}
-        </List>
+      <DialogContent dividers sx={{ px: 1.5, pt: 1.5 }}>
+        {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
+        <ConversationPicker conversations={conversations} isLoading={isLoading}
+                            query={conversationQuery} sent={sent} sending={sending} onSend={send} />
       </DialogContent>
       <DialogActions>
-        <Button onClick={close}>Đóng</Button>
+        <Button onClick={close}>{sent.length > 0 ? 'Xong' : 'Đóng'}</Button>
       </DialogActions>
     </Dialog>
   );

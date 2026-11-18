@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Box, Button, Checkbox, FormControlLabel, IconButton, Stack, TextField, Tooltip, Typography,
 } from '@mui/material';
-import InsertEmoticonOutlinedIcon from '@mui/icons-material/InsertEmoticonOutlined';
-import AddPhotoAlternateOutlinedIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
-import CloseIcon from '@mui/icons-material/Close';
+import { ImagePlus, Smile, X } from 'lucide-react';
 import { fileApi } from '../../api/fileApi';
 import { getErrorMessage } from '../../utils/errors';
 import { makeThumbnail } from '../../utils/image';
@@ -124,10 +122,11 @@ export default function CommentInput({
       {image && (
         <Box sx={{ position: 'relative', display: 'inline-block', mt: 1 }}>
           <Box component="img" src={image.preview} alt=""
-               sx={{ display: 'block', maxHeight: 96, maxWidth: 160, borderRadius: 1 }} />
+               sx={{ display: 'block', maxHeight: 96, maxWidth: 160, borderRadius: 1.5 }} />
           <IconButton size="small" aria-label="Bỏ ảnh" disabled={busy} onClick={clearImage}
-                      sx={{ position: 'absolute', top: 2, right: 2, bgcolor: 'background.paper' }}>
-            <CloseIcon fontSize="small" />
+                      sx={{ position: 'absolute', top: 4, right: 4, p: 0.5, bgcolor: 'background.paper', boxShadow: 1,
+                            '&:hover': { bgcolor: 'background.paper' } }}>
+            <X size={16} />
           </IconButton>
         </Box>
       )}
@@ -135,16 +134,17 @@ export default function CommentInput({
       <Stack direction="row" sx={{ alignItems: 'center', mt: 0.5 }}>
         <Tooltip title="Biểu tượng cảm xúc">
           <span>
-            <IconButton size="small" disabled={busy} onClick={(e) => setEmojiAnchor(e.currentTarget)}>
-              <InsertEmoticonOutlinedIcon fontSize="small" />
+            <IconButton size="small" aria-label="Biểu tượng cảm xúc" disabled={busy}
+                        onClick={(e) => setEmojiAnchor(e.currentTarget)}>
+              <Smile size={18} />
             </IconButton>
           </span>
         </Tooltip>
         {allowImage && (
           <Tooltip title="Đính kèm ảnh">
             <span>
-              <IconButton size="small" component="label" disabled={busy}>
-                <AddPhotoAlternateOutlinedIcon fontSize="small" />
+              <IconButton size="small" component="label" aria-label="Đính kèm ảnh" disabled={busy}>
+                <ImagePlus size={18} />
                 <input hidden type="file" accept={IMAGE_TYPES.join(',')} onChange={pickImage} />
               </IconButton>
             </span>

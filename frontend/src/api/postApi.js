@@ -1,8 +1,16 @@
 import api from './axios';
 import { unwrap } from './unwrap';
 
+// Feeds the home page can show, by tab
+const FEED_PATH = {
+  all: '/posts/feed',                    // everything you may see (existing feed)
+  following: '/posts/feed/following',    // friends, people you follow, groups you joined
+  saved: '/posts/feed/saved',            // newest save first
+  liked: '/posts/feed/liked',            // newest like first
+};
+
 export const postApi = {
-  feed: (before) => api.get('/posts/feed', { params: { before, size: 10 } }).then(unwrap),
+  feed: (kind, before) => api.get(FEED_PATH[kind], { params: { before, size: 10 } }).then(unwrap),
   userPosts: (userId, before) =>
     api.get(`/users/${userId}/posts`, { params: { before, size: 10 } }).then(unwrap),
   get: (id) => api.get(`/posts/${id}`).then(unwrap),

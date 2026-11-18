@@ -1,17 +1,30 @@
 import { useState } from 'react';
 import {
-  Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Divider,
-  List, ListItem, ListItemText, Stack, Typography,
+  Alert, Avatar, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography,
 } from '@mui/material';
+import { Camera, UserRoundPlus } from 'lucide-react';
 import { useAllFriends } from '../../hooks/useSocial';
 import { useChatAction, useChatMembers } from '../../hooks/useChat';
 import { useAuth } from '../../context/AuthContext';
 import { fileApi } from '../../api/fileApi';
 import { shrinkImage } from '../../utils/image';
 import { getErrorMessage } from '../../utils/errors';
+import PickRow from '../ui/PickRow';
 import ChatAvatar from './ChatAvatar';
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+
+const personAvatar = (user) => (
+  <Avatar src={user.avatarUrl || undefined} sx={{ width: 38, height: 38 }}>{user.fullName?.[0]}</Avatar>
+);
+
+function SectionTitle({ children }) {
+  return (
+    <Typography variant="overline" color="text.secondary" component="h3" sx={{ display: 'block', px: 1, mt: 2, mb: 0.5 }}>
+      {children}
+    </Typography>
+  );
+}
 
 export default function ChatMembersDialog({ open, onClose, conversation }) {
   const { user } = useAuth();
@@ -47,60 +60,63 @@ export default function ChatMembersDialog({ open, onClose, conversation }) {
   const candidates = friends.filter((f) => !memberIds.has(f.id));
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" scroll="paper">
       <DialogTitle>Thành viên ({members.length})</DialogTitle>
-      <DialogContent>
+      <DialogContent dividers sx={{ px: 1.5, pt: 1.5 }}>
         {isAdmin && (
           <>
-            <Stack direction="row" spacing={2} sx={{ alignItems: 'center', mb: 1 }}>
+            <Stack direction="row" spacing={2} useFlexGap
+                   sx={{ alignItems: 'center', flexWrap: 'wrap', p: 1.5, borderRadius: 3, bgcolor: 'surface.muted' }}>
               <ChatAvatar conversation={conversation} size={56} />
-              <Button size="small" variant="outlined" component="label" disabled={avatarBusy}>
-                {avatarBusy ? 'Đang tải...' : 'Đổi ảnh nhóm'}
-                <input hidden type="file" accept={IMAGE_TYPES.join(',')} onChange={pickAvatar} />
-              </Button>
-              {conversation.avatarUrl && (
-                <Button size="small" disabled={avatarBusy || action.isPending} onClick={removeAvatar}>
-                  Dùng ảnh thành viên
+              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                <Button size="small" variant="outlined" component="label" disabled={avatarBusy}
+                        startIcon={<Camera size={15} />}>
+                  {avatarBusy ? 'Đang tải...' : 'Đổi ảnh nhóm'}
+                  <input hidden type="file" accept={IMAGE_TYPES.join(',')} onChange={pickAvatar} />
                 </Button>
-              )}
+                {conversation.avatarUrl && (
+                  <Button size="small" disabled={avatarBusy || action.isPending} onClick={removeAvatar}>
+                    Dùng ảnh thành viên
+                  </Button>
+                )}
+              </Stack>
             </Stack>
-            {avatarError && <Alert severity="error" sx={{ mb: 1 }}>{avatarError}</Alert>}
-            <Divider sx={{ mb: 1 }} />
+            {avatarError && <Alert severity="error" sx={{ mt: 1 }}>{avatarError}</Alert>}
           </>
         )}
-        <List dense>
-          {members.map((m) => (
-            <ListItem key={m.user.id}
-                      secondaryAction={isAdmin && m.user.id !== user.id && (
-                        <Button size="small" color="error"
-                                onClick={() => action.mutate({ action: 'removeMember', accountId: m.user.id })}>
-                          Xóa
-                        </Button>
-                      )}>
-              <ListItemText primary={m.user.fullName}
-                            secondary={m.role === 'ADMIN' ? 'Quản trị viên' : null} />
-            </ListItem>
-          ))}
-        </List>
+
+        <SectionTitle>Trong nhóm</SectionTitle>
+        {members.map((m) => (
+          <PickRow key={m.user.id} avatar={personAvatar(m.user)}
+                   primary={m.user.id === user.id ? `${m.user.fullName} (bạn)` : m.user.fullName}
+                   secondary={m.role === 'ADMIN' ? 'Quản trị viên' : null}
+                   action={isAdmin && m.user.id !== user.id && (
+                     <Button size="small" color="error" disabled={action.isPending}
+                             onClick={() => action.mutate({ action: 'removeMember', accountId: m.user.id })}>
+                       Xóa
+                     </Button>
+                   )} />
+        ))}
 
         {isAdmin && candidates.length > 0 && (
           <>
-            <Divider sx={{ my: 1 }} />
-            <Typography variant="subtitle2">Thêm bạn bè</Typography>
-            <List dense>
-              {candidates.map((f) => (
-                <ListItem key={f.id}
-                          secondaryAction={
-                            <Button size="small"
-                                    onClick={() => action.mutate({ action: 'addMembers', memberIds: [f.id] })}>
-                              Thêm
-                            </Button>
-                          }>
-                  <ListItemText primary={f.fullName} />
-                </ListItem>
-              ))}
-            </List>
+            <SectionTitle>Thêm bạn bè</SectionTitle>
+            {candidates.map((f) => (
+              <PickRow key={f.id} avatar={personAvatar(f)} primary={f.fullName}
+                       action={(
+                         <Button size="small" variant="outlined" startIcon={<UserRoundPlus size={15} />}
+                                 disabled={action.isPending}
+                                 onClick={() => action.mutate({ action: 'addMembers', memberIds: [f.id] })}>
+                           Thêm
+                         </Button>
+                       )} />
+            ))}
           </>
+        )}
+        {isAdmin && candidates.length === 0 && friends.length > 0 && (
+          <Box sx={{ px: 1, mt: 2 }}>
+            <Chip size="small" label="Tất cả bạn bè của bạn đã ở trong nhóm" />
+          </Box>
         )}
       </DialogContent>
       <DialogActions>

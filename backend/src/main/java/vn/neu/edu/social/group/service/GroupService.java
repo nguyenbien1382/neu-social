@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.neu.edu.social.auth.entity.AccountRole;
+import vn.neu.edu.social.auth.entity.AccountStatus;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.common.PageResponse;
@@ -32,6 +33,7 @@ import vn.neu.edu.social.post.repository.PostRepository;
 import vn.neu.edu.social.profile.repository.CourseRepository;
 import vn.neu.edu.social.profile.repository.MajorRepository;
 import vn.neu.edu.social.social.dto.UserCard;
+import vn.neu.edu.social.social.repository.BlockRepository;
 import vn.neu.edu.social.social.service.SocialGuard;
 import vn.neu.edu.social.social.service.UserCardMapper;
 
@@ -55,6 +57,7 @@ public class GroupService {
     private final SocialGuard socialGuard;
     private final UserCardMapper userCards;
     private final NotificationService notificationService;
+    private final BlockRepository blockRepository;
 
     // ---------- UC04 main flow: create (steps 4–8) ----------
 
@@ -91,6 +94,9 @@ public class GroupService {
         StudyGroup group = requireActive(groupId);
         requireOwner(me, groupId);
         group.setStatus(GroupStatus.DELETED);            // decision 6
+        // The group page and every post in it are gone for good (a locked group can come back, so not then)
+        notificationService.forgetTargets("GROUP", List.of(groupId));
+        notificationService.forgetTargets("POST", postRepository.findIdsByGroupId(groupId));
     }
 
     // ---------- viewing and finding ----------
@@ -122,8 +128,10 @@ public class GroupService {
     @Transactional(readOnly = true)
     public PageResponse<GroupDocumentItem> documents(AuthUser me, Long groupId, int page, int size) {
         requireContentAccess(me, groupId);
+        List<Long> blocked = blockRepository.findIdsBlockedWith(me.id());
         Page<GroupDocumentRow> p = postRepository.findGroupDocuments(groupId, PostStatus.VISIBLE,
-                FileType.DOCUMENT, PageRequest.of(page, size));
+                FileType.DOCUMENT, blocked.isEmpty() ? List.of(-1L) : blocked,   // NOT IN () needs one id
+                AccountStatus.ACTIVE, PageRequest.of(page, size));
         Map<Long, UserCard> uploaders = userCards.load(
                 p.stream().map(GroupDocumentRow::authorId).collect(Collectors.toSet()));
         List<GroupDocumentItem> items = p.stream()

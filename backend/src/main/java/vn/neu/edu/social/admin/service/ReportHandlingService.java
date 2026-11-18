@@ -1,0 +1,138 @@
+package vn.neu.edu.social.admin.service;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import vn.neu.edu.social.admin.dto.HandleReportRequest;
+import vn.neu.edu.social.admin.dto.ModerationMeasure;
+import vn.neu.edu.social.admin.dto.ReportDecision;
+import vn.neu.edu.social.admin.entity.AdminAction;
+import vn.neu.edu.social.auth.security.AuthUser;
+import vn.neu.edu.social.common.AppException;
+import vn.neu.edu.social.notification.entity.NotificationType;
+import vn.neu.edu.social.notification.service.NotificationService;
+import vn.neu.edu.social.report.dto.ReportTarget;
+import vn.neu.edu.social.report.entity.Report;
+import vn.neu.edu.social.report.entity.ReportStatus;
+import vn.neu.edu.social.report.entity.ReportTargetType;
+import vn.neu.edu.social.report.repository.ReportRepository;
+import vn.neu.edu.social.report.service.ReportTargetResolver;
+
+import java.time.LocalDateTime;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+@Service
+@RequiredArgsConstructor
+public class ReportHandlingService {
+
+    private static final Map<ReportTargetType, String> LABELS = Map.of(
+            ReportTargetType.POST, "một bài viết",
+            ReportTargetType.COMMENT, "một bình luận",
+            ReportTargetType.GROUP, "một nhóm",
+            ReportTargetType.USER, "một tài khoản",
+            ReportTargetType.MESSAGE, "một tin nhắn");
+
+    private final ReportRepository reportRepository;
+    private final ReportTargetResolver resolver;
+    private final ModerationService moderation;
+    private final NotificationService notificationService;
+
+    /** If any measure fails, the exception rolls back the whole transaction: a report is never half handled. */
+    @Transactional
+    public void handle(AuthUser admin, Long reportId, HandleReportRequest req) {
+        Report report = reportRepository.findById(reportId)
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Báo cáo không tồn tại"));
+        if (report.getStatus() != ReportStatus.PENDING) {
+            throw new AppException(HttpStatus.CONFLICT, "Báo cáo này đã được xử lý");
+        }
+        String note = (req.note() == null || req.note().isBlank()) ? null : req.note().trim();
+        Set<ModerationMeasure> measures = EnumSet.noneOf(ModerationMeasure.class);
+        if (req.measures() != null) measures.addAll(req.measures());
+
+        // ---------- not a violation ----------
+        if (req.decision() == ReportDecision.REJECT) {
+            if (!measures.isEmpty()) throw bad("Báo cáo bị bác bỏ thì không kèm hình thức xử lý");
+            close(report, admin, ReportStatus.REJECTED, note);
+            moderation.log(admin, AdminAction.REJECT_REPORT, "REPORT", reportId, reportId, note);
+            notifyReporter(report, "đã được xem xét: chưa phát hiện vi phạm.", pointerAfterHandling(report));
+            return;
+        }
+
+        // ---------- violation: apply the chosen measures ----------
+        if (measures.isEmpty()) throw bad("Hãy chọn ít nhất một hình thức xử lý");
+        if (note == null) throw bad("Hãy nhập lý do xử lý");
+        ReportTarget target = resolver.resolve(report.getTargetType(), report.getTargetId())
+                .orElseThrow(() -> bad("Đối tượng bị báo cáo không còn tồn tại, hãy bác bỏ báo cáo"));
+
+        for (ModerationMeasure measure : measures) {            // EnumSet keeps the enum's order
+            switch (measure) {
+                case HIDE_CONTENT -> {
+                    switch (target.type()) {
+                        case POST -> moderation.hidePost(admin, target.id(), note, reportId);
+                        case COMMENT -> moderation.hideComment(admin, target.id(), note, reportId);
+                        default -> throw bad("Chỉ ẩn được bài viết hoặc bình luận");
+                    }
+                }
+                case LOCK_GROUP -> {
+                    if (target.type() != ReportTargetType.GROUP) throw bad("Đối tượng bị báo cáo không phải nhóm");
+                    moderation.lockGroup(admin, target.id(), note, reportId);
+                }
+                case WARN_USER -> moderation.warnUser(admin, target.ownerId(), note, reportId);
+                case LOCK_ACCOUNT -> moderation.lockAccount(admin, target.ownerId(), note, reportId);
+            }
+        }
+
+        // Close this report and every other pending report on the same target (decision 2)
+        List<Report> pending = reportRepository.findByTargetTypeAndTargetIdAndStatus(
+                report.getTargetType(), report.getTargetId(), ReportStatus.PENDING);
+        Pointer pointer = pointerAfterHandling(report);          // same target for every pending report
+        for (Report r : pending) {
+            close(r, admin, ReportStatus.RESOLVED, note);
+            notifyReporter(r, "đã được xử lý: nội dung vi phạm đã bị xử lý theo quy định.", pointer);
+        }
+        moderation.log(admin, AdminAction.RESOLVE_REPORT, "REPORT", reportId, reportId, note);
+    }
+
+    private void close(Report r, AuthUser admin, ReportStatus status, String note) {
+        r.setStatus(status);
+        r.setHandlerId(admin.id());
+        r.setNote(note);
+        r.setHandledAt(LocalDateTime.now());
+    }
+
+    /** What a REPORT_RESULT notification opens when clicked. */
+    private record Pointer(String type, Long id) {}
+
+    /**
+     * Lets the reporter open the reported content from the notification, but only if it is still
+     * viewable after handling (rejected, or just a warning). If it was hidden or locked, or has no
+     * page (a message), the notification points at the report itself and has no link.
+     * Whether the reporter may really open it is still decided by the normal access checks.
+     */
+    private Pointer pointerAfterHandling(Report report) {
+        Pointer none = new Pointer("REPORT", report.getId());
+        return resolver.resolve(report.getTargetType(), report.getTargetId())
+                .filter(t -> t.linkId() != null && ("VISIBLE".equals(t.state()) || "ACTIVE".equals(t.state())))
+                .map(t -> switch (t.type()) {
+                    case POST, COMMENT -> new Pointer("POST", t.linkId());      // a comment opens its post
+                    case GROUP -> new Pointer("GROUP", t.linkId());
+                    case USER -> new Pointer("USER", t.linkId());
+                    case MESSAGE -> none;
+                })
+                .orElse(none);
+    }
+
+    private void notifyReporter(Report r, String result, Pointer pointer) {
+        notificationService.notify(r.getReporterId(), null, NotificationType.REPORT_RESULT,
+                pointer.type(), pointer.id(),
+                "Báo cáo của bạn về " + LABELS.get(r.getTargetType()) + " " + result);
+    }
+
+    private AppException bad(String message) {
+        return new AppException(HttpStatus.BAD_REQUEST, message);
+    }
+}

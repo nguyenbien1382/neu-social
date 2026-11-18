@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Box, Button, Container, Link, Paper, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Link, TextField } from '@mui/material';
+import AuthLayout from '../layouts/AuthLayout';
 import { authApi } from '../api/authApi';
 import { getErrorMessage } from '../utils/errors';
 
@@ -57,9 +58,15 @@ export default function ResetPasswordPage() {
   };
 
   return (
-    <Container maxWidth="xs" sx={{ mt: 8, mb: 4 }}>
-      <Paper sx={{ p: 4 }}>
-        <Typography variant="h5" sx={{ mb: 2 }}>Đặt lại mật khẩu</Typography>
+    <AuthLayout
+      title="Đặt lại mật khẩu"
+      footer={(
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
+          <Link component={RouterLink} to="/forgot-password">Gửi lại mã</Link>
+          <Link component={RouterLink} to="/login">Quay lại đăng nhập</Link>
+        </Box>
+      )}
+    >
 
         <Alert severity="info" sx={{ mb: 2 }}>
           Nếu email tồn tại, mã đã được gửi. Mã có hiệu lực trong 15 phút.
@@ -77,16 +84,10 @@ export default function ResetPasswordPage() {
                      helperText="Ít nhất 8 ký tự" />
           <TextField name="confirmPassword" label="Xác nhận mật khẩu mới" type="password" fullWidth margin="normal"
                      value={form.confirmPassword} onChange={handleChange} required />
-          <Button type="submit" variant="contained" fullWidth sx={{ mt: 2 }} disabled={submitting}>
+          <Button type="submit" variant="contained" size="large" fullWidth sx={{ mt: 2 }} disabled={submitting}>
             {submitting ? 'Đang cập nhật...' : 'Đặt lại mật khẩu'}
           </Button>
         </Box>
-
-        <Box sx={{ mt: 2, display: 'flex', justifyContent: 'space-between' }}>
-          <Link component={RouterLink} to="/forgot-password">Gửi lại mã</Link>
-          <Link component={RouterLink} to="/login">Quay lại đăng nhập</Link>
-        </Box>
-      </Paper>
-    </Container>
+    </AuthLayout>
   );
 }

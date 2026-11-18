@@ -34,12 +34,12 @@ export const useUserList = (queryKey, fetcher, enabled = true) =>
     enabled,
   });
 
-/** My friends as a flat list of users (up to 50), for the group chat dialogs. */
+/** All my friends as a flat list of users, for the group chat dialogs. */
 export const useAllFriends = (enabled) =>
   useQuery({
     queryKey: ['friends', 'all'],
     queryFn: socialApi.allFriends,
-    select: (data) => data.items.map((item) => item.user),
+    select: (data) => data.map((item) => item.user),
     enabled,
   });
 

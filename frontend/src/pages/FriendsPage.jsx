@@ -1,55 +1,62 @@
-import { Link as RouterLink, useSearchParams } from 'react-router-dom';
-import {
-  Alert, Avatar, Box, Button, CircularProgress, List, ListItem, ListItemAvatar,
-  ListItemButton, ListItemText, Paper, Stack, Tab, Tabs, Typography,
-} from '@mui/material';
+import { useSearchParams } from 'react-router-dom';
+import { Badge, Box, Button, Paper, Tab, Tabs } from '@mui/material';
+import { Ban, Send, UserRoundPlus, Users } from 'lucide-react';
 import { socialApi } from '../api/socialApi';
-import { useSocialAction, useUserList } from '../hooks/useSocial';
-import { getErrorMessage } from '../utils/errors';
+import { useIncomingCount, useSocialAction, useUserList } from '../hooks/useSocial';
+import PageHeader from '../components/ui/PageHeader';
+import UserRow from '../components/ui/UserRow';
+import { EmptyState, ErrorState, LoadingState } from '../components/ui/States';
 
 const TABS = [
-  { key: 'friends', label: 'Bạn bè', queryKey: ['friends'], fetcher: socialApi.friends,
-    empty: 'Bạn chưa có bạn bè nào.', since: 'Bạn bè từ' },
+  { key: 'friends', label: 'Bạn bè', queryKey: ['friends'], fetcher: socialApi.friends, icon: Users,
+    empty: 'Bạn chưa có bạn bè nào.', hint: 'Tìm bạn học bằng ô tìm kiếm phía trên và gửi lời mời kết bạn.',
+    since: 'Bạn bè từ' },
   { key: 'incoming', label: 'Lời mời đã nhận', queryKey: ['friendRequests', 'incoming'], fetcher: socialApi.incoming,
-    empty: 'Không có lời mời kết bạn nào.', since: 'Gửi lúc' },
+    icon: UserRoundPlus, empty: 'Không có lời mời kết bạn nào.', since: 'Gửi lúc' },
   { key: 'outgoing', label: 'Lời mời đã gửi', queryKey: ['friendRequests', 'outgoing'], fetcher: socialApi.outgoing,
-    empty: 'Bạn chưa gửi lời mời nào.', since: 'Gửi lúc' },
-  { key: 'blocks', label: 'Đã chặn', queryKey: ['blocks'], fetcher: socialApi.blocks,
+    icon: Send, empty: 'Bạn chưa gửi lời mời nào.', since: 'Gửi lúc' },
+  { key: 'blocks', label: 'Đã chặn', queryKey: ['blocks'], fetcher: socialApi.blocks, icon: Ban,
     empty: 'Bạn chưa chặn ai.', since: 'Chặn lúc' },
 ];
 
 export default function FriendsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { data: incomingCount = 0 } = useIncomingCount();
   const current = TABS.find((t) => t.key === searchParams.get('tab')) ?? TABS[0];
 
   return (
-    <Paper sx={{ maxWidth: 800, mx: 'auto', mt: 3 }}>
-      <Tabs value={current.key} onChange={(_, v) => setSearchParams({ tab: v })} variant="scrollable">
-        {TABS.map((t) => <Tab key={t.key} value={t.key} label={t.label} />)}
-      </Tabs>
-      <UserList key={current.key} tab={current} />
-    </Paper>
+    <Box sx={{ maxWidth: 800, mx: 'auto' }}>
+      <PageHeader title="Bạn bè" subtitle="Quản lý bạn bè, lời mời kết bạn và danh sách chặn." />
+      <Paper sx={{ overflow: 'hidden' }}>
+        <Tabs value={current.key} onChange={(_, v) => setSearchParams({ tab: v })} variant="scrollable"
+              allowScrollButtonsMobile sx={{ px: { xs: 0.5, sm: 1 }, borderBottom: 1, borderColor: 'divider' }}>
+          {TABS.map((t) => (
+            <Tab key={t.key} value={t.key}
+                 label={t.key === 'incoming' && incomingCount > 0
+                   ? <Badge color="error" badgeContent={incomingCount} sx={{ pr: 1.75 }}>{t.label}</Badge>
+                   : t.label} />
+          ))}
+        </Tabs>
+        <UserList key={current.key} tab={current} />
+      </Paper>
+    </Box>
   );
 }
 
 function UserList({ tab }) {
   const query = useUserList(tab.queryKey, tab.fetcher);
 
-  if (query.isLoading) return <Box sx={{ textAlign: 'center', p: 4 }}><CircularProgress /></Box>;
-  if (query.isError) return <Alert severity="error" sx={{ m: 2 }}>{getErrorMessage(query.error)}</Alert>;
+  if (query.isLoading) return <LoadingState compact />;
+  if (query.isError) return <ErrorState compact error={query.error} onRetry={() => query.refetch()} />;
 
   const items = query.data.pages.flatMap((p) => p.items);
-  if (items.length === 0) {
-    return <Typography color="text.secondary" sx={{ p: 3 }}>{tab.empty}</Typography>;
-  }
+  if (items.length === 0) return <EmptyState icon={tab.icon} title={tab.empty} description={tab.hint} />;
 
   return (
     <>
-      <List>
-        {items.map((item) => <UserRow key={item.user.id} item={item} tab={tab} />)}
-      </List>
+      {items.map((item) => <FriendRow key={item.user.id} item={item} tab={tab} />)}
       {query.hasNextPage && (
-        <Box sx={{ textAlign: 'center', pb: 2 }}>
+        <Box sx={{ textAlign: 'center', py: 1.5, borderTop: 1, borderColor: 'divider' }}>
           <Button onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>
             {query.isFetchingNextPage ? 'Đang tải...' : 'Xem thêm'}
           </Button>
@@ -59,7 +66,7 @@ function UserList({ tab }) {
   );
 }
 
-function UserRow({ item, tab }) {
+function FriendRow({ item, tab }) {
   const { user } = item;
   const action = useSocialAction(user.id);
 
@@ -69,26 +76,14 @@ function UserRow({ item, tab }) {
     </Button>
   );
 
+  const actions = {
+    incoming: <>{button('Chấp nhận', 'accept', 'contained')}{button('Từ chối', 'reject')}</>,
+    outgoing: button('Hủy lời mời', 'cancelRequest'),
+    blocks: button('Bỏ chặn', 'unblock'),
+  }[tab.key];
+
   return (
-    <ListItem
-      disablePadding
-      secondaryAction={
-        <Stack direction="row" spacing={1}>
-          {tab.key === 'incoming' && <>{button('Chấp nhận', 'accept', 'contained')}{button('Từ chối', 'reject')}</>}
-          {tab.key === 'outgoing' && button('Hủy lời mời', 'cancelRequest')}
-          {tab.key === 'blocks' && button('Bỏ chặn', 'unblock')}
-        </Stack>
-      }
-    >
-      <ListItemButton component={RouterLink} to={`/users/${user.id}`}>
-        <ListItemAvatar>
-          <Avatar src={user.avatarUrl ?? undefined}>{user.fullName?.[0]}</Avatar>
-        </ListItemAvatar>
-        <ListItemText
-          primary={user.fullName}
-          secondary={item.since && `${tab.since} ${new Date(item.since).toLocaleDateString('vi-VN')}`}
-        />
-      </ListItemButton>
-    </ListItem>
+    <UserRow user={user} actions={actions}
+             secondary={item.since && `${tab.since} ${new Date(item.since).toLocaleDateString('vi-VN')}`} />
   );
 }

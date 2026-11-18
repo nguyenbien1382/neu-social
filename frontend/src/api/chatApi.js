@@ -2,7 +2,7 @@ import api from './axios';
 import { unwrap } from './unwrap';
 
 export const chatApi = {
-  list: () => api.get('/conversations').then(unwrap),
+  list: (page = 0) => api.get('/conversations', { params: { page, size: 20 } }).then(unwrap),
   unreadCount: () => api.get('/conversations/unread-count').then(unwrap),
   get: (id) => api.get(`/conversations/${id}`).then(unwrap),
   openDirect: (accountId) => api.post('/conversations/direct', { accountId }).then(unwrap),

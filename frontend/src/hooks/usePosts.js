@@ -12,7 +12,12 @@ const useCursorList = (queryKey, fetcher, enabled = true) =>
     enabled,
   });
 
-export const useFeed = () => useCursorList(['feed'], postApi.feed);
+/**
+ * kind = 'all' | 'following' | 'saved' | 'liked'. Every feed lives under ['feed', ...], so the
+ * existing ['feed'] cache patches (likes, comments, saves) and refreshes reach all of them.
+ */
+export const useFeed = (kind = 'all') =>
+  useCursorList(['feed', kind], (before) => postApi.feed(kind, before));
 
 export const useUserPosts = (userId, enabled) =>
   useCursorList(['userPosts', Number(userId)], (before) => postApi.userPosts(userId, before), enabled);

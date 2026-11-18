@@ -1,39 +1,35 @@
-import { Link as RouterLink } from 'react-router-dom';
-import {
-  Alert, Avatar, Box, Button, CircularProgress, List, ListItem, ListItemAvatar,
-  ListItemButton, ListItemText, Stack, Typography,
-} from '@mui/material';
+import { Button } from '@mui/material';
+import { UserRoundCheck } from 'lucide-react';
 import { useGroupAction, useGroupRequests } from '../../hooks/useGroups';
-import { getErrorMessage } from '../../utils/errors';
+import { EmptyState, ErrorState, LoadingState } from '../ui/States';
+import UserRow from '../ui/UserRow';
 
 export default function GroupRequestsTab({ group }) {
   const query = useGroupRequests(group.id);
   const action = useGroupAction(group.id);
 
-  if (query.isLoading) return <Box sx={{ textAlign: 'center', py: 4 }}><CircularProgress /></Box>;
-  if (query.isError) return <Alert severity="error">{getErrorMessage(query.error)}</Alert>;
+  if (query.isLoading) return <LoadingState compact />;
+  if (query.isError) return <ErrorState compact error={query.error} onRetry={() => query.refetch()} />;
   const requests = query.data.pages.flatMap((p) => p.items);
-  if (requests.length === 0) return <Typography color="text.secondary" sx={{ py: 3 }}>Không có yêu cầu nào.</Typography>;
+  if (requests.length === 0) {
+    return <EmptyState compact icon={UserRoundCheck} title="Không có yêu cầu nào"
+                       description="Yêu cầu tham gia nhóm mới sẽ xuất hiện ở đây." />;
+  }
 
   return (
-    <List>
+    <>
       {requests.map(({ user, since }) => (
-        <ListItem key={user.id} disablePadding
-          secondaryAction={
-            <Stack direction="row" spacing={1}>
-              <Button size="small" variant="contained" disabled={action.isPending}
-                      onClick={() => action.mutate({ action: 'approve', accountId: user.id })}>Duyệt</Button>
-              <Button size="small" disabled={action.isPending}
-                      onClick={() => action.mutate({ action: 'reject', accountId: user.id })}>Từ chối</Button>
-            </Stack>
-          }>
-          <ListItemButton component={RouterLink} to={`/users/${user.id}`}>
-            <ListItemAvatar><Avatar src={user.avatarUrl ?? undefined}>{user.fullName?.[0]}</Avatar></ListItemAvatar>
-            <ListItemText primary={user.fullName}
-                          secondary={`Gửi yêu cầu ${new Date(since).toLocaleDateString('vi-VN')}`} />
-          </ListItemButton>
-        </ListItem>
+        <UserRow key={user.id} user={user}
+                 secondary={`Gửi yêu cầu ${new Date(since).toLocaleDateString('vi-VN')}`}
+                 actions={(
+                   <>
+                     <Button size="small" variant="contained" disabled={action.isPending}
+                             onClick={() => action.mutate({ action: 'approve', accountId: user.id })}>Duyệt</Button>
+                     <Button size="small" variant="outlined" disabled={action.isPending}
+                             onClick={() => action.mutate({ action: 'reject', accountId: user.id })}>Từ chối</Button>
+                   </>
+                 )} />
       ))}
-    </List>
+    </>
   );
 }

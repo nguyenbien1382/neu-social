@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import {
   Alert, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
-  IconButton, Menu, MenuItem, Stack, Typography,
+  IconButton, ListItemIcon, Menu, MenuItem, Stack, Typography,
 } from '@mui/material';
-import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
+import { Ban, Check, Ellipsis, UserRoundMinus, UserRoundPlus } from 'lucide-react';
 import { useRelationship, useSocialAction } from '../hooks/useSocial';
 import { getErrorMessage } from '../utils/errors';
 
@@ -43,7 +43,7 @@ export default function RelationshipActions({ userId }) {
 
   if (rel.status === 'BLOCKED') {
     return (
-      <Stack spacing={1} sx={{ alignItems: 'flex-end' }}>
+      <Stack spacing={1} sx={{ alignItems: { xs: 'center', sm: 'flex-end' } }}>
         <Button variant="outlined" onClick={() => run('unblock')} disabled={busy}>Bỏ chặn</Button>
         {error && <Alert severity="error">{error}</Alert>}
       </Stack>
@@ -51,10 +51,14 @@ export default function RelationshipActions({ userId }) {
   }
 
   return (
-    <Stack spacing={1} sx={{ alignItems: 'flex-end' }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+    <Stack spacing={1} sx={{ alignItems: { xs: 'center', sm: 'flex-end' } }}>
+      <Stack direction="row" spacing={1} useFlexGap
+             sx={{ alignItems: 'center', flexWrap: 'wrap', justifyContent: { xs: 'center', sm: 'flex-end' } }}>
         {rel.status === 'NONE' && (
-          <Button variant="contained" onClick={() => run('sendRequest')} disabled={busy}>Kết bạn</Button>
+          <Button variant="contained" startIcon={<UserRoundPlus size={17} />}
+                  onClick={() => run('sendRequest')} disabled={busy}>
+            Kết bạn
+          </Button>
         )}
         {rel.status === 'PENDING_SENT' && (
           <Button variant="outlined" onClick={() => run('cancelRequest')} disabled={busy}>Hủy lời mời</Button>
@@ -65,14 +69,14 @@ export default function RelationshipActions({ userId }) {
             <Button variant="outlined" onClick={() => run('reject')} disabled={busy}>Từ chối</Button>
           </>
         )}
-        {rel.status === 'FRIENDS' && <Chip label="Bạn bè" color="primary" variant="outlined" />}
+        {rel.status === 'FRIENDS' && <Chip label="Bạn bè" color="primary" icon={<Check size={15} />} sx={{ height: 36, px: 0.5, fontWeight: 600 }} />}
 
-        <Button variant="text" onClick={() => run(rel.following ? 'unfollow' : 'follow')} disabled={busy}>
+        <Button variant={rel.following ? 'text' : 'outlined'} onClick={() => run(rel.following ? 'unfollow' : 'follow')} disabled={busy}>
           {rel.following ? 'Bỏ theo dõi' : 'Theo dõi'}
         </Button>
 
-        <IconButton onClick={(e) => setMenuAnchor(e.currentTarget)} disabled={busy}>
-          <MoreHorizIcon />
+        <IconButton aria-label="Tùy chọn khác" onClick={(e) => setMenuAnchor(e.currentTarget)} disabled={busy}>
+          <Ellipsis size={20} />
         </IconButton>
       </Stack>
 
@@ -80,8 +84,16 @@ export default function RelationshipActions({ userId }) {
       {error && <Alert severity="error">{error}</Alert>}
 
       <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
-        {rel.status === 'FRIENDS' && <MenuItem onClick={() => ask('unfriend')}>Hủy kết bạn</MenuItem>}
-        <MenuItem onClick={() => ask('block')} sx={{ color: 'error.main' }}>Chặn</MenuItem>
+        {rel.status === 'FRIENDS' && (
+          <MenuItem onClick={() => ask('unfriend')}>
+            <ListItemIcon><UserRoundMinus size={18} /></ListItemIcon>
+            Hủy kết bạn
+          </MenuItem>
+        )}
+        <MenuItem onClick={() => ask('block')} sx={{ color: 'error.main' }}>
+          <ListItemIcon sx={{ color: 'inherit' }}><Ban size={18} /></ListItemIcon>
+          Chặn
+        </MenuItem>
       </Menu>
 
       <Dialog open={Boolean(confirm)} onClose={() => setConfirm(null)}>

@@ -1,20 +1,21 @@
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
-import {
-  Alert, Avatar, Box, Button, Chip, CircularProgress, Link, Paper, Stack, Typography,
-} from '@mui/material';
+import { Alert, Avatar, Box, Button, Chip, Link, Paper, Stack, Typography } from '@mui/material';
+import { Download, FileText, SearchX } from 'lucide-react';
+import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import { fileApi } from '../../api/fileApi';
 import { formatSize } from '../../utils/format';
-import { getErrorMessage } from '../../utils/errors';
 
 export function UserResult({ item }) {
   const { user, friend } = item;
   return (
-    <Paper variant="outlined" component={RouterLink} to={`/users/${user.id}`}
-           sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1.5, textDecoration: 'none', color: 'inherit' }}>
-      <Avatar src={user.avatarUrl ?? undefined}>{user.fullName[0]}</Avatar>
-      <Typography sx={{ flex: 1, fontWeight: 600 }}>{user.fullName}</Typography>
-      {friend && <Chip size="small" label="Bạn bè" />}
+    <Paper component={RouterLink} to={`/users/${user.id}`}
+           sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1.5, textDecoration: 'none', color: 'inherit',
+                 transition: 'border-color 160ms, box-shadow 160ms',
+                 '&:hover': { borderColor: 'primary.light', boxShadow: 3 } }}>
+      <Avatar src={user.avatarUrl ?? undefined} sx={{ width: 44, height: 44 }}>{user.fullName[0]}</Avatar>
+      <Typography noWrap sx={{ flex: 1, minWidth: 0, fontWeight: 600, color: 'secondary.main' }}>{user.fullName}</Typography>
+      {friend && <Chip size="small" color="primary" label="Bạn bè" />}
     </Paper>
   );
 }
@@ -28,10 +29,14 @@ export function DocumentResult({ item }) {
   };
 
   return (
-    <Paper variant="outlined" sx={{ p: 1.5 }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography noWrap sx={{ fontWeight: 600 }}>{item.originalName}</Typography>
+    <Paper sx={{ p: 1.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1.5, rowGap: 1 }}>
+        <Box sx={{ width: 44, height: 44, borderRadius: 2.5, flexShrink: 0, display: 'grid', placeItems: 'center',
+                   bgcolor: 'surface.sage', color: 'primary.dark' }}>
+          <FileText size={21} />
+        </Box>
+        <Box sx={{ flex: '1 1 200px', minWidth: 0 }}>
+          <Typography noWrap sx={{ fontWeight: 600, color: 'secondary.main' }}>{item.originalName}</Typography>
           <Typography variant="body2" color="text.secondary">
             {/* An anonymous uploader comes back as the "Ẩn danh" placeholder with no id: no link */}
             {formatSize(item.size)} · {item.uploader.fullName} ·{' '}
@@ -39,7 +44,10 @@ export function DocumentResult({ item }) {
             <Link component={RouterLink} to={`/posts/${item.postId}`}>Xem bài viết</Link>
           </Typography>
         </Box>
-        <Button size="small" onClick={download}>Tải xuống</Button>
+        <Button size="small" variant="outlined" startIcon={<Download size={15} />} onClick={download}
+                sx={{ ml: 'auto' }}>
+          Tải xuống
+        </Button>
       </Box>
       {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
     </Paper>
@@ -50,16 +58,23 @@ export function DocumentResult({ item }) {
 export function ResultList({ query, render }) {
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
 
-  if (query.isLoading) return <Box sx={{ textAlign: 'center', mt: 4 }}><CircularProgress /></Box>;
-  if (query.isError) return <Alert severity="error">{getErrorMessage(query.error)}</Alert>;
-  if (items.length === 0) return <Alert severity="info">Không tìm thấy kết quả</Alert>;
+  if (query.isLoading) return <LoadingState label="Đang tìm kiếm..." />;
+  if (query.isError) return <Paper><ErrorState error={query.error} onRetry={() => query.refetch()} /></Paper>;
+  if (items.length === 0) {
+    return (
+      <Paper>
+        <EmptyState icon={SearchX} title="Không tìm thấy kết quả"
+                    description="Hãy thử từ khóa khác hoặc bỏ bớt bộ lọc." />
+      </Paper>
+    );
+  }
 
   return (
     <>
       <Stack spacing={1.5}>{items.map(render)}</Stack>
       {query.hasNextPage && (
-        <Box sx={{ textAlign: 'center', mt: 2 }}>
-          <Button onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>Xem thêm</Button>
+        <Box sx={{ textAlign: 'center', mt: 2.5 }}>
+          <Button variant="outlined" onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>Xem thêm</Button>
         </Box>
       )}
     </>

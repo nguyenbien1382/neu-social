@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
-import { Alert, Box, Button, Container, Link, Paper, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Link, TextField } from '@mui/material';
+import AuthLayout from '../layouts/AuthLayout';
 import { useAuth } from '../context/AuthContext';
 import { getErrorMessage } from '../utils/errors';
 
@@ -36,9 +37,11 @@ export default function LoginPage() {
   };
 
   return (
-    <Container maxWidth="xs" sx={{ mt: 10 }}>
-      <Paper sx={{ p: 4 }}>
-        <Typography variant="h5" sx={{ mb: 2 }}>Đăng nhập</Typography>
+    <AuthLayout
+      title="Chào mừng trở lại"
+      subtitle="Đăng nhập để tiếp tục học tập và kết nối cùng bạn bè."
+      footer={<>Chưa có tài khoản? <Link component={RouterLink} to="/register">Tạo tài khoản</Link></>}
+    >
 
         {successMessage && <Alert severity="success" sx={{ mb: 2 }}>{successMessage}</Alert>}
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -48,16 +51,13 @@ export default function LoginPage() {
                      value={form.email} onChange={handleChange} required />
           <TextField name="password" label="Mật khẩu" type="password" fullWidth margin="normal"
                      value={form.password} onChange={handleChange} required />
-          <Button type="submit" variant="contained" fullWidth sx={{ mt: 2 }} disabled={submitting}>
+          <Box sx={{ textAlign: 'right', mt: 0.5 }}>
+            <Link component={RouterLink} to="/forgot-password" variant="body2">Quên mật khẩu?</Link>
+          </Box>
+          <Button type="submit" variant="contained" size="large" fullWidth sx={{ mt: 2 }} disabled={submitting}>
             {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
           </Button>
         </Box>
-
-        <Box sx={{ mt: 2, display: 'flex', justifyContent: 'space-between' }}>
-          <Link component={RouterLink} to="/forgot-password">Quên mật khẩu?</Link>
-          <Link component={RouterLink} to="/register">Tạo tài khoản</Link>
-        </Box>
-      </Paper>
-    </Container>
+    </AuthLayout>
   );
 }

@@ -29,6 +29,7 @@ import java.util.List;
 public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
+    private final AccountRepository accountRepository;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
@@ -38,9 +39,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith("Bearer ")) {
             try {
                 Claims claims = jwtService.parse(header.substring(7));
-                if ("access".equals(claims.get("type", String.class))) {
+                Long accountId = Long.valueOf(claims.getSubject());
+                // A locked (or deleted) account stays unauthenticated -> 401. The client then tries
+                // /auth/refresh, which answers 403 "Tài khoản đã bị khóa", and the client logs out.
+                if ("access".equals(claims.get("type", String.class)) && isActive(accountId)) {
                     AuthUser user = new AuthUser(
-                            Long.valueOf(claims.getSubject()),
+                            accountId,
                             claims.get("email", String.class),
                             AccountRole.valueOf(claims.get("role", String.class)));
 
@@ -54,6 +58,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             }
         }
         chain.doFilter(request, response);
+    }
+
+    private boolean isActive(Long accountId) {
+        return accountRepository.findStatusById(accountId).filter(s -> s == AccountStatus.ACTIVE).isPresent();
     }
 }
 

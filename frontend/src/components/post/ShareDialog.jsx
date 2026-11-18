@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField,
 } from '@mui/material';
+import { Send } from 'lucide-react';
 import { useSharePost } from '../../hooks/useInteractions';
 import { useUpdatePost } from '../../hooks/usePosts';
 import { useAllMyGroups } from '../../hooks/useGroups';
@@ -82,10 +83,12 @@ function ShareBody({ onClose, original, share }) {
           </TextField>
         )}
       </DialogContent>
-      <DialogActions>
+      {/* Wraps on phones: "Gửi qua tin nhắn" on its own line, the two main buttons under it */}
+      <DialogActions sx={{ flexWrap: 'wrap', rowGap: 1 }}>
         {/* UC08 flow 3.2: send the post in a chat instead of sharing it as a post */}
         {!isEdit && original && (
-          <Button onClick={() => setSendingToChat(true)} disabled={busy} sx={{ mr: 'auto' }}>
+          <Button onClick={() => setSendingToChat(true)} disabled={busy} startIcon={<Send size={16} />}
+                  sx={{ mr: 'auto' }}>
             Gửi qua tin nhắn
           </Button>
         )}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Box, Button, Container, Link, Paper, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Link, TextField } from '@mui/material';
+import AuthLayout from '../layouts/AuthLayout';
 import { authApi } from '../api/authApi';
 import { getErrorMessage } from '../utils/errors';
 
@@ -66,14 +67,13 @@ export default function VerifyPage() {
   };
 
   return (
-    <Container maxWidth="xs" sx={{ mt: 10 }}>
-      <Paper sx={{ p: 4 }}>
-        <Typography variant="h5" sx={{ mb: 1 }}>Kích hoạt tài khoản</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          {email
-            ? <>Mã xác thực đã được gửi tới <b>{email}</b>. Mã có hiệu lực trong 15 phút.</>
-            : 'Nhập email đã đăng ký và mã xác thực được gửi tới email đó.'}
-        </Typography>
+    <AuthLayout
+      title="Kích hoạt tài khoản"
+      subtitle={email
+        ? <>Mã xác thực đã được gửi tới <b>{email}</b>. Mã có hiệu lực trong 15 phút.</>
+        : 'Nhập email đã đăng ký và mã xác thực được gửi tới email đó.'}
+      footer={<Link component={RouterLink} to="/login">Quay lại đăng nhập</Link>}
+    >
 
         {info && <Alert severity="success" sx={{ mb: 2 }}>{info}</Alert>}
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -84,7 +84,7 @@ export default function VerifyPage() {
           <TextField label="Mã xác thực" fullWidth margin="normal"
                      value={code} onChange={handleCodeChange} required
                      slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6 } }} />
-          <Button type="submit" variant="contained" fullWidth sx={{ mt: 2 }} disabled={submitting}>
+          <Button type="submit" variant="contained" size="large" fullWidth sx={{ mt: 2 }} disabled={submitting}>
             {submitting ? 'Đang xác thực...' : 'Xác thực'}
           </Button>
         </Box>
@@ -92,11 +92,6 @@ export default function VerifyPage() {
         <Button fullWidth sx={{ mt: 1 }} onClick={handleResend} disabled={cooldown > 0}>
           {cooldown > 0 ? `Gửi lại mã sau ${cooldown}s` : 'Gửi lại mã'}
         </Button>
-
-        <Box sx={{ mt: 2, textAlign: 'center' }}>
-          <Link component={RouterLink} to="/login">Quay lại đăng nhập</Link>
-        </Box>
-      </Paper>
-    </Container>
+    </AuthLayout>
   );
 }

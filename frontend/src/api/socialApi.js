@@ -18,8 +18,15 @@ export const socialApi = {
   unblock: (id) => api.delete(`/users/${id}/block`).then(unwrap),
 
   friends: list('/friends'),
-  // One big page for pickers (the backend caps a page at 50)
-  allFriends: () => api.get('/friends', { params: { page: 0, size: 50 } }).then(unwrap),
+  // Every friend, for pickers: the backend caps a page at 50, so walk through all the pages
+  allFriends: async () => {
+    const items = [];
+    for (let page = 0; ; page += 1) {
+      const res = await api.get('/friends', { params: { page, size: 50 } }).then(unwrap);
+      items.push(...res.items);
+      if (!res.hasNext) return items;
+    }
+  },
   incoming: list('/friends/requests/incoming'),
   outgoing: list('/friends/requests/outgoing'),
   blocks: list('/users/me/blocks'),

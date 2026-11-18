@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Alert, Avatar, Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
 import {
-  Alert, Avatar, Box, Button, Chip, CircularProgress, Paper, Stack, Typography,
-} from '@mui/material';
+  Building2, CalendarDays, Flag, GraduationCap, Lock, MessageCircle, Pencil, UserRoundX, Users,
+} from 'lucide-react';
 import { useProfile } from '../hooks/useProfile';
 import { useRelationship } from '../hooks/useSocial';
 import { useUserPosts } from '../hooks/usePosts';
@@ -9,6 +11,8 @@ import { useOpenDirect } from '../hooks/useChat';
 import RelationshipActions from '../components/RelationshipActions';
 import ComposerTrigger from '../components/post/ComposerTrigger';
 import PostList from '../components/post/PostList';
+import ReportDialog from '../components/report/ReportDialog';
+import { EmptyState, ErrorState, LoadingState } from '../components/ui/States';
 import { getErrorMessage } from '../utils/errors';
 
 const VISIBILITY_LABEL = {
@@ -16,6 +20,15 @@ const VISIBILITY_LABEL = {
   FRIENDS: 'Bạn bè',
   PRIVATE: 'Chỉ mình tôi',
 };
+
+function Stat({ value, label }) {
+  return (
+    <Typography variant="body2" color="text.secondary">
+      <Box component="span" sx={{ fontWeight: 700, color: 'secondary.main', mr: 0.5 }}>{value}</Box>
+      {label}
+    </Typography>
+  );
+}
 
 export default function ProfilePage() {
   const { id } = useParams();
@@ -25,95 +38,131 @@ export default function ProfilePage() {
   const { data: rel } = useRelationship(id);
   const posts = useUserPosts(id, Boolean(rel) && rel.status !== 'BLOCKED');
   const openDirect = useOpenDirect();
+  const [reporting, setReporting] = useState(false);
 
   const successMessage = location.state?.message;   // set by EditProfilePage after saving
 
   // States: loading, 404, other errors
-  if (isLoading) {
-    return <Box sx={{ textAlign: 'center', mt: 6 }}><CircularProgress /></Box>;
-  }
+  if (isLoading) return <LoadingState />;
   if (isError) {
     const notFound = error?.response?.status === 404;
     return (
-      <Alert severity={notFound ? 'warning' : 'error'} sx={{ mt: 3 }}>
-        {notFound ? 'Không tìm thấy người dùng' : getErrorMessage(error)}
-      </Alert>
+      <Paper sx={{ maxWidth: 800, mx: 'auto' }}>
+        {notFound
+          ? <EmptyState icon={UserRoundX} title="Không tìm thấy người dùng"
+                        description="Liên kết có thể không đúng hoặc tài khoản này không còn tồn tại." />
+          : <ErrorState error={error} />}
+      </Paper>
     );
   }
 
-  // Lines under the name. Empty fields are skipped, so "null" never appears.
+  // Facts under the name. Empty fields are skipped, so "null" never appears.
   const details = [
-    profile.major?.name,
-    profile.faculty?.name,
-    profile.className && `Lớp ${profile.className}`,
-    profile.cohort && `Khóa ${profile.cohort}`,
-  ].filter(Boolean);
+    [GraduationCap, profile.major?.name],
+    [Building2, profile.faculty?.name],
+    [Users, profile.className && `Lớp ${profile.className}`],
+    [CalendarDays, profile.cohort && `Khóa ${profile.cohort}`],
+  ].filter(([, text]) => Boolean(text));
 
   return (
-    <Box sx={{ maxWidth: 800, mx: 'auto', mt: 3 }}>
+    <Box sx={{ maxWidth: 800, mx: 'auto' }}>
       {successMessage && <Alert severity="success" sx={{ mb: 2 }}>{successMessage}</Alert>}
 
-      <Paper sx={{ p: 4 }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3} sx={{ alignItems: 'center' }}>
-          <Avatar src={profile.avatarUrl ?? undefined} sx={{ width: 120, height: 120, fontSize: 48 }}>
-            {profile.fullName?.[0]}
-          </Avatar>
+      <Paper sx={{ overflow: 'hidden' }}>
+        {/* Cover: campus colours, no photo needed */}
+        <Box aria-hidden
+             sx={{ height: { xs: 104, sm: 140 }, position: 'relative', overflow: 'hidden',
+                   background: (t) => t.gradients.profile }}>
+          <Box sx={{ position: 'absolute', width: 220, height: 220, borderRadius: '50%', right: -60, top: -110,
+                     bgcolor: 'common.white', opacity: 0.08 }} />
+          <Box sx={{ position: 'absolute', width: 140, height: 140, borderRadius: '50%', right: 110, bottom: -90,
+                     bgcolor: 'common.white', opacity: 0.06 }} />
+        </Box>
 
-          <Box sx={{ flexGrow: 1, textAlign: { xs: 'center', sm: 'left' } }}>
-            <Typography variant="h5">{profile.fullName}</Typography>
+        <Box sx={{ px: { xs: 2, sm: 3 }, pb: 3 }}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 1.5, sm: 2.5 }}
+                 sx={{ alignItems: { xs: 'center', sm: 'flex-end' }, mt: { xs: '-56px', sm: '-60px' } }}>
+            <Avatar src={profile.avatarUrl ?? undefined}
+                    sx={{ width: { xs: 112, sm: 124 }, height: { xs: 112, sm: 124 }, fontSize: 46,
+                          border: 4, borderColor: 'background.paper', boxShadow: 1, flexShrink: 0 }}>
+              {profile.fullName?.[0]}
+            </Avatar>
 
-            {rel && (
-              <Typography variant="body2" color="text.secondary">
-                {rel.friendCount} bạn bè · {rel.followerCount} người theo dõi · đang theo dõi {rel.followingCount}
-              </Typography>
-            )}
-
-            {/* restricted: only name and avatar are available */}
-            {!profile.restricted && details.map((line) => (
-              <Typography key={line} color="text.secondary">{line}</Typography>
-            ))}
-
-            {!profile.restricted && profile.bio && (
-              <Typography sx={{ mt: 1.5, whiteSpace: 'pre-wrap' }}>{profile.bio}</Typography>
-            )}
-          </Box>
-
-          {/* Owner: edit button and visibility chip */}
-          {profile.owner && (
-            <Stack spacing={1} sx={{ alignItems: 'flex-end' }}>
-              <Button variant="contained" onClick={() => navigate('/profile/edit')}>
-                Chỉnh sửa hồ sơ
-              </Button>
-              <Chip size="small" variant="outlined"
-                    label={VISIBILITY_LABEL[profile.visibility] ?? profile.visibility} />
-            </Stack>
-          )}
-
-          {!profile.owner && (
-            <Stack spacing={1} sx={{ alignItems: 'flex-end' }}>
-              <RelationshipActions userId={profile.id} />
-              {rel && rel.status !== 'BLOCKED' && (
-                <Button variant="outlined" disabled={openDirect.isPending}
-                        onClick={() => openDirect.mutate(profile.id)}>
-                  Nhắn tin
-                </Button>
+            <Box sx={{ flexGrow: 1, minWidth: 0, textAlign: { xs: 'center', sm: 'left' }, pb: { sm: 0.5 } }}>
+              <Typography variant="h5" component="h1" sx={{ overflowWrap: 'anywhere' }}>{profile.fullName}</Typography>
+              {rel && (
+                <Stack direction="row" spacing={2} useFlexGap
+                       sx={{ mt: 0.5, flexWrap: 'wrap', justifyContent: { xs: 'center', sm: 'flex-start' } }}>
+                  <Stat value={rel.friendCount} label="bạn bè" />
+                  <Stat value={rel.followerCount} label="người theo dõi" />
+                  <Stat value={rel.followingCount} label="đang theo dõi" />
+                </Stack>
               )}
-              {openDirect.isError && <Alert severity="error">{getErrorMessage(openDirect.error)}</Alert>}
+            </Box>
+
+            {/* Owner: edit button and visibility chip */}
+            {profile.owner && (
+              <Stack spacing={1} sx={{ alignItems: { xs: 'center', sm: 'flex-end' }, flexShrink: 0 }}>
+                <Button variant="contained" startIcon={<Pencil size={16} />} onClick={() => navigate('/profile/edit')}>
+                  Chỉnh sửa hồ sơ
+                </Button>
+                <Chip size="small" variant="outlined" icon={<Lock size={13} />}
+                      label={`Hồ sơ: ${VISIBILITY_LABEL[profile.visibility] ?? profile.visibility}`} />
+              </Stack>
+            )}
+
+            {!profile.owner && (
+              <Stack spacing={1} sx={{ alignItems: { xs: 'center', sm: 'flex-end' }, flexShrink: 0 }}>
+                <RelationshipActions userId={profile.id} />
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                  {rel && rel.status !== 'BLOCKED' && (
+                    <Button variant="outlined" startIcon={<MessageCircle size={17} />}
+                            disabled={openDirect.isPending} onClick={() => openDirect.mutate(profile.id)}>
+                      Nhắn tin
+                    </Button>
+                  )}
+                  <Button color="inherit" size="small" startIcon={<Flag size={15} />}
+                          onClick={() => setReporting(true)} sx={{ color: 'text.secondary' }}>
+                    Báo cáo
+                  </Button>
+                </Stack>
+                {openDirect.isError && <Alert severity="error">{getErrorMessage(openDirect.error)}</Alert>}
+                <ReportDialog open={reporting} onClose={() => setReporting(false)}
+                              targetType="USER" targetId={profile.id} />
+              </Stack>
+            )}
+          </Stack>
+
+          {/* restricted: only name and avatar are available */}
+          {!profile.restricted && details.length > 0 && (
+            <Stack direction="row" useFlexGap
+                   sx={{ flexWrap: 'wrap', gap: 1, mt: 2.5, justifyContent: { xs: 'center', sm: 'flex-start' } }}>
+              {details.map(([Icon, text]) => (
+                <Chip key={text} icon={<Icon size={15} />} label={text}
+                      sx={{ maxWidth: '100%', '& .MuiChip-icon': { color: 'primary.dark', ml: 1 } }} />
+              ))}
             </Stack>
           )}
-        </Stack>
 
-        {profile.restricted && (
-          <Alert severity="info" sx={{ mt: 3 }}>
-            Người dùng này đã giới hạn quyền xem hồ sơ.
-          </Alert>
-        )}
+          {!profile.restricted && profile.bio && (
+            <Typography sx={{ mt: 2, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+                              textAlign: { xs: 'center', sm: 'left' } }}>
+              {profile.bio}
+            </Typography>
+          )}
+
+          {profile.restricted && (
+            <Alert severity="info" icon={<Lock size={18} />} sx={{ mt: 2.5 }}>
+              Người dùng này đã giới hạn quyền xem hồ sơ.
+            </Alert>
+          )}
+        </Box>
       </Paper>
 
       {rel && rel.status !== 'BLOCKED' && (
-        <Stack spacing={2} sx={{ mt: 2 }}>
+        <Stack spacing={2} sx={{ mt: 3 }}>
+          <Typography variant="h6" component="h2">Bài viết</Typography>
           {profile.owner && <ComposerTrigger />}
-          <Typography variant="h6">Bài viết</Typography>
           <PostList query={posts} emptyText="Chưa có bài viết nào." />
         </Stack>
       )}

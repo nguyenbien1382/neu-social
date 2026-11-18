@@ -9,6 +9,8 @@ import vn.neu.edu.social.group.entity.GroupStatus;
 import vn.neu.edu.social.group.entity.MemberStatus;
 import vn.neu.edu.social.group.entity.StudyGroup;
 
+import java.util.Collection;
+
 public interface StudyGroupRepository extends JpaRepository<StudyGroup, Long> {
 
     @Query("""
@@ -37,4 +39,12 @@ public interface StudyGroupRepository extends JpaRepository<StudyGroup, Long> {
                               @Param("memberStatus") MemberStatus memberStatus,
                               @Param("status") GroupStatus status,
                               Pageable pageable);
+
+    @Query("""
+           select g from StudyGroup g
+           where g.status in :statuses and lower(g.name) like :pattern escape '\\'
+           order by g.id desc
+           """)
+    Page<StudyGroup> searchForAdmin(@Param("statuses") Collection<GroupStatus> statuses,
+                                    @Param("pattern") String pattern, Pageable pageable);
 }

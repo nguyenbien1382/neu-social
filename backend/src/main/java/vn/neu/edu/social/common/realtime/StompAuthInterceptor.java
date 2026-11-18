@@ -10,6 +10,8 @@ import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageHeaderAccessor;
 import org.springframework.stereotype.Component;
+import vn.neu.edu.social.auth.entity.AccountStatus;
+import vn.neu.edu.social.auth.repository.AccountRepository;
 import vn.neu.edu.social.auth.security.JwtService;
 
 /**
@@ -22,6 +24,7 @@ import vn.neu.edu.social.auth.security.JwtService;
 public class StompAuthInterceptor implements ChannelInterceptor {
 
     private final JwtService jwtService;
+    private final AccountRepository accountRepository;
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
@@ -41,6 +44,10 @@ public class StompAuthInterceptor implements ChannelInterceptor {
                         throw new MessagingException("Unauthorized");
                     }
                     String accountId = claims.getSubject();
+                    // A locked account cannot (re)connect, same rule as JwtAuthFilter
+                    boolean active = accountRepository.findStatusById(Long.valueOf(accountId))
+                            .filter(s -> s == AccountStatus.ACTIVE).isPresent();
+                    if (!active) throw new MessagingException("Unauthorized");
                     accessor.setUser(() -> accountId);      // Principal name = account id
                 } catch (JwtException | IllegalArgumentException e) {
                     throw new MessagingException("Unauthorized");

@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import {
-  Alert, Box, Button, CircularProgress, MenuItem, Stack, Tab, Tabs, TextField, Typography,
-} from '@mui/material';
+import { Box, Button, MenuItem, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
+import { Search, SearchX } from 'lucide-react';
+import PageHeader from '../components/ui/PageHeader';
+import { EmptyState, ErrorState, LoadingState } from '../components/ui/States';
 import {
   MIN_LENGTH, useSearchAll, useSearchDocuments, useSearchGroups, useSearchPosts, useSearchUsers,
 } from '../hooks/useSearch';
 import { useMajors } from '../hooks/useProfile';
 import { useCourses, useTags } from '../hooks/usePosts';
-import { getErrorMessage } from '../utils/errors';
 import PostCard from '../components/post/PostCard';
 import GroupCard from '../components/group/GroupCard';
 import { DocumentResult, ResultList, UserResult } from '../components/search/SearchResults';
@@ -53,13 +53,19 @@ export default function SearchPage() {
   const setTab = (value) => setParams({ q, tab: value });
 
   if (q.length < MIN_LENGTH) {
-    return <Alert severity="info" sx={{ mt: 3 }}>Nhập ít nhất {MIN_LENGTH} ký tự để tìm kiếm.</Alert>;
+    return (
+      <Paper sx={{ maxWidth: 800, mx: 'auto' }}>
+        <EmptyState icon={Search} title="Bạn muốn tìm gì?"
+                    description={`Nhập ít nhất ${MIN_LENGTH} ký tự vào ô tìm kiếm phía trên để tìm bạn bè, nhóm, bài viết và tài liệu.`} />
+      </Paper>
+    );
   }
 
   return (
-    <Box sx={{ maxWidth: 800, mx: 'auto', mt: 3 }}>
-      <Typography variant="h6">Kết quả tìm kiếm cho "{q}"</Typography>
-      <Tabs value={tab} onChange={(_, value) => setTab(value)} sx={{ mb: 2 }} variant="scrollable">
+    <Box sx={{ maxWidth: 800, mx: 'auto' }}>
+      <PageHeader title={<>Kết quả cho “{q}”</>} sx={{ mb: 1 }} />
+      <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable" allowScrollButtonsMobile
+            sx={{ mb: 2.5, borderBottom: 1, borderColor: 'divider' }}>
         {TABS.map(([value, label]) => <Tab key={value} value={value} label={label} />)}
       </Tabs>
 
@@ -80,7 +86,9 @@ function Section({ title, page, tab, onMore, render }) {
   return (
     <Box sx={{ mb: 3 }}>
       <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-        <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{title} ({page.totalElements})</Typography>
+        <Typography variant="subtitle1" component="h2">
+          {title} <Box component="span" sx={{ color: 'text.secondary', fontWeight: 500 }}>· {page.totalElements}</Box>
+        </Typography>
         {page.hasNext && <Button size="small" onClick={() => onMore(tab)}>Xem tất cả</Button>}
       </Stack>
       <Stack spacing={1.5}>{page.items.map(render)}</Stack>
@@ -91,11 +99,18 @@ function Section({ title, page, tab, onMore, render }) {
 function AllTab({ q, onMore }) {
   const { data, isLoading, isError, error } = useSearchAll(q);
 
-  if (isLoading) return <Box sx={{ textAlign: 'center', mt: 4 }}><CircularProgress /></Box>;
-  if (isError) return <Alert severity="error">{getErrorMessage(error)}</Alert>;
+  if (isLoading) return <LoadingState label="Đang tìm kiếm..." />;
+  if (isError) return <Paper><ErrorState error={error} /></Paper>;
 
   const empty = [data.users, data.posts, data.documents, data.groups].every((p) => p.items.length === 0);
-  if (empty) return <Alert severity="info">Không tìm thấy kết quả</Alert>;
+  if (empty) {
+    return (
+      <Paper>
+        <EmptyState icon={SearchX} title="Không tìm thấy kết quả"
+                    description="Hãy thử từ khóa khác hoặc kiểm tra lại chính tả." />
+      </Paper>
+    );
+  }
 
   return (
     <>

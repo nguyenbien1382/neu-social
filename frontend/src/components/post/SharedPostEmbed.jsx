@@ -3,7 +3,8 @@ import PostHeader from './PostHeader';
 import PostContent from './PostContent';
 
 export default function SharedPostEmbed({ original }) {
-  const frame = { mx: 2, mb: 1, border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden' };
+  const frame = { mx: 2, mb: 1.5, border: 1, borderColor: 'divider', borderRadius: 3, overflow: 'hidden',
+                  bgcolor: 'background.paper' };
 
   if (!original) {
     return (

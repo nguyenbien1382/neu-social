@@ -6,16 +6,24 @@ import org.springframework.stereotype.Component;
 import vn.neu.edu.social.chat.entity.ConversationMember;
 import vn.neu.edu.social.chat.entity.ConversationMemberId;
 import vn.neu.edu.social.chat.entity.ConversationRole;
+import vn.neu.edu.social.chat.entity.ConversationType;
 import vn.neu.edu.social.chat.entity.Message;
 import vn.neu.edu.social.chat.repository.ConversationMemberRepository;
+import vn.neu.edu.social.chat.repository.ConversationRepository;
 import vn.neu.edu.social.chat.repository.MessageRepository;
 import vn.neu.edu.social.common.AppException;
+
+import java.time.LocalDateTime;
 
 @Component
 @RequiredArgsConstructor
 public class ChatAccess {
 
+    /** "No lower bound": direct chats show their whole history. */
+    public static final LocalDateTime BEGINNING = LocalDateTime.of(1970, 1, 1, 0, 0);
+
     private final ConversationMemberRepository memberRepository;
+    private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
 
     /** Non-members get 404, so they can't tell whether the conversation exists. */
@@ -33,13 +41,34 @@ public class ChatAccess {
         return m;
     }
 
-    /** A message in a conversation I belong to; anything else is 404. */
+    /**
+     * The oldest point of the conversation this member may see. In a group chat that is when they
+     * joined (someone added later does not get the earlier history); a direct chat shows everything.
+     */
+    public LocalDateTime historyStart(ConversationMember member) {
+        boolean group = conversationRepository.findById(member.getId().getConversationId())
+                .map(c -> c.getType() == ConversationType.GROUP)
+                .orElse(false);
+        return group ? member.getJoinedAt() : BEGINNING;
+    }
+
+    /** Was this message sent at a time the member may see? */
+    public boolean canSee(ConversationMember member, Message m) {
+        return !m.getCreatedAt().isBefore(historyStart(member));
+    }
+
+    /** A message I may see, in a conversation I belong to; anything else is 404. */
     public Message requireMessage(Long messageId, Long me) {
-        Message m = messageRepository.findById(messageId).orElseThrow(() ->
-                new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy tin nhắn"));
-        if (!memberRepository.existsById(new ConversationMemberId(m.getConversationId(), me))) {
-            throw new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy tin nhắn");
+        Message m = messageRepository.findById(messageId).orElseThrow(this::messageNotFound);
+        ConversationMember member = memberRepository.findById(new ConversationMemberId(m.getConversationId(), me))
+                .orElseThrow(this::messageNotFound);
+        if (!canSee(member, m)) {
+            throw messageNotFound();     // sent before I joined this group chat
         }
         return m;
+    }
+
+    private AppException messageNotFound() {
+        return new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy tin nhắn");
     }
 }

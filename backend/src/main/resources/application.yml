@@ -23,6 +23,10 @@ spring:
     port: ${MAIL_PORT:1025}
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
+    # Needed by real SMTP servers such as Gmail (587); Mailpit ignores both
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
 app:
   upload-dir: F:/neu-social-uploads
   mail-from: ${MAIL_FROM:no-reply@neu-social.local}

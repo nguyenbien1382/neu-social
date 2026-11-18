@@ -12,11 +12,11 @@ import vn.neu.edu.social.notification.dto.NotificationResponse;
 import vn.neu.edu.social.notification.entity.Notification;
 import vn.neu.edu.social.notification.entity.NotificationType;
 import vn.neu.edu.social.notification.repository.NotificationRepository;
-import vn.neu.edu.social.profile.entity.Profile;
-import vn.neu.edu.social.profile.repository.ProfileRepository;
 import vn.neu.edu.social.social.dto.UserCard;
 import vn.neu.edu.social.social.service.UserCardMapper;
 
+import java.util.Collection;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -27,13 +27,13 @@ import java.util.stream.Collectors;
 public class NotificationService {
 
     private final NotificationRepository notificationRepository;
-    private final ProfileRepository profileRepository;
     private final RealtimePublisher publisher;
     private final UserCardMapper userCards;
 
     /**
-     * Saves a notification and pushes it live. The content starts with the actor's name, e.g.
-     * "Nguyễn Văn A đã gửi cho bạn lời mời kết bạn".
+     * Saves a notification and pushes it live. The content is only the action, e.g. "đã gửi cho bạn
+     * lời mời kết bạn": the client puts the actor's current name in front of it, so a renamed user
+     * shows up with their new name. Notifications without an actor carry a full sentence instead.
      */
     public void notify(Long recipientId, Long actorId, NotificationType type,
                        String targetType, Long targetId, String action) {
@@ -41,11 +41,6 @@ public class NotificationService {
             return;                               // never notify yourself
         }
         String content = action;
-        if (actorId != null) {
-            String name = profileRepository.findById(actorId).map(Profile::getFullName).orElse("Ai đó");
-            content = name + " " + action;
-        }
-
         Notification n = new Notification();
         n.setRecipientId(recipientId);
         n.setActorId(actorId);
@@ -68,6 +63,20 @@ public class NotificationService {
                 recipientId, actorId, NotificationType.FRIEND_REQUEST);
     }
 
+    /** Warnings and report results are a record the user should keep, even when what they point at is gone. */
+    private static final EnumSet<NotificationType> SYSTEM = EnumSet.of(NotificationType.WARNING, NotificationType.REPORT_RESULT);
+
+    /**
+     * What these notifications point at was deleted for good (a post, a group): opening them would only
+     * give "not found". Likes, comments, requests... about it are deleted; warnings and report results
+     * stay but lose their link (with no target and no actor the client opens nothing).
+     */
+    public void forgetTargets(String targetType, Collection<Long> targetIds) {
+        if (targetIds.isEmpty()) return;
+        notificationRepository.deleteByTargets(targetType, targetIds, EnumSet.complementOf(SYSTEM));
+        notificationRepository.unlinkTargets(targetType, targetIds, SYSTEM);
+    }
+
     // ---------- read side ----------
 
     @Transactional(readOnly = true)
@@ -84,9 +93,14 @@ public class NotificationService {
         List<NotificationResponse> items = rows.stream()
                 .map(n -> new NotificationResponse(n.getId(), n.getType().name(), n.getTargetType(),
                         n.getTargetId(), n.getContent(), n.isRead(), n.getCreatedAt(),
-                        n.getActorId() == null ? null : actors.get(n.getActorId())))
+                        n.getActorId() == null ? null : actorCard(actors, n.getActorId())))
                 .toList();
         return new CursorPage<>(items, more ? rows.get(rows.size() - 1).getId() : null);
+    }
+
+    /** The content has no name in it, so a locked actor still needs a placeholder to read as a sentence. */
+    private UserCard actorCard(Map<Long, UserCard> actors, Long actorId) {
+        return actors.getOrDefault(actorId, new UserCard(actorId, "Người dùng", null));
     }
 
     @Transactional(readOnly = true)

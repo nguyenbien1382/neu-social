@@ -1,36 +1,55 @@
 import { useState } from 'react';
-import { Button, Divider, Link, Stack, Typography } from '@mui/material';
-import ThumbUpIcon from '@mui/icons-material/ThumbUp';
-import ThumbUpOutlinedIcon from '@mui/icons-material/ThumbUpOutlined';
-import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutlineOutlined';
-import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
-import { useToggleLike } from '../../hooks/useInteractions';
+import { Box, Button, Divider, IconButton, Link, Stack, Tooltip, Typography } from '@mui/material';
+import { keyframes } from '@mui/material/styles';
+import { Bookmark, MessageCircle, Share2, ThumbsUp } from 'lucide-react';
+import { useToggleLike, useToggleSave } from '../../hooks/useInteractions';
 import ShareDialog from './ShareDialog';
 import LikesDialog from './LikesDialog';
 
+// A short "pop" when you like or save, so the tap feels acknowledged
+const pop = keyframes`
+  0% { transform: scale(1); }
+  40% { transform: scale(1.28) rotate(-8deg); }
+  100% { transform: scale(1); }
+`;
+
+const ACTION_SX = {
+  flex: 1, minWidth: 0, py: 1, borderRadius: 2, color: 'text.secondary', fontWeight: 600,
+  '&:hover': { bgcolor: 'action.hover', color: 'secondary.main' },
+};
+
+const STAT_LINK = { variant: 'body2', color: 'text.secondary', underline: 'hover' };
+
 export default function PostActions({ post, onCommentClick }) {
   const toggleLike = useToggleLike();
+  const toggleSave = useToggleSave();
   const [sharing, setSharing] = useState(false);
   const [showLikers, setShowLikers] = useState(false);
+  // Animate only what was just clicked, not every liked post that scrolls into view
+  const [popped, setPopped] = useState(null);       // 'like' | 'save' | null
 
   // The "Chia sẻ" button on a share shares the original (decision 7)
   const shareTarget = post.postType === 'SHARE' ? post.originalPost : post;
   const hasRightSide = post.commentCount > 0 || post.shareCount > 0;
+  const popSx = (name) => (popped === name ? { animation: `${pop} 280ms ease-out` } : undefined);
 
   return (
     <>
       {(post.likeCount > 0 || hasRightSide) && (
-        <Stack direction="row" sx={{ justifyContent: 'space-between', px: 2, py: 1 }}>
+        <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', px: 2, py: 1 }}>
           {post.likeCount > 0 ? (
-            <Link component="button" type="button" variant="body2" color="text.secondary"
-                  underline="hover" onClick={() => setShowLikers(true)}>
+            <Link component="button" type="button" {...STAT_LINK} onClick={() => setShowLikers(true)}
+                  sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+              <Box component="span" sx={{ width: 20, height: 20, borderRadius: '50%', display: 'grid',
+                                         placeItems: 'center', bgcolor: 'primary.dark', color: 'common.white' }}>
+                <ThumbsUp size={11} fill="currentColor" />
+              </Box>
               {post.likeCount} lượt thích
             </Link>
           ) : <span />}
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             {post.commentCount > 0 && (
-              <Link component="button" type="button" variant="body2" color="text.secondary"
-                    underline="hover" onClick={onCommentClick}>
+              <Link component="button" type="button" {...STAT_LINK} onClick={onCommentClick}>
                 {post.commentCount} bình luận
               </Link>
             )}
@@ -43,20 +62,32 @@ export default function PostActions({ post, onCommentClick }) {
           </Stack>
         </Stack>
       )}
-      <Divider />
-      <Stack direction="row" sx={{ px: 1 }}>
-        <Button fullWidth color={post.likedByMe ? 'primary' : 'inherit'}
-                startIcon={post.likedByMe ? <ThumbUpIcon /> : <ThumbUpOutlinedIcon />}
-                onClick={() => toggleLike.mutate({ post })}>
+      <Divider sx={{ mx: 2 }} />
+      <Stack direction="row" spacing={0.5} sx={{ px: 1, py: 0.5, alignItems: 'center' }}>
+        <Button aria-pressed={post.likedByMe}
+                startIcon={(
+                  <Box component="span" sx={{ display: 'inline-flex', ...popSx('like') }}>
+                    <ThumbsUp size={18} fill={post.likedByMe ? 'currentColor' : 'none'} />
+                  </Box>
+                )}
+                onClick={() => { setPopped(post.likedByMe ? null : 'like'); toggleLike.mutate({ post }); }}
+                sx={{ ...ACTION_SX, ...(post.likedByMe && { color: 'primary.dark', '&:hover': { bgcolor: 'action.selected', color: 'primary.dark' } }) }}>
           Thích
         </Button>
-        <Button fullWidth color="inherit" startIcon={<ChatBubbleOutlineIcon />} onClick={onCommentClick}>
+        <Button startIcon={<MessageCircle size={18} />} onClick={onCommentClick} sx={ACTION_SX}>
           Bình luận
         </Button>
-        <Button fullWidth color="inherit" startIcon={<ShareOutlinedIcon />}
-                disabled={!post.shareable} onClick={() => setSharing(true)}>
+        <Button startIcon={<Share2 size={18} />} disabled={!post.shareable} onClick={() => setSharing(true)}
+                sx={ACTION_SX}>
           Chia sẻ
         </Button>
+        <Tooltip title={post.savedByMe ? 'Bỏ lưu bài viết' : 'Lưu bài viết'}>
+          <IconButton aria-label={post.savedByMe ? 'Bỏ lưu bài viết' : 'Lưu bài viết'} aria-pressed={Boolean(post.savedByMe)}
+                      onClick={() => { setPopped(post.savedByMe ? null : 'save'); toggleSave.mutate({ post }); }}
+                      sx={{ color: post.savedByMe ? 'primary.dark' : 'text.secondary', ...popSx('save') }}>
+            <Bookmark size={19} fill={post.savedByMe ? 'currentColor' : 'none'} />
+          </IconButton>
+        </Tooltip>
       </Stack>
 
       <ShareDialog open={sharing} onClose={() => setSharing(false)} original={shareTarget} />

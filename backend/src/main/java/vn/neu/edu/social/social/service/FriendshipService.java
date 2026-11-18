@@ -61,7 +61,12 @@ public class FriendshipService {
 
     @Transactional
     public void accept(Long me, Long senderId) {
-        acceptInternal(pending(senderId, me));                     // I am the receiver
+        Friendship f = pending(senderId, me);                      // I am the receiver
+        if (socialGuard.isBlocked(me, senderId)) {
+            // Blocking deletes pending requests; this covers rows left from before that rule
+            throw new AppException(HttpStatus.NOT_FOUND, "Lời mời không tồn tại hoặc đã được xử lý");
+        }
+        acceptInternal(f);
     }
 
     @Transactional

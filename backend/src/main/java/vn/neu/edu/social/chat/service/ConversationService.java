@@ -1,6 +1,7 @@
 package vn.neu.edu.social.chat.service;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -20,6 +21,7 @@ import vn.neu.edu.social.chat.repository.ConversationMemberRepository;
 import vn.neu.edu.social.chat.repository.ConversationRepository;
 import vn.neu.edu.social.chat.repository.MessageRepository;
 import vn.neu.edu.social.common.AppException;
+import vn.neu.edu.social.common.PageResponse;
 import vn.neu.edu.social.file.service.FileStorageService;
 import vn.neu.edu.social.common.realtime.RealtimeEvent;
 import vn.neu.edu.social.common.realtime.RealtimePublisher;
@@ -54,10 +56,10 @@ public class ConversationService {
     // ---------- reading ----------
 
     @Transactional(readOnly = true)
-    public List<ConversationResponse> list(AuthUser me) {
-        List<Conversation> mine = conversationRepository.findMine(
-                me.id(), ConversationType.GROUP, PageRequest.of(0, 50));
-        return assembler.toResponses(mine, me.id());
+    public PageResponse<ConversationResponse> list(AuthUser me, int page, int size) {
+        Page<Conversation> mine = conversationRepository.findMine(
+                me.id(), ConversationType.GROUP, PageRequest.of(page, size));
+        return PageResponse.of(mine, assembler.toResponses(mine.getContent(), me.id()));
     }
 
     @Transactional(readOnly = true)

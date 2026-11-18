@@ -6,6 +6,7 @@ import {
 import { useGroupAction } from '../../hooks/useGroups';
 import { getErrorMessage } from '../../utils/errors';
 import GroupFormDialog from './GroupFormDialog';
+import ReportDialog from '../report/ReportDialog';
 
 const CONFIRM = {
   leave: { title: 'Rời nhóm?', text: 'Bạn sẽ không còn thấy bài viết của nhóm trên bảng tin.', button: 'Rời nhóm' },
@@ -19,6 +20,7 @@ export default function GroupActions({ group }) {
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(null);       // 'leave' | 'remove' | null
   const [error, setError] = useState('');
+  const [reporting, setReporting] = useState(false);
 
   const isOwner = group.myRole === 'OWNER';
   const busy = action.isPending;
@@ -45,7 +47,14 @@ export default function GroupActions({ group }) {
           {isOwner ? 'Quản lý nhóm' : 'Đã tham gia'}
         </Button>
       )}
+      {!isOwner && (
+        <Button variant="text" color="error" size="small" onClick={() => setReporting(true)}>
+          Báo cáo nhóm
+        </Button>
+      )}
       {error && <Alert severity="error">{error}</Alert>}
+
+      <ReportDialog open={reporting} onClose={() => setReporting(false)} targetType="GROUP" targetId={group.id} />
 
       <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
         {isOwner && <MenuItem onClick={() => { setMenuAnchor(null); setEditing(true); }}>Chỉnh sửa nhóm</MenuItem>}

@@ -1,7 +1,6 @@
 import { useParams, useSearchParams } from 'react-router-dom';
-import {
-  Alert, Avatar, Badge, Box, Chip, CircularProgress, Paper, Stack, Tab, Tabs, Typography,
-} from '@mui/material';
+import { Alert, Avatar, Badge, Box, Chip, Paper, Stack, Tab, Tabs, Typography } from '@mui/material';
+import { BookOpen, CalendarDays, Globe, GraduationCap, Lock, SearchX, Users } from 'lucide-react';
 import { useGroup, useGroupPosts } from '../hooks/useGroups';
 import ComposerTrigger from '../components/post/ComposerTrigger';
 import PostList from '../components/post/PostList';
@@ -9,6 +8,7 @@ import GroupActions from '../components/group/GroupActions';
 import GroupMembersTab from '../components/group/GroupMembersTab';
 import GroupRequestsTab from '../components/group/GroupRequestsTab';
 import GroupDocumentsTab from '../components/group/GroupDocumentsTab';
+import { EmptyState, LoadingState } from '../components/ui/States';
 import { PRIVACY_LABEL } from '../utils/format';
 
 export default function GroupPage() {
@@ -17,68 +17,107 @@ export default function GroupPage() {
   const { data: group, isLoading, isError } = useGroup(id);
   const posts = useGroupPosts(id, Boolean(group?.canViewContent));
 
-  if (isLoading) return <Box sx={{ textAlign: 'center', mt: 6 }}><CircularProgress /></Box>;
-  if (isError || !group) return <Alert severity="warning" sx={{ mt: 3 }}>Nhóm không tồn tại hoặc đã bị xóa.</Alert>;
+  if (isLoading) return <LoadingState />;
+  if (isError || !group) {
+    return (
+      <Paper sx={{ maxWidth: 900, mx: 'auto' }}>
+        <EmptyState icon={SearchX} title="Không tìm thấy nhóm" description="Nhóm không tồn tại hoặc đã bị xóa." />
+      </Paper>
+    );
+  }
 
   const isOwner = group.myRole === 'OWNER';
   const tabs = ['posts', 'members', 'documents', ...(isOwner ? ['requests'] : [])];
   const tab = tabs.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'posts';
+  const PrivacyIcon = group.privacy === 'PUBLIC' ? Globe : Lock;
 
   return (
-    <Box sx={{ maxWidth: 900, mx: 'auto', mt: 3 }}>
-      <Paper sx={{ p: 3 }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3} sx={{ alignItems: { sm: 'center' } }}>
-          <Avatar variant="rounded" src={group.avatarUrl ?? undefined} sx={{ width: 96, height: 96, fontSize: 40 }}>
-            {group.name[0]}
-          </Avatar>
-          <Box sx={{ flexGrow: 1 }}>
-            <Typography variant="h5">{group.name}</Typography>
-            <Typography color="text.secondary">
-              Nhóm {PRIVACY_LABEL[group.privacy].toLowerCase()} · {group.memberCount} thành viên
-              {group.owner && ` · Quản trị: ${group.owner.fullName}`}
-            </Typography>
-            <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5, mt: 1 }}>
-              {group.course && <Chip size="small" variant="outlined" label={`${group.course.code} - ${group.course.name}`} />}
-              {group.major && <Chip size="small" variant="outlined" label={group.major.name} />}
-              {group.cohort && <Chip size="small" variant="outlined" label={`Khóa ${group.cohort}`} />}
-            </Stack>
-          </Box>
-          <GroupActions group={group} />
-        </Stack>
-        {group.description && (
-          <Typography sx={{ mt: 2, whiteSpace: 'pre-wrap' }}>{group.description}</Typography>
-        )}
-      </Paper>
+    <Box sx={{ maxWidth: 900, mx: 'auto' }}>
+      <Paper sx={{ overflow: 'hidden' }}>
+        {/* Cover: sage, so a group never looks like a person's profile (navy) */}
+        <Box aria-hidden sx={{ height: { xs: 84, sm: 112 }, position: 'relative', overflow: 'hidden',
+                               background: (t) => t.gradients.group }}>
+          <Box sx={{ position: 'absolute', width: 200, height: 200, borderRadius: '50%', right: -50, top: -110,
+                     bgcolor: 'primary.main', opacity: 0.16 }} />
+          <Box sx={{ position: 'absolute', width: 120, height: 120, borderRadius: '50%', right: 120, bottom: -80,
+                     bgcolor: 'secondary.main', opacity: 0.08 }} />
+        </Box>
 
-      {!group.canViewContent ? (
-        <Alert severity="info" sx={{ mt: 2 }}>
-          Đây là nhóm riêng tư. Hãy tham gia để xem bài viết, thành viên và tài liệu của nhóm.
-        </Alert>
-      ) : (
-        <>
-          <Tabs value={tab} onChange={(_, v) => setSearchParams({ tab: v })} sx={{ mt: 2 }}>
+        <Box sx={{ px: { xs: 2, sm: 3 }, pb: 3 }}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 1.5, sm: 2.5 }}
+                 sx={{ alignItems: { xs: 'flex-start', sm: 'flex-end' }, mt: '-44px' }}>
+            <Avatar variant="rounded" src={group.avatarUrl ?? undefined}
+                    sx={{ width: 96, height: 96, fontSize: 38, borderRadius: 4, border: 4,
+                          borderColor: 'background.paper', boxShadow: 1, flexShrink: 0 }}>
+              {group.name[0]}
+            </Avatar>
+            <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+              <Typography variant="h5" component="h1" sx={{ overflowWrap: 'anywhere' }}>{group.name}</Typography>
+              <Stack direction="row" spacing={1.5} useFlexGap
+                     sx={{ flexWrap: 'wrap', alignItems: 'center', mt: 0.5, color: 'text.secondary' }}>
+                <Typography variant="body2" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                  <PrivacyIcon size={15} /> Nhóm {PRIVACY_LABEL[group.privacy].toLowerCase()}
+                </Typography>
+                <Typography variant="body2" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                  <Users size={15} /> {group.memberCount} thành viên
+                </Typography>
+                {group.owner && <Typography variant="body2">Quản trị: {group.owner.fullName}</Typography>}
+              </Stack>
+            </Box>
+            <Box sx={{ flexShrink: 0, width: { xs: '100%', sm: 'auto' } }}>
+              <GroupActions group={group} />
+            </Box>
+          </Stack>
+
+          {(group.course || group.major || group.cohort) && (
+            <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, mt: 2 }}>
+              {group.course && (
+                <Chip size="small" icon={<BookOpen size={14} />} label={`${group.course.code} - ${group.course.name}`}
+                      sx={{ maxWidth: '100%' }} />
+              )}
+              {group.major && <Chip size="small" icon={<GraduationCap size={14} />} label={group.major.name} sx={{ maxWidth: '100%' }} />}
+              {group.cohort && <Chip size="small" icon={<CalendarDays size={14} />} label={`Khóa ${group.cohort}`} />}
+            </Stack>
+          )}
+
+          {group.description && (
+            <Typography sx={{ mt: 2, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{group.description}</Typography>
+          )}
+        </Box>
+
+        {group.canViewContent && (
+          <Tabs value={tab} onChange={(_, v) => setSearchParams({ tab: v })} variant="scrollable"
+                allowScrollButtonsMobile sx={{ px: { xs: 0.5, sm: 1.5 }, borderTop: 1, borderColor: 'divider' }}>
             <Tab value="posts" label="Bài viết" />
             <Tab value="members" label="Thành viên" />
             <Tab value="documents" label="Tài liệu" />
             {isOwner && (
               <Tab value="requests" label={
-                <Badge badgeContent={group.pendingCount} color="error" sx={{ pr: 1.5 }}>Yêu cầu</Badge>
+                <Badge badgeContent={group.pendingCount} color="error" sx={{ pr: group.pendingCount ? 1.75 : 0 }}>
+                  Yêu cầu
+                </Badge>
               } />
             )}
           </Tabs>
+        )}
+      </Paper>
 
-          <Box sx={{ mt: 2 }}>
-            {tab === 'posts' && (
-              <Stack spacing={2}>
-                {group.myStatus === 'JOINED' && <ComposerTrigger groupId={group.id} />}
-                <PostList query={posts} hideGroup emptyText="Nhóm chưa có bài viết nào." />
-              </Stack>
-            )}
-            {tab === 'members' && <Paper><GroupMembersTab group={group} /></Paper>}
-            {tab === 'documents' && <Paper><GroupDocumentsTab group={group} /></Paper>}
-            {tab === 'requests' && <Paper><GroupRequestsTab group={group} /></Paper>}
-          </Box>
-        </>
+      {!group.canViewContent ? (
+        <Alert severity="info" icon={<Lock size={18} />} sx={{ mt: 2 }}>
+          Đây là nhóm riêng tư. Hãy tham gia để xem bài viết, thành viên và tài liệu của nhóm.
+        </Alert>
+      ) : (
+        <Box sx={{ mt: 2 }}>
+          {tab === 'posts' && (
+            <Stack spacing={2} sx={{ maxWidth: 680, mx: 'auto' }}>
+              {group.myStatus === 'JOINED' && <ComposerTrigger groupId={group.id} />}
+              <PostList query={posts} hideGroup emptyText="Nhóm chưa có bài viết nào." />
+            </Stack>
+          )}
+          {tab === 'members' && <Paper sx={{ overflow: 'hidden' }}><GroupMembersTab group={group} /></Paper>}
+          {tab === 'documents' && <Paper sx={{ overflow: 'hidden' }}><GroupDocumentsTab group={group} /></Paper>}
+          {tab === 'requests' && <Paper sx={{ overflow: 'hidden' }}><GroupRequestsTab group={group} /></Paper>}
+        </Box>
       )}
     </Box>
   );
