@@ -63,7 +63,7 @@ export default function SearchPage() {
 
   return (
     <Box sx={{ maxWidth: 800, mx: 'auto' }}>
-      <PageHeader title={<>Kết quả cho “{q}”</>} sx={{ mb: 1 }} />
+      <PageHeader title={<>Kết quả cho “{q}”</>} documentTitle={`Tìm kiếm: ${q}`} sx={{ mb: 1 }} />
       <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable" allowScrollButtonsMobile
             sx={{ mb: 2.5, borderBottom: 1, borderColor: 'divider' }}>
         {TABS.map(([value, label]) => <Tab key={value} value={value} label={label} />)}

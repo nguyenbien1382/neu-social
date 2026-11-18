@@ -2,6 +2,13 @@ package vn.neu.edu.social.post.service;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import vn.neu.edu.social.common.PageResponse;
+import vn.neu.edu.social.file.dto.FileResponse;
+import vn.neu.edu.social.file.entity.FileType;
+import vn.neu.edu.social.post.dto.ProfilePhoto;
+import vn.neu.edu.social.post.dto.ProfilePhotoRow;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,11 +39,25 @@ import vn.neu.edu.social.profile.repository.CourseRepository;
 import vn.neu.edu.social.social.repository.BlockRepository;
 import vn.neu.edu.social.social.service.SocialGuard;
 
+import vn.neu.edu.social.interaction.entity.Comment;
+import vn.neu.edu.social.interaction.entity.CommentStatus;
+import vn.neu.edu.social.interaction.repository.CommentRepository;
+import vn.neu.edu.social.notification.entity.NotificationType;
+import vn.neu.edu.social.post.dto.PollRequest;
+import vn.neu.edu.social.post.entity.Poll;
+import vn.neu.edu.social.post.entity.PollOption;
+import vn.neu.edu.social.post.entity.PollVote;
+import vn.neu.edu.social.post.repository.PollOptionRepository;
+import vn.neu.edu.social.post.repository.PollRepository;
+import vn.neu.edu.social.post.repository.PollVoteRepository;
+
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -55,6 +76,11 @@ public class PostService {
     private final SavedPostRepository savedPostRepository;
     private final PostLikeRepository likeRepository;
     private final NotificationService notificationService;
+    private final PostTextService textService;
+    private final CommentRepository commentRepository;
+    private final PollRepository pollRepository;
+    private final PollOptionRepository pollOptionRepository;
+    private final PollVoteRepository pollVoteRepository;
 
     private static final LocalDateTime EPOCH = LocalDateTime.of(1970, 1, 1, 0, 0);
     private static final LocalDateTime FAR_FUTURE = LocalDateTime.of(9999, 12, 31, 0, 0);
@@ -71,6 +97,8 @@ public class PostService {
         post.setAuthorId(me.id());
         apply(post, req, me.id());
         postRepository.save(post);
+        createPoll(post, req.poll());
+        textService.afterPostSaved(me, post, null);
         return assembler.toResponse(post, me);
     }
 
@@ -79,6 +107,7 @@ public class PostService {
     @Transactional
     public PostResponse update(AuthUser me, Long postId, PostRequest req) {
         Post post = requireOwnPost(me, postId);
+        String oldContent = post.getContent();
 
         if (post.getPostType() == PostType.SHARE) {
             // UC08: a share only lets you change its message and visibility
@@ -96,7 +125,11 @@ public class PostService {
         if (post.getGroupId() != null) {
             post.setVisibility(PostVisibility.PUBLIC);      // group posts are always public (decision 4)
         }
+        if (post.getPostType() != PostType.QUESTION) {
+            post.setAcceptedCommentId(null);                // no longer a question: no best answer
+        }
         post.setUpdatedAt(LocalDateTime.now());
+        textService.afterPostSaved(me, post, oldContent);
         return assembler.toResponse(post, me);
     }
 
@@ -107,12 +140,159 @@ public class PostService {
                 .filter(p -> p.getStatus() != PostStatus.DELETED)
                 .orElseThrow(this::notFound);
         boolean author = post.getAuthorId().equals(me.id());
-        boolean groupOwner = post.getGroupId() != null && groupAccessChecker.isOwner(me.id(), post.getGroupId());
-        if (!author && !groupOwner) {
+        boolean groupModerator = post.getGroupId() != null && groupAccessChecker.isModerator(me.id(), post.getGroupId());
+        if (!author && !groupModerator) {
             throw new AppException(HttpStatus.FORBIDDEN, "Bạn không có quyền xóa bài viết này");
         }
         post.setStatus(PostStatus.DELETED);
+        post.setPinnedAt(null);
         notificationService.forgetTargets("POST", List.of(postId));
+    }
+
+    // ---------- Q&A: the asker picks the best answer ----------
+
+    @Transactional
+    public PostResponse acceptAnswer(AuthUser me, Long postId, Long commentId) {
+        Post post = requireOwnPost(me, postId);
+        if (post.getPostType() != PostType.QUESTION) {
+            throw bad("Chỉ có thể chọn câu trả lời cho bài viết dạng câu hỏi");
+        }
+        Comment answer = commentRepository.findById(commentId)
+                .filter(c -> c.getPostId().equals(postId) && c.getStatus() == CommentStatus.VISIBLE)
+                .orElseThrow(() -> bad("Bình luận không tồn tại"));
+        if (answer.getAuthorId().equals(me.id())) {
+            throw bad("Không thể chọn bình luận của chính bạn");
+        }
+        if (!commentId.equals(post.getAcceptedCommentId())) {
+            post.setAcceptedCommentId(commentId);
+            // The asker stays anonymous if the question was posted anonymously
+            if (post.isAnonymous()) {
+                notificationService.notify(answer.getAuthorId(), null, NotificationType.ANSWER_ACCEPTED, "POST", postId,
+                        "Câu trả lời của bạn đã được chọn là câu trả lời hay nhất");
+            } else {
+                notificationService.notify(answer.getAuthorId(), me.id(), NotificationType.ANSWER_ACCEPTED, "POST", postId,
+                        "đã chọn câu trả lời của bạn là câu trả lời hay nhất");
+            }
+        }
+        return assembler.toResponse(post, me);
+    }
+
+    @Transactional
+    public PostResponse clearAnswer(AuthUser me, Long postId) {
+        Post post = requireOwnPost(me, postId);
+        post.setAcceptedCommentId(null);
+        return assembler.toResponse(post, me);
+    }
+
+    /** status: ALL, UNANSWERED (no comment yet), UNSOLVED (no best answer), SOLVED. */
+    @Transactional(readOnly = true)
+    public CursorPage<PostResponse> questions(AuthUser me, String status, Long courseId, Long before, int size) {
+        int state = switch (status == null ? "ALL" : status.toUpperCase()) {
+            case "UNANSWERED" -> 1;
+            case "UNSOLVED" -> 2;
+            case "SOLVED" -> 3;
+            default -> 0;
+        };
+        List<Post> rows = postRepository.findQuestions(me.id(), state, courseId == null ? -1 : courseId,
+                cursor(before), size + 1);
+        return toPage(rows, size, me);
+    }
+
+    // ---------- courses and hashtags ----------
+
+    @Transactional(readOnly = true)
+    public CursorPage<PostResponse> coursePosts(AuthUser me, Long courseId, Long before, int size) {
+        return toPage(postRepository.findCoursePosts(me.id(), courseId, cursor(before), size + 1), size, me);
+    }
+
+    @Transactional(readOnly = true)
+    public CursorPage<PostResponse> hashtagPosts(AuthUser me, String rawTag, Long before, int size) {
+        String tag = TextEntities.normalizeTag(rawTag);
+        if (tag == null) return new CursorPage<>(List.of(), null);
+        return toPage(postRepository.findByHashtag(me.id(), tag, cursor(before), size + 1), size, me);
+    }
+
+    // ---------- group announcements ----------
+
+    private static final int MAX_PINNED = 3;
+
+    @Transactional
+    public PostResponse pin(AuthUser me, Long postId, boolean pinned) {
+        Post post = postRepository.findById(postId)
+                .filter(p -> p.getStatus() == PostStatus.VISIBLE && p.getGroupId() != null)
+                .orElseThrow(this::notFound);
+        if (!groupAccessChecker.isModerator(me.id(), post.getGroupId())) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Chỉ quản trị nhóm mới ghim được bài viết");
+        }
+        if (pinned && post.getPinnedAt() == null) {
+            if (postRepository.countPinned(post.getGroupId(), PostStatus.VISIBLE) >= MAX_PINNED) {
+                throw bad("Mỗi nhóm ghim tối đa " + MAX_PINNED + " bài viết, hãy bỏ ghim một bài trước");
+            }
+            post.setPinnedAt(LocalDateTime.now());
+        } else if (!pinned) {
+            post.setPinnedAt(null);
+        }
+        return assembler.toResponse(post, me);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PostResponse> pinnedPosts(AuthUser viewer, Long groupId) {
+        if (viewer.role() != AccountRole.ADMIN && !groupAccessChecker.canViewGroupContent(viewer.id(), groupId)) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Bạn cần tham gia nhóm để xem bài viết");
+        }
+        List<Post> rows = postRepository.findPinned(groupId, PostStatus.VISIBLE).stream()
+                .filter(p -> accessPolicy.canView(viewer, p)).toList();
+        return assembler.toResponses(rows, viewer);
+    }
+
+    // ---------- polls ----------
+
+    private static final int MAX_POLL_DAYS = 365;
+
+    private void createPoll(Post post, PollRequest req) {
+        if (req == null) return;
+        if (post.getContent() == null) {
+            throw bad("Bình chọn cần có câu hỏi trong nội dung bài viết");
+        }
+        List<String> options = req.options().stream().map(String::trim).toList();
+        if (options.stream().map(String::toLowerCase).distinct().count() != options.size()) {
+            throw bad("Các lựa chọn bình chọn không được trùng nhau");
+        }
+        if (req.closesAt() != null && (req.closesAt().isBefore(LocalDateTime.now().plusMinutes(5))
+                || req.closesAt().isAfter(LocalDateTime.now().plusDays(MAX_POLL_DAYS)))) {
+            throw bad("Thời gian kết thúc bình chọn không hợp lệ");
+        }
+        Poll poll = new Poll();
+        poll.setPostId(post.getId());
+        poll.setMultipleChoice(req.multipleChoice());
+        poll.setClosesAt(req.closesAt());
+        pollRepository.save(poll);
+        for (int i = 0; i < options.size(); i++) {
+            pollOptionRepository.save(new PollOption(poll.getId(), options.get(i), (short) i));
+        }
+    }
+
+    /** Replaces my choice(s). An empty list takes my vote back. */
+    @Transactional
+    public PostResponse vote(AuthUser me, Long postId, List<Long> optionIds) {
+        socialGuard.requireActive(me.id());
+        Post post = postLookup.requireViewable(me, postId);
+        Poll poll = pollRepository.findByPostId(postId).orElseThrow(() -> bad("Bài viết không có bình chọn"));
+        if (poll.isClosed()) {
+            throw bad("Bình chọn đã kết thúc");
+        }
+        List<Long> chosen = optionIds == null ? List.of() : optionIds.stream().distinct().toList();
+        if (!poll.isMultipleChoice() && chosen.size() > 1) {
+            throw bad("Bình chọn này chỉ được chọn một phương án");
+        }
+        Set<Long> valid = pollRepository.findOptionsOf(poll.getId()).stream().map(PollOption::getId)
+                .collect(Collectors.toSet());
+        if (!valid.containsAll(chosen)) {
+            throw bad("Phương án không hợp lệ");
+        }
+        pollRepository.deleteMyVotes(poll.getId(), me.id());
+        chosen.forEach(optionId -> pollVoteRepository.save(new PollVote(optionId, me.id(), poll.getId())));
+        return assembler.toResponse(post, me);
     }
 
     // ---------- groups ----------
@@ -130,6 +310,8 @@ public class PostService {
         apply(post, req, me.id());
         post.setVisibility(PostVisibility.PUBLIC);           // decision 4
         postRepository.save(post);
+        createPoll(post, req.poll());
+        textService.afterPostSaved(me, post, null);
         return assembler.toResponse(post, me);
     }
 
@@ -192,6 +374,24 @@ public class PostService {
         List<Post> rows = postRepository.findProfilePosts(authorId, PostStatus.VISIBLE,
                 accessPolicy.visibleOnProfile(viewer, authorId), cursor(before), Limit.of(size + 1));
         return toPage(rows, size, viewer);
+    }
+
+    /** The "Photos" tab: images from the user's profile posts the viewer may see, newest first. */
+    @Transactional(readOnly = true)
+    public PageResponse<ProfilePhoto> userPhotos(AuthUser viewer, Long authorId, int page, int size) {
+        boolean self = viewer.id().equals(authorId);
+        boolean admin = viewer.role() == AccountRole.ADMIN;
+        if (!self && !admin
+                && (!socialGuard.isActive(authorId) || socialGuard.isBlocked(viewer.id(), authorId))) {
+            throw new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng");
+        }
+        Page<ProfilePhotoRow> rows = postRepository.findProfilePhotos(authorId, PostStatus.VISIBLE,
+                accessPolicy.visibleOnProfile(viewer, authorId), FileType.IMAGE, PageRequest.of(page, size));
+        return PageResponse.of(rows, rows.getContent().stream()
+                .map(r -> new ProfilePhoto(new FileResponse(r.file().getId(), fileStorageService.publicUrl(r.file()),
+                        r.file().getOriginalName(), r.file().getFileType().name(), r.file().getSize()),
+                        r.postId(), r.postedAt()))
+                .toList());
     }
 
     // ---------- helpers ----------

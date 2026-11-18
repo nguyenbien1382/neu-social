@@ -20,6 +20,26 @@ export const useNotifications = (enabled) =>
     enabled,
   });
 
+/** [{ type, enabled }] for every notification type the user can turn off */
+export const useNotificationSettings = () =>
+  useQuery({ queryKey: ['notificationSettings'], queryFn: notificationApi.settings });
+
+/** update.mutate([{ type, enabled }]) — only the changed types; the server returns the full list */
+export function useUpdateNotificationSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: notificationApi.updateSettings,
+    onMutate: (changes) => {
+      const previous = queryClient.getQueryData(['notificationSettings']);
+      queryClient.setQueryData(['notificationSettings'], (list) =>
+        list?.map((s) => changes.find((c) => c.type === s.type) ?? s));
+      return { previous };
+    },
+    onError: (_, __, context) => queryClient.setQueryData(['notificationSettings'], context?.previous),
+    onSuccess: (list) => queryClient.setQueryData(['notificationSettings'], list),
+  });
+}
+
 export function useNotificationAction() {
   const queryClient = useQueryClient();
   return useMutation({

@@ -15,6 +15,11 @@ export const fileApi = {
       })
       .then(unwrap);
   },
+  /** A PDF as an object URL for an <iframe>. The caller revokes it when the preview closes. */
+  previewUrl: async (id) => {
+    const res = await api.get(`/files/${id}/download`, { params: { inline: true }, responseType: 'blob' });
+    return URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+  },
   download: async (id, filename) => {
     const res = await api.get(`/files/${id}/download`, { responseType: 'blob' });
     const href = URL.createObjectURL(res.data);

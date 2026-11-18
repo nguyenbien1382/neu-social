@@ -29,4 +29,8 @@ public record PostResponse(
         boolean likedByMe,
         boolean savedByMe,
         boolean shareable,                       // show the "Chia sẻ" button?
-        PostResponse originalPost) {}            // SHARE only; null = original unavailable
+        PostResponse originalPost,               // SHARE only; null = original unavailable
+        Long acceptedCommentId,                  // QUESTION only: the chosen answer, null if none (or no longer visible)
+        boolean pinned,                          // pinned as an announcement in its group
+        boolean canPin,                          // owner or moderator of the post's group
+        PollResponse poll) {}                    // null = no poll

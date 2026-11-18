@@ -22,6 +22,14 @@ public interface FollowRepository extends JpaRepository<Follow, FollowId> {
            """)
     void deleteBetween(@Param("a") Long a, @Param("b") Long b);
 
+    /** People following :id, newest first. */
+    org.springframework.data.domain.Page<Follow> findByIdFollowingIdOrderByCreatedAtDesc(
+            Long id, org.springframework.data.domain.Pageable pageable);
+
+    /** People :id follows, newest first. */
+    org.springframework.data.domain.Page<Follow> findByIdFollowerIdOrderByCreatedAtDesc(
+            Long id, org.springframework.data.domain.Pageable pageable);
+
     // For the Phase 4 feed
     @Query("select f.id.followingId from Follow f where f.id.followerId = :id")
     List<Long> findFollowingIds(@Param("id") Long id);

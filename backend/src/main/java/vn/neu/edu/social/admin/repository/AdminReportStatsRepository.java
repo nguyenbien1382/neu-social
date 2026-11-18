@@ -174,7 +174,8 @@ public interface AdminReportStatsRepository extends Repository<AdminLog, Long> {
             FROM admin_logs l
             JOIN reports r ON r.id = l.report_id
             WHERE r.created_at >= :start AND r.created_at < :end
-              AND l.action IN ('HIDE_POST', 'HIDE_COMMENT', 'WARN_USER', 'LOCK_ACCOUNT', 'LOCK_GROUP')
+              AND l.action IN ('HIDE_POST', 'HIDE_COMMENT', 'HIDE_MESSAGE', 'WARN_USER', 'SUSPEND_ACCOUNT',
+                               'LOCK_ACCOUNT', 'LOCK_GROUP')
             GROUP BY l.action
             """, nativeQuery = true)
     List<ActionRow> measuresByAction(@Param("start") LocalDateTime start,

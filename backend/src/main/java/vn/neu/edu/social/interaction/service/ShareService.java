@@ -18,6 +18,7 @@ import vn.neu.edu.social.post.repository.PostRepository;
 import vn.neu.edu.social.post.service.PostAccessPolicy;
 import vn.neu.edu.social.post.service.PostAssembler;
 import vn.neu.edu.social.post.service.PostLookup;
+import vn.neu.edu.social.post.service.PostTextService;
 import vn.neu.edu.social.social.service.SocialGuard;
 
 @Service
@@ -31,6 +32,7 @@ public class ShareService {
     private final SocialGuard socialGuard;
     private final GroupAccessChecker groupAccessChecker;
     private final NotificationService notificationService;
+    private final PostTextService textService;
 
     @Transactional
     public PostResponse share(AuthUser me, Long postId, ShareRequest req) {
@@ -62,6 +64,7 @@ public class ShareService {
         share.setVisibility(req.groupId() != null ? PostVisibility.PUBLIC : req.visibility());
         share.setGroupId(req.groupId());
         postRepository.save(share);
+        textService.afterPostSaved(me, share, null);          // hashtags and @mentions in the message
 
         // UC08 step 8. Links to the original, which its author can always see
         // (the share itself may be FRIENDS-only for someone who isn't their friend).

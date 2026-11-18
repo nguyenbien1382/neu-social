@@ -59,6 +59,8 @@ class CommentServiceTest {
     @Mock FileStorageService fileStorageService;
     @Mock StoredFileRepository fileRepository;
     @Mock GroupAccessChecker groupAccessChecker;
+    @Mock vn.neu.edu.social.interaction.repository.CommentLikeRepository commentLikeRepository;
+    @Mock vn.neu.edu.social.post.service.PostTextService textService;
     @InjectMocks CommentService service;
 
     private static AuthUser user(Long id) {
@@ -86,7 +88,7 @@ class CommentServiceTest {
         Comment c = comment();
         when(commentRepository.findById(COMMENT)).thenReturn(Optional.of(c));
         when(postLookup.requireViewable(any(), eq(POST))).thenReturn(post(GROUP));
-        when(groupAccessChecker.isOwner(GROUP_OWNER, GROUP)).thenReturn(true);
+        when(groupAccessChecker.isModerator(GROUP_OWNER, GROUP)).thenReturn(true);
 
         service.delete(user(GROUP_OWNER), COMMENT);
 
@@ -98,7 +100,7 @@ class CommentServiceTest {
     void delete_bySomeoneElse_isForbidden() {
         when(commentRepository.findById(COMMENT)).thenReturn(Optional.of(comment()));
         when(postLookup.requireViewable(any(), eq(POST))).thenReturn(post(GROUP));
-        when(groupAccessChecker.isOwner(REPLIER, GROUP)).thenReturn(false);
+        when(groupAccessChecker.isModerator(REPLIER, GROUP)).thenReturn(false);
 
         AppException e = assertThrows(AppException.class, () -> service.delete(user(REPLIER), COMMENT));
 
@@ -120,8 +122,9 @@ class CommentServiceTest {
         service.create(user(REPLIER), POST, new CommentRequest("Đồng ý", COMMENT, false, null));
 
         verify(notificationService).notify(eq(COMMENTER), eq(REPLIER), eq(NotificationType.REPLY),
-                eq("POST"), eq(POST), startsWith("đã trả lời"));
+                eq("POST"), eq(POST), startsWith("đã trả lời"), startsWith("đã trả lời"));
+        // Several comments on one post group into "A và N người khác đã bình luận về bài viết của bạn"
         verify(notificationService).notify(eq(POST_AUTHOR), eq(REPLIER), eq(NotificationType.COMMENT),
-                eq("POST"), eq(POST), startsWith("đã bình luận"));
+                eq("POST"), eq(POST), startsWith("đã bình luận"), eq("đã bình luận về bài viết của bạn"));
     }
 }

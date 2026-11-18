@@ -13,6 +13,7 @@ import vn.neu.edu.social.chat.entity.Conversation;
 import vn.neu.edu.social.chat.entity.ConversationMember;
 import vn.neu.edu.social.chat.entity.ConversationType;
 import vn.neu.edu.social.chat.entity.Message;
+import vn.neu.edu.social.chat.entity.MessageType;
 import vn.neu.edu.social.chat.repository.ConversationMemberRepository;
 import vn.neu.edu.social.chat.repository.ConversationRepository;
 import vn.neu.edu.social.chat.repository.MessageRepository;
@@ -86,7 +87,7 @@ public class MessageService {
                     .filter(q -> q.getConversationId().equals(conversationId))
                     .filter(q -> chatAccess.canSee(target.mine(), q))     // not from before I joined
                     .orElseThrow(() -> bad("Tin nhắn được trả lời không tồn tại"));
-            if (quoted.isRecalled()) throw bad("Không thể trả lời tin nhắn đã bị thu hồi");
+            if (quoted.isGone()) throw bad("Không thể trả lời tin nhắn đã bị thu hồi");
             m.setReplyToId(quoted.getId());
         }
 
@@ -100,7 +101,7 @@ public class MessageService {
     @Transactional
     public void forward(AuthUser me, Long messageId, ForwardRequest req) {
         Message source = chatAccess.requireMessage(messageId, me.id());
-        if (source.isRecalled()) throw bad("Không thể chuyển tiếp tin nhắn đã bị thu hồi");
+        if (source.isGone()) throw bad("Không thể chuyển tiếp tin nhắn đã bị thu hồi");
 
         for (Long conversationId : new LinkedHashSet<>(req.conversationIds())) {
             Target target = openForWriting(me, conversationId);
@@ -153,7 +154,49 @@ public class MessageService {
         messageRepository.save(m);
         target.conversation().setLastMessageAt(m.getCreatedAt());
         target.mine().setLastReadAt(m.getCreatedAt());   // writing means I have read the conversation
+        target.mine().setRequestPending(false);          // replying to a message request accepts it
         publisher.publish(target.memberIds(), RealtimeEvent.message(m.getConversationId()));
+    }
+
+    // ---------- edit ----------
+
+    /** Only the sender, only text, and not once it is recalled or hidden. Everyone sees "đã chỉnh sửa". */
+    @Transactional
+    public MessageResponse edit(AuthUser me, Long messageId, String content) {
+        socialGuard.requireActive(me.id());
+        Message m = chatAccess.requireMessage(messageId, me.id());
+        if (!m.getSenderId().equals(me.id())) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Bạn chỉ có thể chỉnh sửa tin nhắn của mình");
+        }
+        if (m.getMessageType() != MessageType.TEXT || m.isGone()) {
+            throw bad("Không thể chỉnh sửa tin nhắn này");
+        }
+        String text = content.trim();
+        if (!text.equals(m.getContent())) {
+            m.setContent(text);
+            m.setEditedAt(LocalDateTime.now());
+            publisher.publish(memberRepository.findAccountIds(m.getConversationId()),
+                    RealtimeEvent.message(m.getConversationId()));
+        }
+        ConversationMember mine = chatAccess.requireMember(m.getConversationId(), me.id());
+        return assembler.toMessages(List.of(m), me, chatAccess.historyStart(mine)).get(0);
+    }
+
+    // ---------- search ----------
+
+    @Transactional(readOnly = true)
+    public CursorPage<MessageResponse> search(AuthUser me, Long conversationId, String q, Long before, int size) {
+        ConversationMember mine = chatAccess.requireMember(conversationId, me.id());
+        String text = q == null ? "" : q.trim().toLowerCase().replaceAll("\\s+", " ");
+        if (text.length() < 2) return new CursorPage<>(List.of(), null);
+        if (text.length() > 100) text = text.substring(0, 100);
+        String pattern = "%" + text.replace("!", "!!").replace("%", "!%").replace("_", "!_").replace(" ", "%") + "%";
+        LocalDateTime since = chatAccess.historyStart(mine);
+        List<Message> rows = messageRepository.search(conversationId, me.id(), pattern,
+                before == null ? Long.MAX_VALUE : before, since, size + 1);
+        boolean more = rows.size() > size;
+        if (more) rows = rows.subList(0, size);
+        return new CursorPage<>(assembler.toMessages(rows, me, since), more ? rows.get(rows.size() - 1).getId() : null);
     }
 
     private AppException bad(String message) {

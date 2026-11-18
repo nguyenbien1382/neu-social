@@ -5,6 +5,7 @@ import { useFeed } from '../hooks/usePosts';
 import ComposerTrigger from '../components/post/ComposerTrigger';
 import PostList from '../components/post/PostList';
 import HomeRail from '../components/home/HomeRail';
+import PageTitle from '../components/ui/PageTitle';
 
 const FEEDS = {
   all: {
@@ -33,6 +34,7 @@ export default function HomePage() {
   return (
     <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center', gap: 3 }}>
       <Stack spacing={2} sx={{ flex: 1, minWidth: 0, maxWidth: 680 }}>
+        <PageTitle>{kind === 'all' ? 'Bảng tin' : FEEDS[kind].label}</PageTitle>
         {(kind === 'all' || kind === 'following') && <ComposerTrigger />}
         <Paper sx={{ px: 0.5 }}>
           <Tabs value={kind} onChange={changeFeed} variant="scrollable" allowScrollButtonsMobile

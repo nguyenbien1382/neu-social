@@ -34,6 +34,7 @@ export default function GroupCard({ group }) {
           <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75, mt: 'auto' }}>
             {group.myStatus === 'JOINED' && <Chip size="small" color="primary" label="Đã tham gia" />}
             {group.myStatus === 'PENDING' && <Chip size="small" color="warning" label="Chờ duyệt" />}
+            {group.myStatus === 'INVITED' && <Chip size="small" color="info" label="Được mời" />}
             {group.course && <Chip size="small" variant="outlined" label={group.course.code} />}
             {group.major && <Chip size="small" variant="outlined" label={group.major.name} sx={{ maxWidth: '100%' }} />}
             {group.cohort && <Chip size="small" variant="outlined" label={`Khóa ${group.cohort}`} />}

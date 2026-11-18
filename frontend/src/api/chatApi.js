@@ -2,8 +2,17 @@ import api from './axios';
 import { unwrap } from './unwrap';
 
 export const chatApi = {
-  list: (page = 0) => api.get('/conversations', { params: { page, size: 20 } }).then(unwrap),
+  // requests = true lists the message requests ("Tin nhắn chờ") instead of the normal inbox
+  list: (page = 0, requests = false) =>
+    api.get('/conversations', { params: { page, size: 20, requests } }).then(unwrap),
   unreadCount: () => api.get('/conversations/unread-count').then(unwrap),
+  requestCount: () => api.get('/conversations/requests/count').then(unwrap),
+  acceptRequest: (id) => api.post(`/conversations/${id}/accept`).then(unwrap),
+  declineRequest: (id) => api.delete(`/conversations/${id}/request`).then(unwrap),
+  reads: (id) => api.get(`/conversations/${id}/reads`).then(unwrap),          // [{ user, lastReadAt }]
+  typing: (id) => api.post(`/conversations/${id}/typing`).then(unwrap),
+  search: (id, q, before) =>
+    api.get(`/conversations/${id}/messages/search`, { params: { q, before, size: 20 } }).then(unwrap),
   get: (id) => api.get(`/conversations/${id}`).then(unwrap),
   openDirect: (accountId) => api.post('/conversations/direct', { accountId }).then(unwrap),
   createGroup: (body) => api.post('/conversations/group', body).then(unwrap),
@@ -21,6 +30,7 @@ export const chatApi = {
   pins: (id) => api.get(`/conversations/${id}/pins`).then(unwrap),
 
   // Actions on one message
+  edit: (messageId, content) => api.put(`/messages/${messageId}`, { content }).then(unwrap),
   recall: (messageId) => api.post(`/messages/${messageId}/recall`).then(unwrap),
   hide: (messageId) => api.post(`/messages/${messageId}/hide`).then(unwrap),
   pin: (messageId) => api.put(`/messages/${messageId}/pin`).then(unwrap),

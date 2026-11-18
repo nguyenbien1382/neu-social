@@ -5,6 +5,7 @@ import { ArrowLeft, BookOpen, ChartColumn, FileText, Flag, LayoutDashboard, LogO
 import { useAuth } from '../context/AuthContext';
 import { useDashboard } from '../hooks/useAdmin';
 import BrandMark from '../components/ui/BrandMark';
+import ErrorBoundary from '../components/ErrorBoundary';
 import { LoadingState } from '../components/ui/States';
 
 const NAV = [
@@ -14,7 +15,7 @@ const NAV = [
   ['/admin/accounts', 'Tài khoản', UserRoundCog],
   ['/admin/posts', 'Bài viết', FileText],
   ['/admin/groups', 'Nhóm học tập', School],
-  ['/admin/courses', 'Học phần', BookOpen],
+  ['/admin/catalog', 'Danh mục', BookOpen],
   ['/admin/logs', 'Nhật ký quản trị', ScrollText],
 ];
 
@@ -81,9 +82,11 @@ export default function AdminLayout() {
 
       <Box component="main" sx={{ flex: 1, minWidth: 0, p: { xs: 2, md: 4 } }}>
         <Box sx={{ maxWidth: 1120, mx: 'auto' }}>
-          <Suspense fallback={<LoadingState />}>
-            <Outlet />
-          </Suspense>
+          <ErrorBoundary resetKey={pathname}>
+            <Suspense fallback={<LoadingState />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </Box>
       </Box>
     </Box>

@@ -10,6 +10,13 @@ import vn.neu.edu.social.common.PageResponse;
 import vn.neu.edu.social.group.dto.GroupMemberItem;
 import vn.neu.edu.social.group.dto.GroupResponse;
 import vn.neu.edu.social.group.dto.TransferOwnerRequest;
+import vn.neu.edu.social.group.dto.InviteCandidate;
+import vn.neu.edu.social.group.entity.GroupRole;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.util.List;
 import vn.neu.edu.social.group.service.MembershipService;
 import vn.neu.edu.social.social.dto.UserListItem;
 
@@ -40,10 +47,73 @@ public class MembershipController {
         return ApiResponse.ok(membershipService.members(user, groupId, page, Math.max(1, Math.min(size, 50))));
     }
 
+    /** ban=true also keeps them out of the group until unbanned. */
     @DeleteMapping("/members/{accountId:\\d+}")
     public ApiResponse<Void> remove(@AuthenticationPrincipal AuthUser user, @PathVariable Long groupId,
-                                    @PathVariable Long accountId) {
-        membershipService.removeMember(user, groupId, accountId);
+                                    @PathVariable Long accountId,
+                                    @RequestParam(defaultValue = "false") boolean ban,
+                                    @RequestParam(required = false) String reason) {
+        membershipService.removeMember(user, groupId, accountId, ban, reason);
+        return ApiResponse.ok(null);
+    }
+
+    /** Owner only: role MODERATOR or MEMBER. */
+    @PutMapping("/members/{accountId:\\d+}/role")
+    public ApiResponse<Void> setRole(@AuthenticationPrincipal AuthUser user, @PathVariable Long groupId,
+                                     @PathVariable Long accountId, @Valid @RequestBody RoleRequest req) {
+        membershipService.setRole(user, groupId, accountId, req.role());
+        return ApiResponse.ok(null);
+    }
+
+    public record RoleRequest(@NotNull GroupRole role) {}
+
+    @GetMapping("/bans")
+    public ApiResponse<PageResponse<UserListItem>> bans(@AuthenticationPrincipal AuthUser user,
+                                                        @PathVariable Long groupId,
+                                                        @RequestParam(defaultValue = "0") int page,
+                                                        @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(membershipService.bans(user, groupId, page, Math.max(1, Math.min(size, 50))));
+    }
+
+    @PostMapping("/bans/{accountId:\\d+}")
+    public ApiResponse<Void> ban(@AuthenticationPrincipal AuthUser user, @PathVariable Long groupId,
+                                 @PathVariable Long accountId, @RequestParam(required = false) String reason) {
+        membershipService.ban(user, groupId, accountId, reason);
+        return ApiResponse.ok(null);
+    }
+
+    @DeleteMapping("/bans/{accountId:\\d+}")
+    public ApiResponse<Void> unban(@AuthenticationPrincipal AuthUser user, @PathVariable Long groupId,
+                                   @PathVariable Long accountId) {
+        membershipService.unban(user, groupId, accountId);
+        return ApiResponse.ok(null);
+    }
+
+    // ---------- invitations ----------
+
+    public record InviteRequest(@NotEmpty @Size(max = 50) List<@NotNull Long> accountIds) {}
+
+    /** Returns how many people were actually invited (members, banned people... are skipped). */
+    @PostMapping("/invites")
+    public ApiResponse<Integer> invite(@AuthenticationPrincipal AuthUser user, @PathVariable Long groupId,
+                                       @Valid @RequestBody InviteRequest req) {
+        return ApiResponse.ok(membershipService.invite(user, groupId, req.accountIds()));
+    }
+
+    @GetMapping("/invite-candidates")
+    public ApiResponse<List<InviteCandidate>> inviteCandidates(@AuthenticationPrincipal AuthUser user,
+                                                               @PathVariable Long groupId) {
+        return ApiResponse.ok(membershipService.inviteCandidates(user, groupId));
+    }
+
+    @PostMapping("/invites/accept")
+    public ApiResponse<GroupResponse> acceptInvite(@AuthenticationPrincipal AuthUser user, @PathVariable Long groupId) {
+        return ApiResponse.ok(membershipService.acceptInvite(user, groupId));
+    }
+
+    @DeleteMapping("/invites")
+    public ApiResponse<Void> declineInvite(@AuthenticationPrincipal AuthUser user, @PathVariable Long groupId) {
+        membershipService.declineInvite(user, groupId);
         return ApiResponse.ok(null);
     }
 

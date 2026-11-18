@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import {
   Avatar, Box, ButtonBase, Dialog, IconButton, Link, Menu, MenuItem, Paper, Popover, Stack, Tooltip, Typography,
-  useMediaQuery,
 } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
-import { EllipsisVertical, Forward, Pin, Plus, Reply, SmilePlus } from 'lucide-react';
+import { Check, CheckCheck, EllipsisVertical, Forward, Pin, Plus, Reply, SmilePlus } from 'lucide-react';
+import { stripMarkup } from '../../utils/richText';
 import { fileApi } from '../../api/fileApi';
 import { useMessageAction } from '../../hooks/useChat';
 import EmojiPicker from '../post/EmojiPicker';
@@ -13,11 +13,46 @@ import ConfirmDialog from '../ui/ConfirmDialog';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😆', '😮', '😢', '😡'];
 
+/** "Đã gửi", "Đã xem", or the little avatars of who has read it in a group */
+function SeenLine({ seen }) {
+  if (seen === 'sent' || seen === 'seen') {
+    return (
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+        {seen === 'seen' ? <><CheckCheck size={14} /> Đã xem</> : <><Check size={14} /> Đã gửi</>}
+      </Typography>
+    );
+  }
+  const names = seen.map((u) => u.fullName).join(', ');
+  return (
+    <Tooltip title={`Đã xem: ${names}`}>
+      <Stack direction="row" spacing={-0.5} aria-label={`Đã xem bởi ${names}`} sx={{ mt: 0.25 }}>
+        {seen.slice(0, 5).map((u) => (
+          <Avatar key={u.id} src={u.avatarUrl || undefined}
+                  sx={{ width: 16, height: 16, fontSize: 9, border: 1, borderColor: 'background.paper' }}>
+            {u.fullName?.[0]}
+          </Avatar>
+        ))}
+        {seen.length > 5 && <Typography variant="caption" color="text.secondary" sx={{ pl: 1 }}>+{seen.length - 5}</Typography>}
+      </Stack>
+    </Tooltip>
+  );
+}
+
 const time = (value) =>
   new Date(value).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
 
-export default function MessageBubble({ message, showSender, conversationId, onReply, onForward }) {
-  const { mine, sender, type, content, file, post, recalled } = message;
+/**
+ * seen: for my newest message, who has read it: null (nothing to show), 'sent' (nobody yet),
+ * 'seen' (direct chat), or an array of users (group chat).
+ */
+export default function MessageBubble({
+  message, showSender, conversationId, onReply, onForward, onEdit, seen, touch,
+}) {
+  const { mine, sender, type, content, file, post } = message;
+  // A message hidden by an admin is as empty as a recalled one: no content, no actions on it
+  const hidden = Boolean(message.hiddenByAdmin);
+  const recalled = message.recalled || hidden;
+  const canEdit = mine && type === 'TEXT' && !recalled;
   const action = useMessageAction(conversationId);
 
   const [downloadError, setDownloadError] = useState('');
@@ -27,8 +62,6 @@ export default function MessageBubble({ message, showSender, conversationId, onR
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [reporting, setReporting] = useState(false);
   const [confirm, setConfirm] = useState(null);            // 'recall' | 'hide' | null
-  // Phones and tablets have no hover, so the hover buttons would never appear there
-  const touch = useMediaQuery('(hover: none)');
 
   const isImage = !recalled && type === 'FILE' && file?.fileType === 'IMAGE';
   const reactions = message.reactions ?? [];
@@ -72,7 +105,8 @@ export default function MessageBubble({ message, showSender, conversationId, onR
     body = (
       <Paper variant="outlined" sx={{ px: 1.5, py: 0.75, borderRadius: 4, bgcolor: 'transparent' }}>
         <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
-          {mine ? 'Bạn đã thu hồi một tin nhắn' : 'Tin nhắn đã bị thu hồi'}
+          {hidden ? 'Tin nhắn đã bị quản trị viên ẩn'
+            : mine ? 'Bạn đã thu hồi một tin nhắn' : 'Tin nhắn đã bị thu hồi'}
         </Typography>
       </Paper>
     );
@@ -102,7 +136,7 @@ export default function MessageBubble({ message, showSender, conversationId, onR
               <Typography variant="subtitle2">{post.author.fullName}</Typography>
               <Typography variant="body2" sx={{ display: '-webkit-box', WebkitLineClamp: 3,
                                                  WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                {post.content || 'Xem bài viết'}
+                {stripMarkup(post.content) || 'Xem bài viết'}
               </Typography>
             </Paper>
           ) : (
@@ -153,7 +187,9 @@ export default function MessageBubble({ message, showSender, conversationId, onR
   );
 
   return (
-    <Box sx={{ display: 'flex', gap: 1, justifyContent: mine ? 'flex-end' : 'flex-start', mb: 1,
+    // The id lets a search result scroll to this message (jumpToMessage)
+    <Box id={`msg-${message.id}`}
+         sx={{ display: 'flex', gap: 1, justifyContent: mine ? 'flex-end' : 'flex-start', mb: 1, borderRadius: 2,
                '&:hover .msg-actions, &:focus-within .msg-actions': { opacity: 1 } }}>
       {!mine && <Avatar src={sender.avatarUrl || undefined} sx={{ width: 32, height: 32 }}>{sender.fullName?.[0]}</Avatar>}
 
@@ -175,9 +211,10 @@ export default function MessageBubble({ message, showSender, conversationId, onR
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
               Trả lời {message.replyTo.senderName}
             </Typography>
+            {/* For a recalled or hidden message the server's text already says so ("đã thu hồi" / "đã ẩn") */}
             <Typography variant="caption" color="text.secondary" noWrap
                         sx={{ display: 'block', fontStyle: message.replyTo.recalled ? 'italic' : 'normal' }}>
-              {message.replyTo.recalled ? 'Tin nhắn đã bị thu hồi' : message.replyTo.text}
+              {message.replyTo.text}
             </Typography>
           </Box>
         )}
@@ -202,9 +239,11 @@ export default function MessageBubble({ message, showSender, conversationId, onR
         )}
 
         {downloadError && <Typography variant="caption" color="error">{downloadError}</Typography>}
+        {seen && <SeenLine seen={seen} />}
         <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
           {message.pinned && <Pin size={13} />}
           {time(message.createdAt)}
+          {message.edited && !recalled && ' · đã chỉnh sửa'}
           {!mine && !recalled && (
             <>
               {' · '}
@@ -243,6 +282,7 @@ export default function MessageBubble({ message, showSender, conversationId, onR
       <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
         {touch && !recalled && <MenuItem onClick={reactFromMenu}>Bày tỏ cảm xúc</MenuItem>}
         {touch && !recalled && <MenuItem onClick={closeMenuThen(() => onReply(message))}>Trả lời</MenuItem>}
+        {canEdit && <MenuItem onClick={closeMenuThen(() => onEdit(message))}>Chỉnh sửa</MenuItem>}
         {!recalled && (
           <MenuItem onClick={closeMenuThen(() => run(message.pinned ? 'unpin' : 'pin'))}>
             {message.pinned ? 'Bỏ ghim' : 'Ghim tin nhắn'}
@@ -254,7 +294,7 @@ export default function MessageBubble({ message, showSender, conversationId, onR
         {mine && !recalled && (
           <MenuItem onClick={closeMenuThen(() => setConfirm('recall'))}>Thu hồi với mọi người</MenuItem>
         )}
-        <MenuItem onClick={closeMenuThen(() => setConfirm('hide'))}>Thu hồi với bạn</MenuItem>
+        {!hidden && <MenuItem onClick={closeMenuThen(() => setConfirm('hide'))}>Thu hồi với bạn</MenuItem>}
       </Menu>
 
       <ConfirmDialog open={Boolean(confirm)} danger

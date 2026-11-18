@@ -23,7 +23,8 @@ function PostSkeleton({ withImage = false }) {
   );
 }
 
-export default function PostList({ query, emptyText, hideGroup = false }) {
+/** exclude = ids already shown elsewhere on the page (e.g. a group's pinned posts above the list) */
+export default function PostList({ query, emptyText, hideGroup = false, exclude }) {
   const sentinelRef = useInfiniteScroll(query);
 
   if (query.isLoading) {
@@ -38,8 +39,8 @@ export default function PostList({ query, emptyText, hideGroup = false }) {
     return <Paper><ErrorState error={query.error} onRetry={() => query.refetch()} /></Paper>;
   }
 
-  const posts = query.data?.pages.flatMap((p) => p.items) ?? [];
-  if (posts.length === 0) {
+  const posts = (query.data?.pages.flatMap((p) => p.items) ?? []).filter((p) => !exclude?.has(p.id));
+  if (posts.length === 0 && !exclude?.size) {
     return <Paper><EmptyState icon={Newspaper} description={emptyText} /></Paper>;
   }
 

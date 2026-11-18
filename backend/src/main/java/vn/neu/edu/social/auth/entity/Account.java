@@ -32,6 +32,10 @@ public class Account {
     @Column(nullable = false)
     private AccountStatus status = AccountStatus.INACTIVE;
 
+    /** Set for a temporary suspension: the LOCKED account opens again by itself after this time. */
+    @Column(name = "locked_until")
+    private LocalDateTime lockedUntil;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

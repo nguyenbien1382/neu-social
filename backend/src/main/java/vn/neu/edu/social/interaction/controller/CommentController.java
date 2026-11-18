@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.*;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.ApiResponse;
 import vn.neu.edu.social.common.CursorPage;
+import vn.neu.edu.social.interaction.dto.CommentLikeResponse;
 import vn.neu.edu.social.interaction.dto.CommentRequest;
 import vn.neu.edu.social.interaction.dto.CommentResponse;
 import vn.neu.edu.social.interaction.dto.CommentUpdateRequest;
@@ -45,6 +46,16 @@ public class CommentController {
     public ApiResponse<CommentResponse> update(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
                                                @Valid @RequestBody CommentUpdateRequest req) {
         return ApiResponse.ok(commentService.update(user, id, req));
+    }
+
+    @PutMapping("/comments/{id:\\d+}/like")
+    public ApiResponse<CommentLikeResponse> like(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        return ApiResponse.ok(commentService.like(user, id));
+    }
+
+    @DeleteMapping("/comments/{id:\\d+}/like")
+    public ApiResponse<CommentLikeResponse> unlike(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        return ApiResponse.ok(commentService.unlike(user, id));
     }
 
     @DeleteMapping("/comments/{id:\\d+}")

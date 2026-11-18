@@ -8,6 +8,8 @@ import { useUpdatePost } from '../../hooks/usePosts';
 import { useAllMyGroups } from '../../hooks/useGroups';
 import { getErrorMessage } from '../../utils/errors';
 import { POST_VISIBILITY } from '../../utils/format';
+import { useMentionText } from '../../hooks/useMentionText';
+import MentionField from '../ui/MentionField';
 import SharedPostEmbed from './SharedPostEmbed';
 import SendPostToChatDialog from '../chat/SendPostToChatDialog';
 
@@ -19,7 +21,7 @@ export default function ShareDialog({ open, onClose, original, share }) {
 
 function ShareBody({ onClose, original, share }) {
   const isEdit = Boolean(share);
-  const [content, setContent] = useState(share?.content ?? '');
+  const text = useMentionText(share?.content ?? '');
   const [visibility, setVisibility] = useState(share?.visibility ?? 'PUBLIC');
   const [target, setTarget] = useState('PROFILE');                  // 'PROFILE' or a group id
   const [error, setError] = useState('');
@@ -33,15 +35,20 @@ function ShareBody({ onClose, original, share }) {
   const handleSubmit = async () => {
     setError('');
     try {
+      const content = text.markup();
       if (isEdit) {
         await updatePost.mutateAsync({
           id: share.id,
-          body: { postType: 'SHARE', content, visibility, courseId: null, tagIds: [], fileIds: [] },
+          // anonymous is always sent: the backend rejects a body without its boolean fields
+          body: {
+            postType: 'SHARE', content, visibility, courseId: null, tagIds: [], fileIds: [],
+            anonymous: share.anonymous ?? false,
+          },
         });
       } else {
         await sharePost.mutateAsync({
           postId: original.id,
-          body: { content, visibility, groupId: target === 'PROFILE' ? null : target },
+          body: { content, visibility, groupId: target === 'PROFILE' ? null : target, anonymous: false },
         });
       }
       onClose();
@@ -65,10 +72,9 @@ function ShareBody({ onClose, original, share }) {
           {!isEdit && myGroups.map((g) => <MenuItem key={g.id} value={g.id}>Nhóm: {g.name}</MenuItem>)}
         </TextField>
 
-        <TextField fullWidth multiline minRows={2} autoFocus
-                   placeholder="Hãy nói gì đó về nội dung này..."
-                   value={content} onChange={(e) => setContent(e.target.value)}
-                   slotProps={{ htmlInput: { maxLength: 2000 } }} />
+        <MentionField mention={text} fullWidth multiline minRows={2} autoFocus
+                      placeholder="Hãy nói gì đó về nội dung này..."
+                      slotProps={{ htmlInput: { maxLength: 2000 } }} />
 
         <Box sx={{ mt: 2, mx: -2 }}>
           <SharedPostEmbed original={original} />

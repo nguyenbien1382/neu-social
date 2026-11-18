@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Alert, Avatar, Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Alert, Avatar, Box, Button, Chip, Link, Paper, Stack, Tab, Tabs, Typography } from '@mui/material';
 import {
-  Building2, CalendarDays, Flag, GraduationCap, Lock, MessageCircle, Pencil, UserRoundX, Users,
+  Building2, CalendarDays, GraduationCap, Lock, MessageCircle, Pencil, UserRoundX, Users,
 } from 'lucide-react';
 import { useProfile } from '../hooks/useProfile';
 import { useRelationship } from '../hooks/useSocial';
@@ -12,8 +12,14 @@ import RelationshipActions from '../components/RelationshipActions';
 import ComposerTrigger from '../components/post/ComposerTrigger';
 import PostList from '../components/post/PostList';
 import ReportDialog from '../components/report/ReportDialog';
+import PeopleDialog from '../components/people/PeopleDialog';
+import { AboutSection, FriendsSection, PhotosSection } from '../components/profile/ProfileSections';
+import PageTitle from '../components/ui/PageTitle';
 import { EmptyState, ErrorState, LoadingState } from '../components/ui/States';
 import { getErrorMessage } from '../utils/errors';
+
+// Kept in the URL (?tab=photos), so a reload or the back button returns to the same tab
+const TABS = [['all', 'Tất cả'], ['photos', 'Ảnh'], ['friends', 'Bạn bè'], ['about', 'Giới thiệu']];
 
 const VISIBILITY_LABEL = {
   PUBLIC: 'Công khai',
@@ -21,12 +27,13 @@ const VISIBILITY_LABEL = {
   PRIVATE: 'Chỉ mình tôi',
 };
 
-function Stat({ value, label }) {
+/** A count under the name; clicking it opens that list */
+function Stat({ value, label, onClick }) {
   return (
-    <Typography variant="body2" color="text.secondary">
+    <Link component="button" type="button" variant="body2" color="text.secondary" underline="hover" onClick={onClick}>
       <Box component="span" sx={{ fontWeight: 700, color: 'secondary.main', mr: 0.5 }}>{value}</Box>
       {label}
-    </Typography>
+    </Link>
   );
 }
 
@@ -34,11 +41,13 @@ export default function ProfilePage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data: profile, isLoading, isError, error } = useProfile(id);
   const { data: rel } = useRelationship(id);
   const posts = useUserPosts(id, Boolean(rel) && rel.status !== 'BLOCKED');
   const openDirect = useOpenDirect();
   const [reporting, setReporting] = useState(false);
+  const [peopleKind, setPeopleKind] = useState(null);   // open tab of the friends / followers dialog
 
   const successMessage = location.state?.message;   // set by EditProfilePage after saving
 
@@ -56,6 +65,10 @@ export default function ProfilePage() {
     );
   }
 
+  // The tabs (and the posts) aren't shown to someone you blocked or who blocked you
+  const showSections = Boolean(rel) && rel.status !== 'BLOCKED';
+  const tab = TABS.some(([k]) => k === searchParams.get('tab')) ? searchParams.get('tab') : 'all';
+
   // Facts under the name. Empty fields are skipped, so "null" never appears.
   const details = [
     [GraduationCap, profile.major?.name],
@@ -66,6 +79,7 @@ export default function ProfilePage() {
 
   return (
     <Box sx={{ maxWidth: 800, mx: 'auto' }}>
+      <PageTitle>{profile.fullName}</PageTitle>
       {successMessage && <Alert severity="success" sx={{ mb: 2 }}>{successMessage}</Alert>}
 
       <Paper sx={{ overflow: 'hidden' }}>
@@ -79,26 +93,18 @@ export default function ProfilePage() {
                      bgcolor: 'common.white', opacity: 0.06 }} />
         </Box>
 
-        <Box sx={{ px: { xs: 2, sm: 3 }, pb: 3 }}>
+        {/* position: relative so this part paints above the cover it overlaps (the cover is positioned too) */}
+        <Box sx={{ position: 'relative', px: { xs: 2, sm: 3 }, pb: 3 }}>
+          {/* Row 1: the avatar overlapping the cover, the buttons on the right below the cover.
+              The name gets its own row underneath, so long names and many buttons never squeeze each other. */}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 1.5, sm: 2.5 }}
-                 sx={{ alignItems: { xs: 'center', sm: 'flex-end' }, mt: { xs: '-56px', sm: '-60px' } }}>
+                 sx={{ alignItems: { xs: 'center', sm: 'flex-end' }, justifyContent: 'space-between',
+                       mt: { xs: '-56px', sm: '-60px' } }}>
             <Avatar src={profile.avatarUrl ?? undefined}
                     sx={{ width: { xs: 112, sm: 124 }, height: { xs: 112, sm: 124 }, fontSize: 46,
                           border: 4, borderColor: 'background.paper', boxShadow: 1, flexShrink: 0 }}>
               {profile.fullName?.[0]}
             </Avatar>
-
-            <Box sx={{ flexGrow: 1, minWidth: 0, textAlign: { xs: 'center', sm: 'left' }, pb: { sm: 0.5 } }}>
-              <Typography variant="h5" component="h1" sx={{ overflowWrap: 'anywhere' }}>{profile.fullName}</Typography>
-              {rel && (
-                <Stack direction="row" spacing={2} useFlexGap
-                       sx={{ mt: 0.5, flexWrap: 'wrap', justifyContent: { xs: 'center', sm: 'flex-start' } }}>
-                  <Stat value={rel.friendCount} label="bạn bè" />
-                  <Stat value={rel.followerCount} label="người theo dõi" />
-                  <Stat value={rel.followingCount} label="đang theo dõi" />
-                </Stack>
-              )}
-            </Box>
 
             {/* Owner: edit button and visibility chip */}
             {profile.owner && (
@@ -113,25 +119,39 @@ export default function ProfilePage() {
 
             {!profile.owner && (
               <Stack spacing={1} sx={{ alignItems: { xs: 'center', sm: 'flex-end' }, flexShrink: 0 }}>
-                <RelationshipActions userId={profile.id} />
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                  {rel && rel.status !== 'BLOCKED' && (
+                {/* One row: Kết bạn · Theo dõi · Nhắn tin · ⋯ (Hủy kết bạn, Báo cáo, Chặn) */}
+                <RelationshipActions
+                  userId={profile.id}
+                  onReport={() => setReporting(true)}
+                  extraButtons={rel && rel.status !== 'BLOCKED' && (
                     <Button variant="outlined" startIcon={<MessageCircle size={17} />}
                             disabled={openDirect.isPending} onClick={() => openDirect.mutate(profile.id)}>
                       Nhắn tin
                     </Button>
-                  )}
-                  <Button color="inherit" size="small" startIcon={<Flag size={15} />}
-                          onClick={() => setReporting(true)} sx={{ color: 'text.secondary' }}>
-                    Báo cáo
-                  </Button>
-                </Stack>
+                  )} />
                 {openDirect.isError && <Alert severity="error">{getErrorMessage(openDirect.error)}</Alert>}
                 <ReportDialog open={reporting} onClose={() => setReporting(false)}
                               targetType="USER" targetId={profile.id} />
               </Stack>
             )}
           </Stack>
+
+          {/* Row 2: name and counts, full width */}
+          <Box sx={{ mt: { xs: 2, sm: 1.5 }, textAlign: { xs: 'center', sm: 'left' } }}>
+            <Typography variant="h5" component="h1" sx={{ overflowWrap: 'anywhere' }}>{profile.fullName}</Typography>
+            {rel && (
+              <Stack direction="row" spacing={2} useFlexGap
+                     sx={{ mt: 0.5, flexWrap: 'wrap', justifyContent: { xs: 'center', sm: 'flex-start' } }}>
+                <Stat value={rel.friendCount} label="bạn bè"
+                      onClick={() => (showSections ? setSearchParams({ tab: 'friends' }, { replace: true }) : setPeopleKind('friends'))} />
+                <Stat value={rel.followerCount} label="người theo dõi" onClick={() => setPeopleKind('followers')} />
+                <Stat value={rel.followingCount} label="đang theo dõi" onClick={() => setPeopleKind('following')} />
+                {!profile.owner && rel.mutualFriendCount > 0 && (
+                  <Stat value={rel.mutualFriendCount} label="bạn chung" onClick={() => setPeopleKind('mutual-friends')} />
+                )}
+              </Stack>
+            )}
+          </Box>
 
           {/* restricted: only name and avatar are available */}
           {!profile.restricted && details.length > 0 && (
@@ -157,14 +177,31 @@ export default function ProfilePage() {
             </Alert>
           )}
         </Box>
+
+        {showSections && (
+          <Tabs value={tab} onChange={(_, v) => setSearchParams(v === 'all' ? {} : { tab: v }, { replace: true })}
+                variant="scrollable" allowScrollButtonsMobile aria-label="Nội dung trang cá nhân"
+                sx={{ px: { xs: 0.5, sm: 1.5 }, borderTop: 1, borderColor: 'divider' }}>
+            {TABS.map(([value, label]) => <Tab key={value} value={value} label={label} />)}
+          </Tabs>
+        )}
       </Paper>
 
-      {rel && rel.status !== 'BLOCKED' && (
-        <Stack spacing={2} sx={{ mt: 3 }}>
-          <Typography variant="h6" component="h2">Bài viết</Typography>
-          {profile.owner && <ComposerTrigger />}
-          <PostList query={posts} emptyText="Chưa có bài viết nào." />
-        </Stack>
+      <PeopleDialog userId={profile.id} name={profile.fullName} kind={peopleKind} onKindChange={setPeopleKind}
+                    onClose={() => setPeopleKind(null)} showMutual={!profile.owner} />
+
+      {showSections && (
+        <Box sx={{ mt: 2 }}>
+          {tab === 'all' && (
+            <Stack spacing={2}>
+              {profile.owner && <ComposerTrigger />}
+              <PostList query={posts} emptyText="Chưa có bài viết nào." />
+            </Stack>
+          )}
+          {tab === 'photos' && <PhotosSection userId={profile.id} />}
+          {tab === 'friends' && <FriendsSection profile={profile} mutualCount={rel.mutualFriendCount ?? 0} />}
+          {tab === 'about' && <AboutSection profile={profile} />}
+        </Box>
       )}
     </Box>
   );

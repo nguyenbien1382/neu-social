@@ -11,6 +11,7 @@ import vn.neu.edu.social.group.repository.GroupMemberRepository;
 import vn.neu.edu.social.group.repository.StudyGroupRepository;
 import vn.neu.edu.social.interaction.repository.CommentRepository;
 import vn.neu.edu.social.post.repository.PostRepository;
+import vn.neu.edu.social.post.service.TextEntities;
 import vn.neu.edu.social.profile.repository.ProfileRepository;
 import vn.neu.edu.social.report.dto.ReportTarget;
 import vn.neu.edu.social.report.entity.ReportTargetType;
@@ -50,7 +51,7 @@ public class ReportTargetResolver {
                     id, p.getFullName(), p.getAccount().getStatus().name(), id));
 
             case MESSAGE -> messageRepository.findById(id).map(m -> new ReportTarget(type, id,
-                    m.getSenderId(), cut(messageText(m), ""), "SENT", null));
+                    m.getSenderId(), cut(messageText(m), ""), m.isHidden() ? "HIDDEN" : "SENT", null));
         };
     }
 
@@ -70,6 +71,7 @@ public class ReportTargetResolver {
 
     private String cut(String text, String fallback) {
         if (text == null || text.isBlank()) return fallback;
+        text = TextEntities.plain(text);                // "@[Tên](12)" -> "@Tên"
         return text.length() > 500 ? text.substring(0, 500) + "…" : text;
     }
 }

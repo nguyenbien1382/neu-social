@@ -3,12 +3,15 @@ import {
   Alert, Autocomplete, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   FormControlLabel, IconButton, LinearProgress, MenuItem, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Typography,
 } from '@mui/material';
-import { FileText, ImagePlus, Paperclip, X } from 'lucide-react';
+import { ChartNoAxesColumn, FileText, ImagePlus, Paperclip, Plus, Trash2, X } from 'lucide-react';
 import { fileApi } from '../../api/fileApi';
 import { useCourses, useCreatePost, useTags, useUpdatePost } from '../../hooks/usePosts';
+import { useMentionText } from '../../hooks/useMentionText';
 import { getErrorMessage } from '../../utils/errors';
 import { formatSize, POST_VISIBILITY } from '../../utils/format';
 import { makeThumbnail } from '../../utils/image';
+import { toEditable } from '../../utils/richText';
+import MentionField from '../ui/MentionField';
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 const DOC_EXT = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'zip'];
@@ -17,15 +20,107 @@ const MAX_DOC = 50 * 1024 * 1024;
 const MAX_FILES = 10;
 const MAX_TAGS = 5;
 
-export default function PostComposerDialog({ open, onClose, post, groupId, initialType = 'NORMAL' }) {
-  if (!open) return null;
+// ---------- poll (backend: 2-10 options, closesAt between 5 minutes and 365 days ahead, or none) ----------
+const MIN_OPTIONS = 2;
+const MAX_OPTIONS = 10;
+const NEW_POLL = { options: ['', ''], multipleChoice: false, duration: 'NONE', customAt: '' };
+const DURATIONS = [['NONE', 'Không giới hạn'], ['1', '1 ngày'], ['3', '3 ngày'], ['7', '1 tuần'], ['CUSTOM', 'Chọn thời điểm...']];
+const DAY = 24 * 60 * 60 * 1000;
+
+function closesAtOf(poll) {
+  if (poll.duration === 'NONE') return null;
+  if (poll.duration === 'CUSTOM') return poll.customAt ? new Date(poll.customAt) : undefined;
+  return new Date(Date.now() + Number(poll.duration) * DAY);
+}
+
+/** What is wrong with the poll, or null when it can be sent */
+function pollError(poll) {
+  const options = poll.options.map((o) => o.trim());
+  if (options.filter(Boolean).length < MIN_OPTIONS) return `Cần ít nhất ${MIN_OPTIONS} phương án`;
+  if (options.some((o) => !o)) return 'Hãy điền hoặc xóa các phương án còn trống';
+  if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) return 'Các phương án không được trùng nhau';
+  const closesAt = closesAtOf(poll);
+  if (closesAt === undefined) return 'Hãy chọn thời điểm kết thúc';
+  if (closesAt) {
+    const ahead = closesAt.getTime() - Date.now();
+    if (ahead < 5 * 60 * 1000) return 'Thời điểm kết thúc phải sau ít nhất 5 phút';
+    if (ahead > 365 * DAY) return 'Thời điểm kết thúc tối đa là 1 năm';
+  }
+  return null;
+}
+
+const pollBody = (poll) => ({
+  options: poll.options.map((o) => o.trim()),
+  multipleChoice: poll.multipleChoice,             // always sent: the backend rejects a missing boolean
+  closesAt: closesAtOf(poll)?.toISOString() ?? null,
+});
+
+function PollEditor({ poll, onChange, problem, needsText, onRemove }) {
+  const setOption = (i, value) => onChange({ ...poll, options: poll.options.map((o, j) => (j === i ? value : o)) });
+  const removeOption = (i) => onChange({ ...poll, options: poll.options.filter((_, j) => j !== i) });
+
   return (
-    <ComposerBody key={post?.id ?? 'new'} onClose={onClose} post={post} groupId={groupId}
-                  initialType={initialType} />
+    <Box sx={{ mt: 2, p: 1.5, border: 1, borderColor: 'divider', borderRadius: 3, bgcolor: 'surface.muted' }}>
+      <Stack direction="row" sx={{ alignItems: 'center', mb: 1 }}>
+        <Typography variant="subtitle2" sx={{ flex: 1 }}>Bình chọn</Typography>
+        <Button size="small" color="inherit" sx={{ color: 'text.secondary' }} onClick={onRemove}>Bỏ bình chọn</Button>
+      </Stack>
+      <Stack spacing={1}>
+        {poll.options.map((o, i) => (
+          <Stack key={i} direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+            <TextField fullWidth size="small" placeholder={`Phương án ${i + 1}`} value={o}
+                       onChange={(e) => setOption(i, e.target.value)}
+                       slotProps={{ htmlInput: { maxLength: 200 } }} sx={{ bgcolor: 'background.paper' }} />
+            <IconButton size="small" aria-label={`Xóa phương án ${i + 1}`} disabled={poll.options.length <= MIN_OPTIONS}
+                        onClick={() => removeOption(i)}>
+              <Trash2 size={16} />
+            </IconButton>
+          </Stack>
+        ))}
+      </Stack>
+      <Button size="small" startIcon={<Plus size={16} />} sx={{ mt: 1 }} disabled={poll.options.length >= MAX_OPTIONS}
+              onClick={() => onChange({ ...poll, options: [...poll.options, ''] })}>
+        Thêm phương án ({poll.options.length}/{MAX_OPTIONS})
+      </Button>
+
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mt: 1.5, alignItems: { sm: 'center' } }}>
+        <FormControlLabel sx={{ flex: 1 }} label="Cho phép chọn nhiều phương án"
+                          control={<Switch checked={poll.multipleChoice}
+                                           onChange={(e) => onChange({ ...poll, multipleChoice: e.target.checked })} />} />
+        <TextField select size="small" label="Kết thúc sau" value={poll.duration} sx={{ minWidth: 170 }}
+                   onChange={(e) => onChange({ ...poll, duration: e.target.value })}>
+          {DURATIONS.map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
+        </TextField>
+      </Stack>
+      {poll.duration === 'CUSTOM' && (
+        <TextField type="datetime-local" size="small" label="Thời điểm kết thúc" value={poll.customAt}
+                   onChange={(e) => onChange({ ...poll, customAt: e.target.value })}
+                   slotProps={{ inputLabel: { shrink: true } }} sx={{ mt: 1.5, bgcolor: 'background.paper' }} />
+      )}
+      {(problem || needsText) && (
+        <Typography variant="caption" color="warning.main" component="p" sx={{ mt: 1 }}>
+          {problem ?? 'Hãy viết câu hỏi cho cuộc bình chọn vào ô nội dung phía trên'}
+        </Typography>
+      )}
+      <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+        Không thể sửa bình chọn sau khi đăng.
+      </Typography>
+    </Box>
   );
 }
 
-function ComposerBody({ onClose, post, groupId, initialType }) {
+/** initialType / initialCourseId preset a new post, e.g. a question from a course page. */
+export default function PostComposerDialog({
+  open, onClose, post, groupId, initialType = 'NORMAL', initialCourseId = null,
+}) {
+  if (!open) return null;
+  return (
+    <ComposerBody key={post?.id ?? 'new'} onClose={onClose} post={post} groupId={groupId}
+                  initialType={initialType} initialCourseId={initialCourseId} />
+  );
+}
+
+function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) {
   const isEdit = Boolean(post);
   const inGroup = Boolean(groupId ?? post?.group);
   const { data: tags = [] } = useTags();
@@ -33,14 +128,18 @@ function ComposerBody({ onClose, post, groupId, initialType }) {
   const createPost = useCreatePost();
   const updatePost = useUpdatePost();
 
+  // The text box shows mentions as "@Name"; markup() turns them back into "@[Name](id)" on submit
+  const text = useMentionText(post?.content ?? '');
+  const initialText = useMemo(() => toEditable(post?.content ?? '').plain, [post]);
+  const [poll, setPoll] = useState(null);       // null = no poll; only offered when creating
+
   const initialForm = useMemo(() => ({
-    content: post?.content ?? '',
     postType: post?.postType ?? initialType,
     visibility: post?.visibility ?? 'PUBLIC',
-    courseId: post?.course?.id ?? null,
+    courseId: post ? (post.course?.id ?? null) : initialCourseId,
     tagIds: post?.tags.map((t) => t.id) ?? [],
     anonymous: post?.anonymous ?? false,     // chosen when creating; the backend ignores it on edit
-  }), [post, initialType]);
+  }), [post, initialType, initialCourseId]);
 
   const [form, setForm] = useState(initialForm);
   // Each item is either an attachment the post already has, or a new local file
@@ -57,15 +156,19 @@ function ComposerBody({ onClose, post, groupId, initialType }) {
   useEffect(() => () => itemsRef.current.forEach((i) => i.preview && URL.revokeObjectURL(i.preview)), []);
 
   const isDirty =
+    text.value !== initialText ||
     JSON.stringify(form) !== JSON.stringify(initialForm) ||
     items.some((i) => i.file) ||
-    items.length !== (post?.attachments.length ?? 0);
+    items.length !== (post?.attachments.length ?? 0) ||
+    poll !== null;
 
-  const hasContent = form.content.trim().length > 0;
+  const hasContent = text.value.trim().length > 0;
+  const pollProblem = poll && pollError(poll);
   const canSubmit =
     !submitting &&
     (hasContent || items.length > 0) &&
     (form.postType !== 'QUESTION' || hasContent) &&
+    (!poll || (hasContent && !pollProblem)) &&      // a poll needs a question to go with it
     (!isEdit || isDirty);
 
   const set = (name, value) => setForm((f) => ({ ...f, [name]: value }));
@@ -147,7 +250,12 @@ function ComposerBody({ onClose, post, groupId, initialType }) {
       }
       setUpload(null);
       // 2. Create or update the post with the file IDs
-      const body = { ...form, fileIds };
+      const body = {
+        ...form,
+        content: text.markup(),
+        fileIds,
+        ...(!isEdit && poll && { poll: pollBody(poll) }),
+      };
       if (isEdit) await updatePost.mutateAsync({ id: post.id, body });
       else await createPost.mutateAsync({ groupId, body });
       onClose();
@@ -181,10 +289,14 @@ function ComposerBody({ onClose, post, groupId, initialType }) {
             <ToggleButton value="QUESTION">Câu hỏi</ToggleButton>
           </ToggleButtonGroup>
 
-          <TextField fullWidth multiline minRows={4} autoFocus
-                     placeholder={form.postType === 'QUESTION' ? 'Bạn muốn hỏi điều gì?' : 'Bạn đang nghĩ gì?'}
-                     value={form.content} onChange={(e) => set('content', e.target.value)}
-                     inputProps={{ maxLength: 10000 }} />
+          <MentionField mention={text} fullWidth multiline minRows={4} autoFocus
+                        placeholder={poll ? 'Đặt câu hỏi cho cuộc bình chọn...'
+                          : form.postType === 'QUESTION' ? 'Bạn muốn hỏi điều gì?' : 'Bạn đang nghĩ gì?'}
+                        helperText="Gõ @ để nhắc đến bạn bè, # để gắn hashtag"
+                        slotProps={{ htmlInput: { maxLength: 10000 } }} />
+
+          {poll && <PollEditor poll={poll} onChange={setPoll} problem={pollProblem}
+                               needsText={!hasContent} onRemove={() => setPoll(null)} />}
 
           {images.length > 0 && (
             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 1, mt: 2 }}>
@@ -232,6 +344,12 @@ function ComposerBody({ onClose, post, groupId, initialType }) {
               <input hidden multiple type="file" accept={DOC_EXT.map((x) => `.${x}`).join(',')}
                      onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
             </Button>
+            {!isEdit && !poll && (
+              <Button variant="outlined" size="small" startIcon={<ChartNoAxesColumn size={16} />}
+                      onClick={() => setPoll(NEW_POLL)}>
+                Thêm bình chọn
+              </Button>
+            )}
             <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center' }}>
               {items.length}/{MAX_FILES} tệp
             </Typography>

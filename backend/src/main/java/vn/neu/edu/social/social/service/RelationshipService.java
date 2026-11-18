@@ -38,12 +38,13 @@ public class RelationshipService {
 
         if (self) {
             return new RelationshipResponse(RelationshipStatus.SELF, false, false,
-                    friendCount, followerCount, followingCount);
+                    friendCount, followerCount, followingCount, 0);
         }
         if (socialGuard.hasBlocked(me, targetId)) {
             return new RelationshipResponse(RelationshipStatus.BLOCKED, false, false,
-                    friendCount, followerCount, followingCount);
+                    friendCount, followerCount, followingCount, 0);
         }
+        long mutual = friendshipRepository.findMutualFriendIds(me, targetId).size();
 
         RelationshipStatus status = friendshipRepository.findBetween(me, targetId)
                 .map(f -> f.getStatus() == FriendshipStatus.ACCEPTED ? RelationshipStatus.FRIENDS
@@ -54,6 +55,6 @@ public class RelationshipService {
         return new RelationshipResponse(status,
                 followRepository.existsById(new FollowId(me, targetId)),
                 followRepository.existsById(new FollowId(targetId, me)),
-                friendCount, followerCount, followingCount);
+                friendCount, followerCount, followingCount, mutual);
     }
 }

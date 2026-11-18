@@ -36,6 +36,10 @@ public class Notification {
     @Column(nullable = false, length = 500)
     private String content;
 
+    /** How many people this row stands for (grouped notifications); actorId is the latest of them. */
+    @Column(name = "actor_count", nullable = false)
+    private int actorCount = 1;
+
     @Column(name = "is_read", nullable = false)
     private boolean read = false;
 

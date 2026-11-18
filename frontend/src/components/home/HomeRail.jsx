@@ -4,6 +4,9 @@ import { ArrowUpRight, Compass, UserRoundPlus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useMyGroups } from '../../hooks/useGroups';
 import { useIncomingCount } from '../../hooks/useSocial';
+import SuggestionsCard from '../people/SuggestionsCard';
+import TrendingHashtags from './TrendingHashtags';
+import UpcomingDeadlines from './UpcomingDeadlines';
 
 const MAX_GROUPS = 5;
 
@@ -36,8 +39,10 @@ export default function HomeRail() {
   const firstName = user.fullName?.trim().split(' ').pop();
 
   return (
+    // Scrolls on its own when it is taller than the screen, so the lower cards stay reachable
     <Stack component="aside" spacing={2} aria-label="Lối tắt"
-           sx={{ display: { xs: 'none', lg: 'flex' }, width: 300, flexShrink: 0, position: 'sticky', top: 88 }}>
+           sx={{ display: { xs: 'none', lg: 'flex' }, width: 300, flexShrink: 0, position: 'sticky', top: 88,
+                 maxHeight: 'calc(100dvh - 104px)', overflowY: 'auto', scrollbarWidth: 'thin', pb: 1 }}>
       {/* Welcome */}
       <Paper sx={{ p: 2, bgcolor: 'secondary.main', color: 'common.white', border: 'none', position: 'relative',
                    overflow: 'hidden' }}>
@@ -74,6 +79,8 @@ export default function HomeRail() {
           <ArrowUpRight size={18} />
         </Paper>
       )}
+
+      <UpcomingDeadlines />
 
       <RailCard title="Nhóm của bạn"
                 action={groups.length > 0 && (
@@ -118,6 +125,9 @@ export default function HomeRail() {
           ))}
         </Stack>
       </RailCard>
+
+      <SuggestionsCard compact />
+      <TrendingHashtags limit={6} />
     </Stack>
   );
 }

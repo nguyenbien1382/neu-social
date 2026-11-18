@@ -1,6 +1,7 @@
 import { Box, Paper, Stack, Typography } from '@mui/material';
 import { BookOpen, MessagesSquare, UsersRound } from 'lucide-react';
 import BrandMark from '../components/ui/BrandMark';
+import PageTitle from '../components/ui/PageTitle';
 
 const HIGHLIGHTS = [
   [UsersRound, 'Nhóm học tập', 'Tham gia nhóm theo học phần, chuyên ngành và khóa của bạn.'],
@@ -15,6 +16,7 @@ const HIGHLIGHTS = [
 export default function AuthLayout({ title, subtitle, children, footer }) {
   return (
     <Box sx={{ minHeight: '100dvh', display: 'grid', gridTemplateColumns: { xs: '1fr', md: '5fr 6fr' } }}>
+      <PageTitle>{title}</PageTitle>
       {/* Brand panel */}
       <Box sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', justifyContent: 'space-between',
                  position: 'relative', overflow: 'hidden', bgcolor: 'secondary.main', color: 'common.white',

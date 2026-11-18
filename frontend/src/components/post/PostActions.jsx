@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { lazy, useState } from 'react';
 import { Box, Button, Divider, IconButton, Link, Stack, Tooltip, Typography } from '@mui/material';
 import { keyframes } from '@mui/material/styles';
 import { Bookmark, MessageCircle, Share2, ThumbsUp } from 'lucide-react';
 import { useToggleLike, useToggleSave } from '../../hooks/useInteractions';
-import ShareDialog from './ShareDialog';
-import LikesDialog from './LikesDialog';
+import LoadOnOpen from '../ui/LoadOnOpen';
+
+const ShareDialog = lazy(() => import('./ShareDialog'));
+const LikesDialog = lazy(() => import('./LikesDialog'));
 
 // A short "pop" when you like or save, so the tap feels acknowledged
 const pop = keyframes`
@@ -90,8 +92,12 @@ export default function PostActions({ post, onCommentClick }) {
         </Tooltip>
       </Stack>
 
-      <ShareDialog open={sharing} onClose={() => setSharing(false)} original={shareTarget} />
-      <LikesDialog open={showLikers} onClose={() => setShowLikers(false)} postId={post.id} />
+      <LoadOnOpen open={sharing}>
+        <ShareDialog open={sharing} onClose={() => setSharing(false)} original={shareTarget} />
+      </LoadOnOpen>
+      <LoadOnOpen open={showLikers}>
+        <LikesDialog open={showLikers} onClose={() => setShowLikers(false)} postId={post.id} />
+      </LoadOnOpen>
     </>
   );
 }

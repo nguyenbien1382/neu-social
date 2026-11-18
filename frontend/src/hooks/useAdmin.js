@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminApi } from '../api/adminApi';
+import { catalogApi } from '../api/profileApi';
 
 export const useDashboard = () =>
   useQuery({ queryKey: ['admin', 'dashboard'], queryFn: adminApi.dashboard });
@@ -33,6 +34,26 @@ function useAdminMutation(mutationFn) {
 export const useHandleReport = () =>
   useAdminMutation(({ id, body }) => adminApi.handleReport(id, body));
 
-/** moderate.mutate({ target: 'accounts', id, action: 'lock', note }) */
+/** moderate.mutate({ target: 'accounts', id, action: 'lock', note }); extra fields go in the body, e.g. days */
 export const useModerate = () =>
-  useAdminMutation(({ target, id, action, note }) => adminApi.moderate(target, id, action, note));
+  useAdminMutation(({ target, id, action, note, ...extra }) => adminApi.moderate(target, id, action, note, extra));
+
+/** Faculties, majors and tags (GET /catalog/...), for the admin catalog page */
+export const useCatalog = (kind) =>
+  useQuery({ queryKey: ['catalog', kind], queryFn: () => catalogApi[kind]() });
+
+/** save.mutate({ kind, id?, body }) creates (no id) or updates; remove.mutate({ kind, id }) */
+export function useCatalogMutations() {
+  const queryClient = useQueryClient();
+  const refresh = () => {
+    // the admin lists plus every picker that reads the catalog (they cache it for the session)
+    ['catalog', 'faculties', 'majors', 'tags', 'courses', 'courseList', 'admin'].forEach((key) =>
+      queryClient.invalidateQueries({ queryKey: [key] }));
+  };
+  const save = useMutation({
+    mutationFn: ({ kind, id, body }) => (id ? adminApi.updateCatalog(kind, id, body) : adminApi.createCatalog(kind, body)),
+    onSuccess: refresh,
+  });
+  const remove = useMutation({ mutationFn: ({ kind, id }) => adminApi.deleteCatalog(kind, id), onSuccess: refresh });
+  return { save, remove };
+}

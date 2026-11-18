@@ -1,22 +1,39 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, IconButton, Menu, MenuItem, TextField, Typography,
+  Alert, Box, Button, IconButton, Menu, MenuItem, Stack, TextField, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
-import { ArrowLeft, EllipsisVertical, Paperclip, Pin, SearchX, SendHorizontal, X } from 'lucide-react';
+import {
+  ArrowLeft, EllipsisVertical, Paperclip, Pencil, Pin, Search, SearchX, SendHorizontal, X,
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { fileApi } from '../../api/fileApi';
 import {
-  useChatAction, useConversation, useMarkRead, useMessageAction, useMessages, usePinnedMessages, useSendMessage,
+  useChatAction, useConversation, useMarkRead, useMessageAction, useMessageRequest, useMessages, usePinnedMessages,
+  useReads, useSendMessage, useTypingNotifier,
 } from '../../hooks/useChat';
+import { useTypingNames } from '../../realtime/RealtimeProvider';
 import MessageBubble from './MessageBubble';
 import ForwardMessageDialog from './ForwardMessageDialog';
 import ChatAvatar from './ChatAvatar';
 import { previewOf } from './messageText';
 import ChatMembersDialog from './ChatMembersDialog';
+import MessageSearchPanel from './MessageSearchPanel';
 import ConfirmDialog from '../ui/ConfirmDialog';
+import PageTitle from '../ui/PageTitle';
 import { EmptyState } from '../ui/States';
 
 const messageOf = (e, fallback) => e.response?.data?.message ?? fallback;
+
+/**
+ * What to show under my newest message: who has read it. A message counts as seen by someone when
+ * its createdAt is at or before their lastReadAt.
+ */
+function seenState(message, reads, isGroup) {
+  if (!message) return null;
+  const readers = reads.filter((r) => r.lastReadAt && new Date(r.lastReadAt) >= new Date(message.createdAt));
+  if (readers.length === 0) return 'sent';
+  return isGroup ? readers.map((r) => r.user) : 'seen';
+}
 
 export default function ChatWindow({ conversationId }) {
   const navigate = useNavigate();
@@ -26,20 +43,31 @@ export default function ChatWindow({ conversationId }) {
   const markRead = useMarkRead();
   const action = useChatAction(conversationId);
   const { data: pins = [] } = usePinnedMessages(conversationId);
+  const { data: reads = [] } = useReads(conversationId);
   const messageAction = useMessageAction(conversationId);
+  const request = useMessageRequest(conversationId);
+  const notifyTyping = useTypingNotifier(conversationId);
+  const typingNames = useTypingNames(conversationId);
+  // Phones and tablets have no hover, so the bubbles show their buttons differently there.
+  // Read once here rather than once per message bubble.
+  const touch = useMediaQuery('(hover: none)');
 
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [membersOpen, setMembersOpen] = useState(false);
   const [replyingTo, setReplyingTo] = useState(null);       // the message being answered
+  const [editing, setEditing] = useState(null);             // my message being edited
   const [forwarding, setForwarding] = useState(null);       // the message being forwarded
   const [pinsAnchor, setPinsAnchor] = useState(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [searching, setSearching] = useState(false);
   const fileInput = useRef(null);
+  const textInput = useRef(null);
 
   const items = messages.data?.pages.flatMap((p) => p.items) ?? [];   // newest first
   const newestId = items[0]?.id;
+  const myNewest = items.find((m) => m.mine && !m.recalled && !m.hiddenByAdmin);
 
   // Opening the conversation, or receiving a message while it is open, marks it as read
   useEffect(() => {
@@ -59,6 +87,10 @@ export default function ChatWindow({ conversationId }) {
   if (!conversation) return null;
 
   const isGroup = conversation.type === 'GROUP';
+  // Message request from someone who isn't a friend. The server says which side we are on:
+  // requestPending = I received it (accept / decline), requestedByMe = I sent it (waiting).
+  const showRequestBanner = Boolean(conversation.requestPending);
+  const waitingForThem = Boolean(conversation.requestedByMe);
 
   const submit = (body) => {
     setError('');
@@ -71,8 +103,28 @@ export default function ChatWindow({ conversationId }) {
     });
   };
 
+  const startEdit = (message) => {
+    setReplyingTo(null);
+    setEditing(message);
+    setText(message.content ?? '');
+    requestAnimationFrame(() => textInput.current?.focus());
+  };
+  const cancelEdit = () => {
+    setEditing(null);
+    setText('');
+  };
+
   const sendText = () => {
-    if (text.trim() && !send.isPending) submit({ type: 'TEXT', content: text });
+    if (!text.trim() || send.isPending || messageAction.isPending) return;
+    if (editing) {
+      if (text.trim() === (editing.content ?? '').trim()) { cancelEdit(); return; }
+      messageAction.mutate({ action: 'edit', messageId: editing.id, content: text.trim() }, {
+        onSuccess: cancelEdit,
+        onError: (e) => setError(messageOf(e, 'Không sửa được tin nhắn')),
+      });
+      return;
+    }
+    submit({ type: 'TEXT', content: text });
   };
 
   const onFile = async (e) => {
@@ -97,8 +149,15 @@ export default function ChatWindow({ conversationId }) {
       onError: (e) => { setConfirmLeave(false); setError(messageOf(e, 'Không rời được nhóm chat')); },
     });
 
+  const answerRequest = (accept) =>
+    request.mutate(accept, {
+      onSuccess: () => { if (!accept) navigate('/messages?box=requests'); },
+      onError: (e) => setError(messageOf(e, 'Không xử lý được tin nhắn chờ')),
+    });
+
   return (
     <>
+      <PageTitle>{conversation.name}</PageTitle>
       {/* Header */}
       <Box sx={{ px: { xs: 1, sm: 2 }, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.25,
                  borderBottom: 1, borderColor: 'divider' }}>
@@ -115,6 +174,13 @@ export default function ChatWindow({ conversationId }) {
             </Typography>
           )}
         </Box>
+        <Tooltip title="Tìm trong cuộc trò chuyện">
+          <IconButton aria-label="Tìm trong cuộc trò chuyện" aria-pressed={searching}
+                      onClick={() => setSearching((v) => !v)}
+                      sx={{ color: searching ? 'primary.dark' : undefined }}>
+            <Search size={19} />
+          </IconButton>
+        </Tooltip>
         <IconButton aria-label="Tùy chọn cuộc trò chuyện" onClick={(e) => setMenuAnchor(e.currentTarget)}>
           <EllipsisVertical size={20} />
         </IconButton>
@@ -129,6 +195,33 @@ export default function ChatWindow({ conversationId }) {
           {isGroup && <MenuItem onClick={askLeave} sx={{ color: 'error.main' }}>Rời nhóm chat</MenuItem>}
         </Menu>
       </Box>
+
+      {searching && (
+        <MessageSearchPanel conversationId={conversationId} messages={messages} onClose={() => setSearching(false)} />
+      )}
+
+      {/* A chat started by someone who isn't a friend waits here until accepted */}
+      {showRequestBanner && (
+        <Alert severity="info" icon={false} sx={{ borderRadius: 0, alignItems: 'center' }}
+               action={(
+                 <Stack direction="row" spacing={1}>
+                   <Button size="small" variant="contained" disabled={request.isPending} onClick={() => answerRequest(true)}>
+                     Chấp nhận
+                   </Button>
+                   <Button size="small" color="inherit" disabled={request.isPending} onClick={() => answerRequest(false)}>
+                     Từ chối
+                   </Button>
+                 </Stack>
+               )}>
+          <b>{conversation.name}</b> chưa là bạn bè của bạn. Chấp nhận để chuyển cuộc trò chuyện vào hộp thư;
+          từ chối sẽ xóa cuộc trò chuyện. Trả lời tin nhắn cũng là chấp nhận.
+        </Alert>
+      )}
+      {waitingForThem && (
+        <Alert severity="info" sx={{ borderRadius: 0 }}>
+          Đang chờ {conversation.name} chấp nhận. Tin nhắn của bạn nằm trong mục “Tin nhắn chờ” của họ vì hai bạn chưa là bạn bè.
+        </Alert>
+      )}
 
       {/* Pinned messages: the latest one, click to see them all */}
       {pins.length > 0 && (
@@ -161,10 +254,20 @@ export default function ChatWindow({ conversationId }) {
       {/* Messages: column-reverse keeps the view pinned to the newest message */}
       <Box sx={{ flex: 1, overflowY: 'auto', p: 2, display: 'flex', flexDirection: 'column-reverse',
                  bgcolor: 'surface.muted' }}>
+        {typingNames.length > 0 && (
+          <Typography variant="caption" color="text.secondary" aria-live="polite"
+                      sx={{ fontStyle: 'italic', pl: 5, pt: 0.5 }}>
+            {typingNames.length === 1 ? `${typingNames[0]} đang nhập...`
+              : typingNames.length === 2 ? `${typingNames[0]} và ${typingNames[1]} đang nhập...`
+                : `${typingNames[0]} và ${typingNames.length - 1} người khác đang nhập...`}
+          </Typography>
+        )}
         {items.map((m, i) => (
           <MessageBubble key={m.id} message={m} conversationId={conversationId}
                          showSender={isGroup && items[i + 1]?.sender.id !== m.sender.id}
-                         onReply={setReplyingTo} onForward={setForwarding} />
+                         seen={m.id === myNewest?.id ? seenState(m, reads, isGroup) : null}
+                         onReply={(msg) => { cancelEdit(); setReplyingTo(msg); }}
+                         onForward={setForwarding} onEdit={startEdit} touch={touch} />
         ))}
         {messages.hasNextPage && (
           <Button size="small" onClick={() => messages.fetchNextPage()} disabled={messages.isFetchingNextPage}>
@@ -180,39 +283,49 @@ export default function ChatWindow({ conversationId }) {
 
       {/* Composer */}
       {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
-      {replyingTo && (
+      {(replyingTo || editing) && (
         <Box sx={{ px: 2, pt: 1, display: 'flex', alignItems: 'center', gap: 1, borderTop: 1, borderColor: 'divider' }}>
           <Box sx={{ flex: 1, minWidth: 0, borderLeft: 3, borderColor: 'primary.main', pl: 1 }}>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-              Đang trả lời {replyingTo.mine ? 'chính bạn' : replyingTo.sender.fullName}
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+              {editing ? <><Pencil size={13} /> Đang chỉnh sửa tin nhắn</>
+                : `Đang trả lời ${replyingTo.mine ? 'chính bạn' : replyingTo.sender.fullName}`}
             </Typography>
-            <Typography variant="body2" noWrap>{previewOf(replyingTo)}</Typography>
+            <Typography variant="body2" noWrap>{previewOf(editing ?? replyingTo)}</Typography>
           </Box>
-          <IconButton size="small" aria-label="Hủy trả lời" onClick={() => setReplyingTo(null)}>
+          <IconButton size="small" aria-label={editing ? 'Hủy chỉnh sửa' : 'Hủy trả lời'}
+                      onClick={() => (editing ? cancelEdit() : setReplyingTo(null))}>
             <X size={16} />
           </IconButton>
         </Box>
       )}
       <Box sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, borderTop: 1, borderColor: 'divider' }}>
         <input ref={fileInput} type="file" hidden onChange={onFile} />
-        <IconButton aria-label="Đính kèm tệp" onClick={() => fileInput.current?.click()}><Paperclip size={20} /></IconButton>
+        <IconButton aria-label="Đính kèm tệp" disabled={Boolean(editing)} onClick={() => fileInput.current?.click()}>
+          <Paperclip size={20} />
+        </IconButton>
         <TextField
-          fullWidth multiline maxRows={4} size="small" placeholder="Nhập tin nhắn..."
+          fullWidth multiline maxRows={4} size="small" inputRef={textInput}
+          placeholder={editing ? 'Sửa tin nhắn...' : 'Nhập tin nhắn...'}
           sx={{ '& .MuiOutlinedInput-root': { borderRadius: 5 } }}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (e.target.value.trim() && !editing) notifyTyping();
+          }}
           onKeyDown={(e) => {
             // isComposing: don't send while a Vietnamese input method is still composing a letter
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               sendText();
             }
+            if (e.key === 'Escape' && editing) cancelEdit();
           }}
         />
-        <IconButton aria-label="Gửi" onClick={sendText} disabled={!text.trim() || send.isPending}
+        <IconButton aria-label={editing ? 'Lưu' : 'Gửi'} onClick={sendText}
+                    disabled={!text.trim() || send.isPending || messageAction.isPending}
                     sx={{ bgcolor: 'primary.dark', color: 'common.white', '&:hover': { bgcolor: 'brand.tealDeep' },
                           '&.Mui-disabled': { bgcolor: 'action.disabledBackground' } }}>
-          <SendHorizontal size={19} />
+          {editing ? <Pencil size={18} /> : <SendHorizontal size={19} />}
         </IconButton>
       </Box>
 

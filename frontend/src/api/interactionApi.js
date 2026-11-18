@@ -15,6 +15,8 @@ export const interactionApi = {
   createComment: (postId, body) => api.post(`/posts/${postId}/comments`, body).then(unwrap),
   updateComment: (id, content) => api.put(`/comments/${id}`, { content }).then(unwrap),
   deleteComment: (id) => api.delete(`/comments/${id}`).then(unwrap),
+  likeComment: (id) => api.put(`/comments/${id}/like`).then(unwrap),       // { liked, likeCount }
+  unlikeComment: (id) => api.delete(`/comments/${id}/like`).then(unwrap),
 
   share: (postId, body) => api.post(`/posts/${postId}/share`, body).then(unwrap),
 };

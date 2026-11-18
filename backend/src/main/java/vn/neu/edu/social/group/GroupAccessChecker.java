@@ -12,4 +12,7 @@ public interface GroupAccessChecker {
 
     /** Is this account a joined OWNER of the group? */
     boolean isOwner(Long accountId, Long groupId);
+
+    /** Is this account a joined OWNER or MODERATOR of the group (may remove posts and comments there)? */
+    boolean isModerator(Long accountId, Long groupId);
 }

@@ -10,8 +10,10 @@ import PageHeader from '../../components/ui/PageHeader';
 // Actions that can be reversed, and the call that reverses them
 const UNDO = {
   LOCK_ACCOUNT: ['accounts', 'unlock'],
+  SUSPEND_ACCOUNT: ['accounts', 'unlock'],
   HIDE_POST: ['posts', 'unhide'],
   HIDE_COMMENT: ['comments', 'unhide'],
+  HIDE_MESSAGE: ['messages', 'unhide'],
   LOCK_GROUP: ['groups', 'unlock'],
 };
 
@@ -41,7 +43,7 @@ export default function AdminLogsPage() {
           </TableHead>
           <TableBody>
             {(data?.items ?? []).map((log) => {
-              // A comment has no page of its own, so only link the other types
+              // A comment has no page of its own, so only link the other types (targetLink skips messages too)
               const link = log.targetType === 'COMMENT' ? null : targetLink(log.targetType, log.targetId);
               const label = `${TARGET_LABEL[log.targetType] ?? log.targetType} #${log.targetId}`;
               return (

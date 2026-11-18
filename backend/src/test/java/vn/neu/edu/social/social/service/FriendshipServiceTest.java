@@ -37,6 +37,7 @@ class FriendshipServiceTest {
     @Mock SocialGuard socialGuard;
     @Mock NotificationService notificationService;
     @Mock UserCardMapper userCards;
+    @Mock vn.neu.edu.social.chat.repository.ConversationMemberRepository conversationMemberRepository;
     @InjectMocks FriendshipService service;
 
     private Friendship friendship(Long sender, Long receiver, FriendshipStatus status) {

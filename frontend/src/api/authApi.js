@@ -9,4 +9,7 @@ export const authApi = {
   forgotPassword: (email) => api.post('/auth/forgot-password', { email }).then(unwrap),
   resetPassword: (body) => api.post('/auth/reset-password', body).then(unwrap),
   me: () => api.get('/auth/me').then(unwrap),
+
+  changePassword: (body) => api.put('/users/me/password', body).then(unwrap),   // { currentPassword, newPassword }
+  deleteAccount: (password) => api.post('/users/me/delete', { password }).then(unwrap),
 };

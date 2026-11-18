@@ -65,14 +65,39 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
            """)
     List<Object[]> countUnread(@Param("me") Long me, @Param("ids") Collection<Long> ids);
 
-    /** Badge on the messages icon: conversations with unread messages, muted ones excluded. */
+    /** Badge on the messages icon: conversations with unread messages, muted ones and message requests excluded. */
     @Query("""
            select count(distinct m.conversationId) from Message m, ConversationMember cm
            where cm.id.conversationId = m.conversationId and cm.id.accountId = :me
-             and cm.muted = false and m.senderId <> :me
+             and cm.muted = false and cm.requestPending = false and m.senderId <> :me
              and (cm.lastReadAt is null or m.createdAt > cm.lastReadAt)
            """)
     long countUnreadConversations(@Param("me") Long me);
+
+    /** Message requests waiting for me that have at least one message. */
+    @Query("""
+           select count(distinct m.conversationId) from Message m, ConversationMember cm
+           where cm.id.conversationId = m.conversationId and cm.id.accountId = :me
+             and cm.requestPending = true
+           """)
+    long countRequests(@Param("me") Long me);
+
+    /**
+     * Text messages of one conversation containing :pattern (accent- and case-insensitive), that the
+     * viewer may see: sent at or after :since, not recalled or hidden, not deleted "for me". Newest first.
+     */
+    @Query(value = """
+           SELECT m.* FROM messages m
+           WHERE m.conversation_id = :conversationId AND m.id < :before AND m.created_at >= :since
+             AND m.message_type = 'TEXT' AND m.recalled_at IS NULL AND m.hidden_at IS NULL
+             AND norm_text(m.content) LIKE norm_text(:pattern) ESCAPE '!'
+             AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.account_id = :me)
+           ORDER BY m.id DESC
+           LIMIT :limit
+           """, nativeQuery = true)
+    List<Message> search(@Param("conversationId") Long conversationId, @Param("me") Long me,
+                         @Param("pattern") String pattern, @Param("before") Long before,
+                         @Param("since") LocalDateTime since, @Param("limit") int limit);
 
     /**
      * Was this file sent (and not recalled) in a conversation the account belongs to, in a message

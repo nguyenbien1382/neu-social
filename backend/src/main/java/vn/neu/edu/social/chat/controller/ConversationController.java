@@ -13,6 +13,7 @@ import vn.neu.edu.social.chat.dto.CreateGroupChatRequest;
 import vn.neu.edu.social.chat.dto.MessageResponse;
 import vn.neu.edu.social.chat.dto.MuteRequest;
 import vn.neu.edu.social.chat.dto.OpenDirectRequest;
+import vn.neu.edu.social.chat.dto.ReadReceipt;
 import vn.neu.edu.social.chat.dto.RenameChatRequest;
 import vn.neu.edu.social.chat.dto.SendMessageRequest;
 import vn.neu.edu.social.chat.service.ConversationService;
@@ -33,18 +34,55 @@ public class ConversationController {
     private final MessageService messageService;
     private final MessageActionService messageActionService;
 
+    /** requests=true: message requests from people who are not my friends ("Tin nhắn chờ"). */
     @GetMapping
     public ApiResponse<PageResponse<ConversationResponse>> list(@AuthenticationPrincipal AuthUser me,
+                                                                @RequestParam(defaultValue = "false") boolean requests,
                                                                 @RequestParam(defaultValue = "0") int page,
                                                                 @RequestParam(defaultValue = "20") int size) {
         // Offset paging: a chat that gets a new message moves to the top, but every message also
         // pushes a realtime event that makes the client refetch the pages it has, so it stays in step
-        return ApiResponse.ok(conversationService.list(me, Math.max(page, 0), Math.min(Math.max(size, 1), 50)));
+        return ApiResponse.ok(conversationService.list(me, requests, Math.max(page, 0), Math.min(Math.max(size, 1), 50)));
     }
 
     @GetMapping("/unread-count")
     public ApiResponse<Long> unreadCount(@AuthenticationPrincipal AuthUser me) {
         return ApiResponse.ok(conversationService.unreadCount(me));
+    }
+
+    @GetMapping("/requests/count")
+    public ApiResponse<Long> requestCount(@AuthenticationPrincipal AuthUser me) {
+        return ApiResponse.ok(conversationService.requestCount(me));
+    }
+
+    @PostMapping("/{id}/accept")
+    public ApiResponse<ConversationResponse> acceptRequest(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {
+        return ApiResponse.ok(conversationService.acceptRequest(me, id));
+    }
+
+    @DeleteMapping("/{id}/request")
+    public ApiResponse<Void> declineRequest(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {
+        conversationService.declineRequest(me, id);
+        return ApiResponse.ok(null);
+    }
+
+    @GetMapping("/{id}/reads")
+    public ApiResponse<List<ReadReceipt>> reads(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {
+        return ApiResponse.ok(conversationService.readReceipts(me, id));
+    }
+
+    @PostMapping("/{id}/typing")
+    public ApiResponse<Void> typing(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {
+        conversationService.typing(me, id);
+        return ApiResponse.ok(null);
+    }
+
+    @GetMapping("/{id}/messages/search")
+    public ApiResponse<CursorPage<MessageResponse>> search(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
+                                                           @RequestParam String q,
+                                                           @RequestParam(required = false) Long before,
+                                                           @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(messageService.search(me, id, q, before, Math.min(Math.max(size, 1), 50)));
     }
 
     @PostMapping("/direct")

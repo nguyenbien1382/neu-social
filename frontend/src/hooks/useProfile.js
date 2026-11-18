@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { catalogApi, profileApi } from '../api/profileApi';
 import { useAuth } from '../context/AuthContext';
 
@@ -7,6 +7,16 @@ export const useProfile = (id) =>
 
 export const useMyProfile = () =>
   useQuery({ queryKey: ['profile', 'me'], queryFn: profileApi.getMine });
+
+/** Someone's photos, 24 at a time (fetchNextPage while hasNextPage) */
+export const useUserPhotos = (id, enabled = true) =>
+  useInfiniteQuery({
+    queryKey: ['userPhotos', Number(id)],
+    queryFn: ({ pageParam }) => profileApi.photos(id, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.hasNext ? last.page + 1 : undefined),
+    enabled,
+  });
 
 export const useFaculties = () =>
   useQuery({ queryKey: ['faculties'], queryFn: catalogApi.faculties, staleTime: Infinity });

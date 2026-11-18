@@ -84,12 +84,85 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                         JOIN study_groups g ON g.id = gm.group_id
                         WHERE gm.group_id = p.group_id AND gm.account_id = :me
                           AND gm.status = 'JOINED' AND g.status = 'ACTIVE'))
+                 -- posts about a course I follow, if anyone may see them (public post, or in a public group)
+                 OR (p.course_id IS NOT NULL
+                     AND EXISTS (SELECT 1 FROM course_follows cf
+                                 WHERE cf.account_id = :me AND cf.course_id = p.course_id)
+                     AND ((p.group_id IS NULL AND p.visibility = 'PUBLIC')
+                       OR (p.group_id IS NOT NULL AND EXISTS (
+                              SELECT 1 FROM study_groups pg
+                              WHERE pg.id = p.group_id AND pg.status = 'ACTIVE' AND pg.privacy = 'PUBLIC'))))
               )
             ORDER BY p.id DESC
             LIMIT :limit
             """, nativeQuery = true)
     List<Post> findFeed(@Param("me") Long me, @Param("includeMine") boolean includeMine,
                         @Param("before") Long before, @Param("limit") int limit);
+
+    /** Visible posts about one course that :me may see, newest first. */
+    @Query(value = """
+            SELECT p.* FROM posts p
+            WHERE p.course_id = :courseId AND p.status = 'VISIBLE' AND p.id < :before
+              AND (""" + VIEWABLE_BY_ME + """
+            )
+            ORDER BY p.id DESC
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Post> findCoursePosts(@Param("me") Long me, @Param("courseId") Long courseId,
+                               @Param("before") Long before, @Param("limit") int limit);
+
+    /**
+     * Questions :me may see, newest first. :state 0 = all, 1 = unanswered (no visible comment),
+     * 2 = unsolved (no visible accepted answer), 3 = solved. :courseId -1 = any course.
+     */
+    @Query(value = """
+            SELECT p.* FROM posts p
+            WHERE p.post_type = 'QUESTION' AND p.status = 'VISIBLE' AND p.id < :before
+              AND (:courseId = -1 OR p.course_id = :courseId)
+              AND (:state = 0
+                OR (:state = 1 AND NOT EXISTS (SELECT 1 FROM comments c
+                                               WHERE c.post_id = p.id AND c.status = 'VISIBLE'))
+                OR (:state = 2 AND NOT EXISTS (SELECT 1 FROM comments c
+                                               WHERE c.id = p.accepted_comment_id AND c.status = 'VISIBLE'))
+                OR (:state = 3 AND EXISTS (SELECT 1 FROM comments c
+                                           WHERE c.id = p.accepted_comment_id AND c.status = 'VISIBLE')))
+              AND (""" + VIEWABLE_BY_ME + """
+            )
+            ORDER BY p.id DESC
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Post> findQuestions(@Param("me") Long me, @Param("state") int state, @Param("courseId") long courseId,
+                             @Param("before") Long before, @Param("limit") int limit);
+
+    /** Visible posts with this #hashtag that :me may see, newest first. */
+    @Query(value = """
+            SELECT p.* FROM posts p
+            WHERE p.status = 'VISIBLE' AND p.id < :before
+              AND EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = :tag)
+              AND (""" + VIEWABLE_BY_ME + """
+            )
+            ORDER BY p.id DESC
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Post> findByHashtag(@Param("me") Long me, @Param("tag") String tag,
+                             @Param("before") Long before, @Param("limit") int limit);
+
+    /** A group's pinned announcements, most recently pinned first. */
+    @Query("""
+           select p from Post p
+           where p.groupId = :groupId and p.status = :status and p.pinnedAt is not null
+           order by p.pinnedAt desc
+           """)
+    List<Post> findPinned(@Param("groupId") Long groupId, @Param("status") PostStatus status);
+
+    @Query("select count(p) from Post p where p.groupId = :groupId and p.status = :status and p.pinnedAt is not null")
+    long countPinned(@Param("groupId") Long groupId, @Param("status") PostStatus status);
+
+    @Query("""
+           select p.course.id as id, count(p) as total from Post p
+           where p.course.id in :ids and p.status = :status group by p.course.id
+           """)
+    List<IdCount> countByCourseIds(@Param("ids") Collection<Long> ids, @Param("status") PostStatus status);
 
     /** Posts :me saved before :before (save time), most recently saved first, that :me may still see. */
     @Query(value = """
@@ -130,6 +203,29 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                                 @Param("visibilities") Collection<PostVisibility> visibilities,
                                 @Param("before") Long before,
                                 Limit limit);
+
+    /**
+     * Images attached to a user's profile posts (same filter as {@link #findProfilePosts}), newest
+     * post first. Anonymous posts are skipped so a photo never reveals who wrote them.
+     */
+    @Query(value = """
+           select new vn.neu.edu.social.post.dto.ProfilePhotoRow(f, p.id, p.createdAt)
+           from Post p join p.attachments f
+           where p.authorId = :authorId and p.groupId is null and p.anonymous = false
+             and p.status = :status and p.visibility in :visibilities and f.fileType = :fileType
+           order by p.createdAt desc, p.id desc, f.id asc
+           """,
+           countQuery = """
+           select count(f) from Post p join p.attachments f
+           where p.authorId = :authorId and p.groupId is null and p.anonymous = false
+             and p.status = :status and p.visibility in :visibilities and f.fileType = :fileType
+           """)
+    Page<vn.neu.edu.social.post.dto.ProfilePhotoRow> findProfilePhotos(
+            @Param("authorId") Long authorId,
+            @Param("status") PostStatus status,
+            @Param("visibilities") Collection<PostVisibility> visibilities,
+            @Param("fileType") FileType fileType,
+            Pageable pageable);
 
     @Query("select p.id from Post p where p.groupId = :groupId")
     List<Long> findIdsByGroupId(@Param("groupId") Long groupId);

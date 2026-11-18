@@ -10,6 +10,7 @@ export const REASON_LABEL = {
 export const TARGET_LABEL = {
   POST: 'Bài viết', COMMENT: 'Bình luận', GROUP: 'Nhóm', USER: 'Tài khoản',
   MESSAGE: 'Tin nhắn', REPORT: 'Báo cáo',
+  FACULTY: 'Khoa', MAJOR: 'Chuyên ngành', COURSE: 'Học phần', TAG: 'Thẻ chủ đề',
 };
 
 export const REPORT_STATUS_LABEL = { PENDING: 'Chờ xử lý', RESOLVED: 'Đã xử lý', REJECTED: 'Đã bác bỏ' };
@@ -22,10 +23,13 @@ export const STATE_LABEL = {
 
 export const ACTION_LABEL = {
   LOCK_ACCOUNT: 'Khóa tài khoản', UNLOCK_ACCOUNT: 'Mở khóa tài khoản', WARN_USER: 'Cảnh cáo người dùng',
+  SUSPEND_ACCOUNT: 'Tạm khóa tài khoản',
   HIDE_POST: 'Ẩn bài viết', UNHIDE_POST: 'Bỏ ẩn bài viết',
   HIDE_COMMENT: 'Ẩn bình luận', UNHIDE_COMMENT: 'Bỏ ẩn bình luận',
+  HIDE_MESSAGE: 'Ẩn tin nhắn', UNHIDE_MESSAGE: 'Bỏ ẩn tin nhắn',
   LOCK_GROUP: 'Khóa nhóm', UNLOCK_GROUP: 'Mở khóa nhóm',
   RESOLVE_REPORT: 'Xử lý báo cáo', REJECT_REPORT: 'Bác bỏ báo cáo',
+  CREATE_CATALOG: 'Thêm danh mục', UPDATE_CATALOG: 'Sửa danh mục', DELETE_CATALOG: 'Xóa danh mục',
 };
 
 /** Where the admin can look at a reported target. Messages have no page. */
@@ -34,5 +38,6 @@ export const targetLink = (type, id) => {
   if (type === 'GROUP') return `/groups/${id}`;
   if (type === 'USER') return `/users/${id}`;
   if (type === 'POST' || type === 'COMMENT') return `/posts/${id}`;
+  if (type === 'COURSE') return `/courses/${id}`;
   return null;
 };

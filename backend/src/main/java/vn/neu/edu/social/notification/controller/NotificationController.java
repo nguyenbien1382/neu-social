@@ -1,6 +1,10 @@
 package vn.neu.edu.social.notification.controller;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import vn.neu.edu.social.notification.dto.NotificationSetting;
+
+import java.util.List;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import vn.neu.edu.social.auth.security.AuthUser;
@@ -38,5 +42,16 @@ public class NotificationController {
     public ApiResponse<Void> markAllRead(@AuthenticationPrincipal AuthUser me) {
         notificationService.markAllRead(me.id());
         return ApiResponse.ok(null);
+    }
+
+    @GetMapping("/settings")
+    public ApiResponse<List<NotificationSetting>> settings(@AuthenticationPrincipal AuthUser me) {
+        return ApiResponse.ok(notificationService.settings(me.id()));
+    }
+
+    @PutMapping("/settings")
+    public ApiResponse<List<NotificationSetting>> updateSettings(@AuthenticationPrincipal AuthUser me,
+                                                                 @RequestBody List<@Valid NotificationSetting> changes) {
+        return ApiResponse.ok(notificationService.updateSettings(me.id(), changes));
     }
 }

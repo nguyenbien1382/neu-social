@@ -5,6 +5,7 @@ import { Download, FileText, SearchX } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import { fileApi } from '../../api/fileApi';
 import { formatSize } from '../../utils/format';
+import { PdfPreviewButton } from '../ui/PdfPreview';
 
 export function UserResult({ item }) {
   const { user, friend } = item;
@@ -44,10 +45,12 @@ export function DocumentResult({ item }) {
             <Link component={RouterLink} to={`/posts/${item.postId}`}>Xem bài viết</Link>
           </Typography>
         </Box>
-        <Button size="small" variant="outlined" startIcon={<Download size={15} />} onClick={download}
-                sx={{ ml: 'auto' }}>
-          Tải xuống
-        </Button>
+        <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
+          <PdfPreviewButton fileId={item.fileId} name={item.originalName} />
+          <Button size="small" variant="outlined" startIcon={<Download size={15} />} onClick={download}>
+            Tải xuống
+          </Button>
+        </Stack>
       </Box>
       {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
     </Paper>

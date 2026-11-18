@@ -8,6 +8,7 @@ import { reportApi } from '../../api/reportApi';
 import { ErrorState, LoadingState } from '../ui/States';
 import { REPORT_STATUS_LABEL, STATE_LABEL, TARGET_LABEL } from '../../utils/adminLabels';
 import { formatRelative } from '../../utils/time';
+import { stripMarkup } from '../../utils/richText';
 
 // Page the reporter can still open, from the backend's linkType / linkId (null when they can't)
 const OPEN = {
@@ -53,7 +54,7 @@ export default function ReportedContentDialog({ reportId, onClose }) {
             </Stack>
             <Box sx={{ p: 1.5, bgcolor: 'surface.muted', borderRadius: 3, border: 1, borderColor: 'divider' }}>
               <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                {data.preview || '(Không có nội dung văn bản)'}
+                {stripMarkup(data.preview) || '(Không có nội dung văn bản)'}
               </Typography>
             </Box>
             {!link && data.targetType !== 'MESSAGE' && (

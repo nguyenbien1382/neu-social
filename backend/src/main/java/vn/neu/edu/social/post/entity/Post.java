@@ -59,6 +59,12 @@ public class Post {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;      // set only when the author edits (decision 11)
 
+    @Column(name = "accepted_comment_id")
+    private Long acceptedCommentId;       // QUESTION only: the answer the author chose
+
+    @Column(name = "pinned_at")
+    private LocalDateTime pinnedAt;       // group posts only: pinned as an announcement
+
     @ManyToMany
     @JoinTable(name = "post_attachments",
             joinColumns = @JoinColumn(name = "post_id"),

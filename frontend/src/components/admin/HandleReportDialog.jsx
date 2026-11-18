@@ -4,21 +4,27 @@ import {
   FormControlLabel, Link, Paper, Radio, RadioGroup, TextField, Typography,
 } from '@mui/material';
 import { useHandleReport } from '../../hooks/useAdmin';
+import { stripMarkup } from '../../utils/richText';
 import { getErrorMessage } from '../../utils/errors';
 import { REASON_LABEL, STATE_LABEL, TARGET_LABEL, targetLink } from '../../utils/adminLabels';
 
 const MEASURES = [
-  { value: 'HIDE_CONTENT', label: 'Ẩn nội dung', types: ['POST', 'COMMENT'] },
+  { value: 'HIDE_CONTENT', label: 'Ẩn nội dung', types: ['POST', 'COMMENT', 'MESSAGE'] },
   { value: 'LOCK_GROUP', label: 'Khóa nhóm', types: ['GROUP'] },
   { value: 'WARN_USER', label: 'Cảnh cáo người vi phạm' },
-  { value: 'LOCK_ACCOUNT', label: 'Khóa tài khoản người vi phạm' },
+  { value: 'SUSPEND_ACCOUNT', label: 'Tạm khóa tài khoản người vi phạm' },
+  { value: 'LOCK_ACCOUNT', label: 'Khóa vĩnh viễn tài khoản người vi phạm' },
 ];
+
+// A suspension and a permanent lock can't be chosen together: picking one drops the other
+const EXCLUSIVE = { SUSPEND_ACCOUNT: 'LOCK_ACCOUNT', LOCK_ACCOUNT: 'SUSPEND_ACCOUNT' };
 
 export default function HandleReportDialog({ report, onClose }) {
   const handle = useHandleReport();
   const [decision, setDecision] = useState('RESOLVE');
   const [measures, setMeasures] = useState([]);
   const [note, setNote] = useState('');
+  const [suspendDays, setSuspendDays] = useState('7');
 
   if (!report) return null;
 
@@ -26,21 +32,35 @@ export default function HandleReportDialog({ report, onClose }) {
   const link = targetLink(report.targetType, report.linkId);
   const options = MEASURES.filter((m) => !m.types || m.types.includes(report.targetType));
   const toggle = (value) =>
-    setMeasures((list) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]));
+    setMeasures((list) => (list.includes(value)
+      ? list.filter((v) => v !== value)
+      : [...list.filter((v) => v !== EXCLUSIVE[value]), value]));
 
   const close = () => {
     setDecision('RESOLVE');
     setMeasures([]);
     setNote('');
+    setSuspendDays('7');
     handle.reset();
     onClose();
   };
 
-  const invalid = decision === 'RESOLVE' && (measures.length === 0 || !note.trim());
+  const suspending = decision === 'RESOLVE' && measures.includes('SUSPEND_ACCOUNT');
+  const days = Number(suspendDays);
+  const daysInvalid = suspending && !(Number.isInteger(days) && days >= 1 && days <= 365);
+  const invalid = decision === 'RESOLVE' && (measures.length === 0 || !note.trim() || daysInvalid);
 
   const submit = () =>
     handle.mutate(
-      { id: report.id, body: { decision, measures: decision === 'RESOLVE' ? measures : [], note } },
+      {
+        id: report.id,
+        body: {
+          decision,
+          measures: decision === 'RESOLVE' ? measures : [],
+          note,
+          suspendDays: suspending ? days : null,
+        },
+      },
       { onSuccess: close },
     );
 
@@ -63,7 +83,7 @@ export default function HandleReportDialog({ report, onClose }) {
             Nội dung bị báo cáo · {STATE_LABEL[report.targetState]}
             {report.pendingOnTarget > 1 && ` · ${report.pendingOnTarget} báo cáo đang chờ`}
           </Typography>
-          <Typography sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{report.preview}</Typography>
+          <Typography sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{stripMarkup(report.preview)}</Typography>
           {link && <Link href={link} target="_blank" rel="noreferrer">Mở trong trang mới</Link>}
         </Paper>
 
@@ -89,6 +109,12 @@ export default function HandleReportDialog({ report, onClose }) {
                                     control={<Checkbox checked={measures.includes(m.value)}
                                                        onChange={() => toggle(m.value)} />} />
                 ))}
+                {suspending && (
+                  <TextField type="number" size="small" label="Số ngày tạm khóa" value={suspendDays}
+                             onChange={(e) => setSuspendDays(e.target.value)} error={daysInvalid}
+                             helperText={daysInvalid ? 'Từ 1 đến 365 ngày' : 'Tài khoản tự mở khóa khi hết hạn'}
+                             slotProps={{ htmlInput: { min: 1, max: 365 } }} sx={{ ml: 4, mt: 0.5, maxWidth: 220 }} />
+                )}
               </Box>
             )}
 

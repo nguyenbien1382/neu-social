@@ -1,8 +1,13 @@
-import { useState } from 'react';
+import { lazy, useState } from 'react';
 import { Avatar, Button, ButtonBase, Paper, Stack } from '@mui/material';
 import { SquarePen } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import PostComposerDialog from './PostComposerDialog';
+import LoadOnOpen from '../ui/LoadOnOpen';
+
+const PostComposerDialog = lazy(() => import('./PostComposerDialog'));
+
+// Start downloading the composer as soon as the pointer comes near it, so it opens without a wait
+const preloadComposer = () => import('./PostComposerDialog');
 
 export default function ComposerTrigger({ groupId }) {
   const { user } = useAuth();
@@ -10,7 +15,7 @@ export default function ComposerTrigger({ groupId }) {
   const firstName = user.fullName?.trim().split(' ').pop();
 
   return (
-    <Paper sx={{ p: { xs: 1.5, sm: 2 } }}>
+    <Paper sx={{ p: { xs: 1.5, sm: 2 } }} onPointerEnter={preloadComposer} onFocus={preloadComposer}>
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
         <Avatar src={user.avatarUrl ?? undefined} sx={{ width: 42, height: 42 }}>{user.fullName?.[0]}</Avatar>
         {/* Looks like an input, behaves like a button (reachable and openable from the keyboard) */}
@@ -30,7 +35,9 @@ export default function ComposerTrigger({ groupId }) {
         </Button>
       </Stack>
 
-      <PostComposerDialog open={open} groupId={groupId} onClose={() => setOpen(false)} />
+      <LoadOnOpen open={open}>
+        <PostComposerDialog open={open} groupId={groupId} onClose={() => setOpen(false)} />
+      </LoadOnOpen>
     </Paper>
   );
 }

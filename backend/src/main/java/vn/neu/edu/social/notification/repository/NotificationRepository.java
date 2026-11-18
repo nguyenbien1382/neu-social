@@ -18,6 +18,13 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     void deleteByRecipientIdAndActorIdAndTypeAndTargetTypeAndTargetId(
             Long recipientId, Long actorId, NotificationType type, String targetType, Long targetId);
 
+    /** The unread notification a new one of the same kind is grouped into. */
+    Optional<Notification> findFirstByRecipientIdAndTypeAndTargetTypeAndTargetIdAndReadFalseAndActorIdIsNotNullOrderByIdDesc(
+            Long recipientId, NotificationType type, String targetType, Long targetId);
+
+    List<Notification> findByRecipientIdAndTypeAndTargetTypeAndTargetId(
+            Long recipientId, NotificationType type, String targetType, Long targetId);
+
     List<Notification> findByRecipientIdOrderByIdDesc(Long recipientId, Pageable limit);
 
     List<Notification> findByRecipientIdAndIdLessThanOrderByIdDesc(Long recipientId, Long before, Pageable limit);

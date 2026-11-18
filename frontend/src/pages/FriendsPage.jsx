@@ -5,6 +5,7 @@ import { socialApi } from '../api/socialApi';
 import { useIncomingCount, useSocialAction, useUserList } from '../hooks/useSocial';
 import PageHeader from '../components/ui/PageHeader';
 import UserRow from '../components/ui/UserRow';
+import SuggestionsCard from '../components/people/SuggestionsCard';
 import { EmptyState, ErrorState, LoadingState } from '../components/ui/States';
 
 const TABS = [
@@ -39,6 +40,9 @@ export default function FriendsPage() {
         </Tabs>
         <UserList key={current.key} tab={current} />
       </Paper>
+      {current.key === 'friends' && (
+        <Box sx={{ mt: 2 }}><SuggestionsCard size={10} title="Gợi ý kết bạn" /></Box>
+      )}
     </Box>
   );
 }

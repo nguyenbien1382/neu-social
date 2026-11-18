@@ -65,6 +65,12 @@ public class ReportHandlingService {
         // ---------- violation: apply the chosen measures ----------
         if (measures.isEmpty()) throw bad("Hãy chọn ít nhất một hình thức xử lý");
         if (note == null) throw bad("Hãy nhập lý do xử lý");
+        if (measures.contains(ModerationMeasure.SUSPEND_ACCOUNT) && measures.contains(ModerationMeasure.LOCK_ACCOUNT)) {
+            throw bad("Chỉ chọn một trong hai: tạm khóa hoặc khóa tài khoản");
+        }
+        if (measures.contains(ModerationMeasure.SUSPEND_ACCOUNT) && req.suspendDays() == null) {
+            throw bad("Hãy nhập số ngày tạm khóa");
+        }
         ReportTarget target = resolver.resolve(report.getTargetType(), report.getTargetId())
                 .orElseThrow(() -> bad("Đối tượng bị báo cáo không còn tồn tại, hãy bác bỏ báo cáo"));
 
@@ -74,7 +80,8 @@ public class ReportHandlingService {
                     switch (target.type()) {
                         case POST -> moderation.hidePost(admin, target.id(), note, reportId);
                         case COMMENT -> moderation.hideComment(admin, target.id(), note, reportId);
-                        default -> throw bad("Chỉ ẩn được bài viết hoặc bình luận");
+                        case MESSAGE -> moderation.hideMessage(admin, target.id(), note, reportId);
+                        default -> throw bad("Chỉ ẩn được bài viết, bình luận hoặc tin nhắn");
                     }
                 }
                 case LOCK_GROUP -> {
@@ -82,6 +89,7 @@ public class ReportHandlingService {
                     moderation.lockGroup(admin, target.id(), note, reportId);
                 }
                 case WARN_USER -> moderation.warnUser(admin, target.ownerId(), note, reportId);
+                case SUSPEND_ACCOUNT -> moderation.suspendAccount(admin, target.ownerId(), note, req.suspendDays(), reportId);
                 case LOCK_ACCOUNT -> moderation.lockAccount(admin, target.ownerId(), note, reportId);
             }
         }

@@ -16,8 +16,13 @@ import vn.neu.edu.social.profile.dto.LookupItem;
 import vn.neu.edu.social.social.dto.UserCard;
 import vn.neu.edu.social.social.service.UserCardMapper;
 
+import vn.neu.edu.social.group.entity.GroupInvite;
+import vn.neu.edu.social.group.repository.GroupInviteRepository;
+
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /** Builds one group response or a list of them, in a fixed number of queries. */
@@ -27,6 +32,7 @@ public class GroupAssembler {
 
     private final GroupMemberRepository memberRepository;
     private final UserCardMapper userCards;
+    private final GroupInviteRepository inviteRepository;
 
     public GroupResponse toResponse(StudyGroup group, AuthUser viewer) {
         return toResponses(List.of(group), viewer).get(0);
@@ -42,15 +48,20 @@ public class GroupAssembler {
                 .collect(Collectors.toMap(m -> m.getId().getGroupId(), m -> m));
         Map<Long, Long> ownerIds = memberRepository.findByIdGroupIdInAndRole(ids, GroupRole.OWNER).stream()
                 .collect(Collectors.toMap(m -> m.getId().getGroupId(), m -> m.getId().getAccountId()));
-        Map<Long, UserCard> owners = userCards.load(ownerIds.values());
+        Map<Long, GroupInvite> invites = inviteRepository.findByIdInviteeIdAndIdGroupIdIn(viewer.id(), ids).stream()
+                .collect(Collectors.toMap(i -> i.getId().getGroupId(), i -> i));
+        Set<Long> cardIds = new HashSet<>(ownerIds.values());
+        invites.values().forEach(i -> cardIds.add(i.getInviterId()));
+        Map<Long, UserCard> owners = userCards.load(cardIds);
 
         return groups.stream().map(g -> {
             GroupMember m = mine.get(g.getId());
             boolean joined = m != null && m.getStatus() == MemberStatus.JOINED;
-            boolean isOwner = joined && m.getRole() == GroupRole.OWNER;
+            boolean moderator = joined && m.getRole().canModerate();
             boolean canViewContent = joined || g.getPrivacy() == GroupPrivacy.PUBLIC
                     || viewer.role() == AccountRole.ADMIN;
             Long ownerId = ownerIds.get(g.getId());       // null if the group has no OWNER row
+            GroupInvite invite = m == null ? invites.get(g.getId()) : null;
             return new GroupResponse(
                     g.getId(), g.getName(), g.getDescription(), g.getAvatarUrl(),
                     g.getPrivacy().name(), g.isRequiresApproval(), g.getStatus().name(),
@@ -60,12 +71,14 @@ public class GroupAssembler {
                             : new LookupItem(g.getMajor().getId(), g.getMajor().getCode(), g.getMajor().getName()),
                     g.getCohort(),
                     memberCounts.getOrDefault(g.getId(), 0L),
-                    isOwner ? pendingCounts.getOrDefault(g.getId(), 0L) : 0L,
+                    moderator ? pendingCounts.getOrDefault(g.getId(), 0L) : 0L,
                     ownerId == null ? null : owners.get(ownerId),
                     g.getCreatedAt(),
-                    m == null ? "NONE" : m.getStatus().name(),
+                    m != null ? m.getStatus().name() : invite != null ? "INVITED" : "NONE",
                     m == null ? null : m.getRole().name(),
-                    canViewContent);
+                    canViewContent,
+                    moderator,
+                    invite == null ? null : owners.get(invite.getInviterId()));
         }).toList();
     }
 

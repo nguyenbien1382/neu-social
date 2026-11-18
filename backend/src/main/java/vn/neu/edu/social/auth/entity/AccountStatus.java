@@ -1,3 +1,4 @@
 package vn.neu.edu.social.auth.entity;
 
-public enum AccountStatus { INACTIVE, ACTIVE, LOCKED }
+/** DELETED: the user deleted their account; the row is kept anonymised and can never log in again. */
+public enum AccountStatus { INACTIVE, ACTIVE, LOCKED, DELETED }

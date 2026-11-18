@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import {
-  Badge, Box, Button, IconButton, List, ListItemAvatar, ListItemButton, ListItemText, Tooltip, Typography,
+  Badge, Box, Button, IconButton, List, ListItemAvatar, ListItemButton, ListItemText, Tab, Tabs, Tooltip, Typography,
 } from '@mui/material';
-import { MessagesSquare, SquarePen } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import { useConversations } from '../../hooks/useChat';
+import { Inbox, MessagesSquare, SquarePen } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useConversations, useRequestCount } from '../../hooks/useChat';
 import { useAuth } from '../../context/AuthContext';
 import { EmptyState, LoadingState } from '../ui/States';
 import NewGroupChatDialog from './NewGroupChatDialog';
@@ -13,8 +13,11 @@ import ChatAvatar from './ChatAvatar';
 export default function ConversationList({ activeId }) {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const conversationQuery = useConversations();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requests = searchParams.get('box') === 'requests';      // "Tin nhắn chờ": chats from non-friends
+  const conversationQuery = useConversations(requests);
   const { data: conversations = [], isLoading } = conversationQuery;
+  const { data: requestCount = 0 } = useRequestCount();
   const [creating, setCreating] = useState(false);
 
   return (
@@ -30,11 +33,23 @@ export default function ConversationList({ activeId }) {
         </Tooltip>
       </Box>
 
+      <Tabs value={requests ? 'requests' : 'inbox'} variant="fullWidth"
+            onChange={(_, v) => setSearchParams(v === 'requests' ? { box: 'requests' } : {}, { replace: true })}
+            sx={{ minHeight: 40, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minHeight: 40, py: 0.5 } }}>
+        <Tab value="inbox" label="Hộp thư" />
+        <Tab value="requests" label={requestCount > 0
+          ? <Badge color="error" badgeContent={requestCount} max={99} sx={{ pr: 1.75 }}>Tin nhắn chờ</Badge>
+          : 'Tin nhắn chờ'} />
+      </Tabs>
+
       {isLoading && <LoadingState compact />}
-      {!isLoading && conversations.length === 0 && (
+      {!isLoading && conversations.length === 0 && (requests ? (
+        <EmptyState compact icon={Inbox} title="Không có tin nhắn chờ"
+                    description="Tin nhắn từ người chưa là bạn bè sẽ nằm ở đây cho đến khi bạn chấp nhận." />
+      ) : (
         <EmptyState compact icon={MessagesSquare} title="Chưa có cuộc trò chuyện nào"
                     description="Mở trang cá nhân của một người bạn và chọn “Nhắn tin” để bắt đầu." />
-      )}
+      ))}
 
       <List disablePadding sx={{ p: 0.75 }}>
         {conversations.map((c) => {
@@ -44,7 +59,7 @@ export default function ConversationList({ activeId }) {
             : c.type === 'GROUP' ? `${last.senderName}: ` : '';
           return (
             <ListItemButton key={c.id} selected={c.id === activeId}
-                            onClick={() => navigate(`/messages/${c.id}`)}
+                            onClick={() => navigate(`/messages/${c.id}${requests ? '?box=requests' : ''}`)}
                             sx={{ borderRadius: 2.5, py: 1, mb: 0.25 }}>
               <ListItemAvatar sx={{ minWidth: 54 }}>
                 <Badge color="error" badgeContent={c.muted ? 0 : c.unreadCount} max={99}>

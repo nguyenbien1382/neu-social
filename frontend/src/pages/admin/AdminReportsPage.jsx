@@ -4,6 +4,7 @@ import {
 } from '@mui/material';
 import { ShieldCheck } from 'lucide-react';
 import { useAdminList } from '../../hooks/useAdmin';
+import { stripMarkup } from '../../utils/richText';
 import { REASON_LABEL, REPORT_STATUS_LABEL, TARGET_LABEL } from '../../utils/adminLabels';
 import HandleReportDialog from '../../components/admin/HandleReportDialog';
 import PageHeader from '../../components/ui/PageHeader';
@@ -54,7 +55,7 @@ export default function AdminReportsPage() {
                   <Chip size="small" color="error" label={`${r.pendingOnTarget} báo cáo`} />
                 )}
               </Stack>
-              <Typography noWrap sx={{ color: 'secondary.main', fontWeight: 500 }}>{r.preview}</Typography>
+              <Typography noWrap sx={{ color: 'secondary.main', fontWeight: 500 }}>{stripMarkup(r.preview)}</Typography>
               <Typography variant="body2" color="text.secondary">
                 {r.reporter?.fullName ?? 'Không rõ'} báo cáo {r.accused?.fullName ?? 'không rõ'} ·{' '}
                 {new Date(r.createdAt).toLocaleString('vi-VN')}

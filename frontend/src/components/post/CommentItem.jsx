@@ -1,19 +1,24 @@
-import { useState } from 'react';
+import { lazy, useState } from 'react';
 import {
   Box, Button, Dialog, DialogActions, DialogContent, DialogTitle,
   Link, Stack, Typography,
 } from '@mui/material';
-import { useCommentMutations, useReplies } from '../../hooks/useInteractions';
-import { formatRelative } from '../../utils/time';
+import { CircleCheck, ThumbsUp } from 'lucide-react';
+import { useCommentMutations, useReplies, useToggleCommentLike } from '../../hooks/useInteractions';
+import { useAcceptAnswer } from '../../hooks/usePosts';
+import RelativeTime from '../ui/RelativeTime';
 import { AuthorAvatar, AuthorLink } from './Author';
 import CommentInput from './CommentInput';
-import ReportDialog from '../report/ReportDialog';
+import RichText from '../ui/RichText';
+import LoadOnOpen from '../ui/LoadOnOpen';
 import { LoadingState } from '../ui/States';
 
-const ActionLink = ({ children, onClick }) => (
+const ReportDialog = lazy(() => import('../report/ReportDialog'));
+
+const ActionLink =({ children, onClick, active = false }) => (
   <Link component="button" type="button" variant="caption" underline="hover"
-        color="text.secondary" onClick={onClick}
-        sx={{ fontWeight: 600, transition: 'color 160ms', '&:hover': { color: 'primary.dark' } }}>
+        color={active ? 'primary.dark' : 'text.secondary'} onClick={onClick} aria-pressed={active || undefined}
+        sx={{ fontWeight: active ? 700 : 600, transition: 'color 160ms', '&:hover': { color: 'primary.dark' } }}>
     {children}
   </Link>
 );
@@ -25,6 +30,8 @@ const AVATAR_SIZE = { 1: 36, 2: 28, 3: 24 };
 export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
   const canHaveReplies = depth < MAX_DEPTH;
   const { create, update, remove } = useCommentMutations(post.id);
+  const toggleLike = useToggleCommentLike(post.id);
+  const accept = useAcceptAnswer();
 
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -44,7 +51,8 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
     setReplyTarget(target);
   };
   const handleReplyClick = () => {
-    const target = { id: comment.id, name: authorName };
+    // A named author becomes a real mention in the reply; an anonymous one stays plain text
+    const target = { id: comment.id, name: authorName, authorId: comment.anonymous ? null : comment.author.id };
     if (canHaveReplies) openReply(target);
     else onReplyTo(target);
   };
@@ -66,14 +74,28 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
                           }} />
           ) : (
             <>
-              <Box sx={{ display: 'inline-block', maxWidth: '100%', bgcolor: 'surface.muted',
-                         borderRadius: '4px 16px 16px 16px', px: 1.5, py: 1 }}>
+              {comment.accepted && (
+                <Typography variant="caption" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.25,
+                                                    color: 'success.main', fontWeight: 700 }}>
+                  <CircleCheck size={14} /> Câu trả lời được chọn
+                </Typography>
+              )}
+              <Box sx={{ position: 'relative', display: 'inline-block', maxWidth: '100%', bgcolor: 'surface.muted',
+                         borderRadius: '4px 16px 16px 16px', px: 1.5, py: 1,
+                         ...(comment.accepted && { border: 2, borderColor: 'success.main' }) }}>
                 <AuthorLink author={{ ...comment.author, fullName: authorName }} anonymous={comment.anonymous}
                             variant="body2" sx={{ fontWeight: 600, color: 'secondary.main' }} />
-                {comment.content && (
-                  <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                    {comment.content}
-                  </Typography>
+                <RichText text={comment.content} variant="body2" />
+                {comment.likeCount > 0 && (
+                  <Box aria-label={`${comment.likeCount} lượt thích`}
+                       sx={{ position: 'absolute', right: -8, bottom: -10, display: 'inline-flex', alignItems: 'center',
+                             gap: 0.5, px: 0.75, py: 0.125, borderRadius: 3, bgcolor: 'background.paper', boxShadow: 1,
+                             fontSize: 12, color: 'text.secondary' }}>
+                    <Box component="span" sx={{ display: 'inline-flex', color: 'primary.dark' }}>
+                      <ThumbsUp size={12} fill="currentColor" />
+                    </Box>
+                    {comment.likeCount}
+                  </Box>
                 )}
               </Box>
               {comment.image && (
@@ -86,10 +108,23 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
               )}
               <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', ml: 0.5, mt: 0.5 }}>
                 <Typography variant="caption" color="text.secondary">
-                  {formatRelative(comment.createdAt)}{comment.updatedAt && ' · đã chỉnh sửa'}
+                  <RelativeTime value={comment.createdAt} />{comment.updatedAt && ' · đã chỉnh sửa'}
                   {comment.anonymous && comment.canEdit && ' · bạn bình luận ẩn danh'}
                 </Typography>
+                <ActionLink onClick={() => toggleLike.mutate(comment)} active={comment.likedByMe}>
+                  {comment.likedByMe ? 'Đã thích' : 'Thích'}
+                </ActionLink>
                 <ActionLink onClick={handleReplyClick}>Trả lời</ActionLink>
+                {comment.canAccept && !comment.accepted && (
+                  <ActionLink onClick={() => accept.mutate({ postId: post.id, commentId: comment.id })}>
+                    Chọn làm câu trả lời
+                  </ActionLink>
+                )}
+                {comment.accepted && post.mine && (
+                  <ActionLink onClick={() => accept.mutate({ postId: post.id, commentId: null })}>
+                    Bỏ chọn câu trả lời
+                  </ActionLink>
+                )}
                 {comment.canEdit && <ActionLink onClick={() => setEditing(true)}>Sửa</ActionLink>}
                 {comment.canDelete && <ActionLink onClick={() => setConfirmDelete(true)}>Xóa</ActionLink>}
                 {/* canEdit is true only for the author, so this hides "Báo cáo" on your own comments */}
@@ -116,6 +151,7 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
                 placeholder={`Trả lời ${replyTarget.name}...`}
                 canBeAnonymous={Boolean(post.group)}
                 initialValue={`@${replyTarget.name} `}
+                initialMentions={replyTarget.authorId ? [{ name: replyTarget.name, id: replyTarget.authorId }] : []}
                 onCancel={() => setReplyTarget(null)}
                 onSubmit={async (body) => {
                   await create.mutateAsync({ ...body, parentId: replyTarget.id });
@@ -133,8 +169,10 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
         </Dialog>
       )}
 
-      <ReportDialog open={reporting} onClose={() => setReporting(false)}
-                    targetType="COMMENT" targetId={comment.id} />
+      <LoadOnOpen open={reporting}>
+        <ReportDialog open={reporting} onClose={() => setReporting(false)}
+                      targetType="COMMENT" targetId={comment.id} />
+      </LoadOnOpen>
 
       {/* UC06 flow 3.5: confirm before deleting */}
       <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)}>

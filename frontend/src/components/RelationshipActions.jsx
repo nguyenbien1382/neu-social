@@ -3,7 +3,7 @@ import {
   Alert, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   IconButton, ListItemIcon, Menu, MenuItem, Stack, Typography,
 } from '@mui/material';
-import { Ban, Check, Ellipsis, UserRoundMinus, UserRoundPlus } from 'lucide-react';
+import { Ban, Check, Ellipsis, Flag, UserRoundMinus, UserRoundPlus } from 'lucide-react';
 import { useRelationship, useSocialAction } from '../hooks/useSocial';
 import { getErrorMessage } from '../utils/errors';
 
@@ -20,7 +20,12 @@ const CONFIRM = {
   },
 };
 
-export default function RelationshipActions({ userId }) {
+/**
+ * Friend / follow buttons and the ⋯ menu for someone else's profile.
+ * extraButtons = more buttons on the same row, before ⋯ (e.g. "Nhắn tin").
+ * onReport = adds "Báo cáo" to the ⋯ menu.
+ */
+export default function RelationshipActions({ userId, extraButtons, onReport }) {
   const { data: rel } = useRelationship(userId);
   const action = useSocialAction(userId);
   const [menuAnchor, setMenuAnchor] = useState(null);
@@ -41,19 +46,17 @@ export default function RelationshipActions({ userId }) {
     setConfirm(name);
   };
 
-  if (rel.status === 'BLOCKED') {
-    return (
-      <Stack spacing={1} sx={{ alignItems: { xs: 'center', sm: 'flex-end' } }}>
-        <Button variant="outlined" onClick={() => run('unblock')} disabled={busy}>Bỏ chặn</Button>
-        {error && <Alert severity="error">{error}</Alert>}
-      </Stack>
-    );
-  }
+  const blocked = rel.status === 'BLOCKED';
+  const report = () => {
+    setMenuAnchor(null);
+    onReport();
+  };
 
   return (
     <Stack spacing={1} sx={{ alignItems: { xs: 'center', sm: 'flex-end' } }}>
       <Stack direction="row" spacing={1} useFlexGap
              sx={{ alignItems: 'center', flexWrap: 'wrap', justifyContent: { xs: 'center', sm: 'flex-end' } }}>
+        {blocked && <Button variant="outlined" onClick={() => run('unblock')} disabled={busy}>Bỏ chặn</Button>}
         {rel.status === 'NONE' && (
           <Button variant="contained" startIcon={<UserRoundPlus size={17} />}
                   onClick={() => run('sendRequest')} disabled={busy}>
@@ -71,29 +74,44 @@ export default function RelationshipActions({ userId }) {
         )}
         {rel.status === 'FRIENDS' && <Chip label="Bạn bè" color="primary" icon={<Check size={15} />} sx={{ height: 36, px: 0.5, fontWeight: 600 }} />}
 
-        <Button variant={rel.following ? 'text' : 'outlined'} onClick={() => run(rel.following ? 'unfollow' : 'follow')} disabled={busy}>
-          {rel.following ? 'Bỏ theo dõi' : 'Theo dõi'}
-        </Button>
+        {!blocked && (
+          <Button variant={rel.following ? 'text' : 'outlined'} onClick={() => run(rel.following ? 'unfollow' : 'follow')} disabled={busy}>
+            {rel.following ? 'Bỏ theo dõi' : 'Theo dõi'}
+          </Button>
+        )}
 
-        <IconButton aria-label="Tùy chọn khác" onClick={(e) => setMenuAnchor(e.currentTarget)} disabled={busy}>
+        {extraButtons}
+
+        <IconButton aria-label="Tùy chọn khác" onClick={(e) => setMenuAnchor(e.currentTarget)} disabled={busy}
+                    sx={{ border: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
           <Ellipsis size={20} />
         </IconButton>
       </Stack>
 
-      {rel.followedBy && <Typography variant="caption" color="text.secondary">Đang theo dõi bạn</Typography>}
+      {rel.followedBy && !blocked && <Typography variant="caption" color="text.secondary">Đang theo dõi bạn</Typography>}
       {error && <Alert severity="error">{error}</Alert>}
 
-      <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
+      <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+            transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         {rel.status === 'FRIENDS' && (
           <MenuItem onClick={() => ask('unfriend')}>
             <ListItemIcon><UserRoundMinus size={18} /></ListItemIcon>
             Hủy kết bạn
           </MenuItem>
         )}
-        <MenuItem onClick={() => ask('block')} sx={{ color: 'error.main' }}>
-          <ListItemIcon sx={{ color: 'inherit' }}><Ban size={18} /></ListItemIcon>
-          Chặn
-        </MenuItem>
+        {onReport && (
+          <MenuItem onClick={report}>
+            <ListItemIcon><Flag size={18} /></ListItemIcon>
+            Báo cáo
+          </MenuItem>
+        )}
+        {!blocked && (
+          <MenuItem onClick={() => ask('block')} sx={{ color: 'error.main' }}>
+            <ListItemIcon sx={{ color: 'inherit' }}><Ban size={18} /></ListItemIcon>
+            Chặn
+          </MenuItem>
+        )}
       </Menu>
 
       <Dialog open={Boolean(confirm)} onClose={() => setConfirm(null)}>

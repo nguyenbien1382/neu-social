@@ -12,6 +12,7 @@ import vn.neu.edu.social.chat.dto.ChatAvatarRequest;
 import vn.neu.edu.social.chat.dto.ChatMemberItem;
 import vn.neu.edu.social.chat.dto.ConversationResponse;
 import vn.neu.edu.social.chat.dto.CreateGroupChatRequest;
+import vn.neu.edu.social.chat.dto.ReadReceipt;
 import vn.neu.edu.social.chat.dto.RenameChatRequest;
 import vn.neu.edu.social.chat.entity.Conversation;
 import vn.neu.edu.social.chat.entity.ConversationMember;
@@ -55,16 +56,69 @@ public class ConversationService {
 
     // ---------- reading ----------
 
+    /** requests = true lists the message requests waiting for me instead of my inbox. */
     @Transactional(readOnly = true)
-    public PageResponse<ConversationResponse> list(AuthUser me, int page, int size) {
+    public PageResponse<ConversationResponse> list(AuthUser me, boolean requests, int page, int size) {
         Page<Conversation> mine = conversationRepository.findMine(
-                me.id(), ConversationType.GROUP, PageRequest.of(page, size));
+                me.id(), ConversationType.GROUP, requests, PageRequest.of(page, size));
         return PageResponse.of(mine, assembler.toResponses(mine.getContent(), me.id()));
     }
 
     @Transactional(readOnly = true)
     public long unreadCount(AuthUser me) {
         return messageRepository.countUnreadConversations(me.id());
+    }
+
+    @Transactional(readOnly = true)
+    public long requestCount(AuthUser me) {
+        return messageRepository.countRequests(me.id());
+    }
+
+    // ---------- message requests ----------
+
+    @Transactional
+    public ConversationResponse acceptRequest(AuthUser me, Long id) {
+        ConversationMember mine = chatAccess.requireMember(id, me.id());
+        if (mine.isRequestPending()) {
+            mine.setRequestPending(false);
+            publisher.publish(List.of(me.id()), RealtimeEvent.conversation(id));
+        }
+        return assembler.toResponse(load(id), me.id());
+    }
+
+    /** Declining a request deletes the conversation for both people (the sender may write again later). */
+    @Transactional
+    public void declineRequest(AuthUser me, Long id) {
+        ConversationMember mine = chatAccess.requireMember(id, me.id());
+        if (!mine.isRequestPending()) throw bad("Cuộc trò chuyện này không phải tin nhắn chờ");
+        List<Long> everyone = memberRepository.findAccountIds(id);
+        conversationRepository.delete(load(id));          // members and messages go with it (ON DELETE CASCADE)
+        publisher.publish(everyone, RealtimeEvent.conversation(id));
+    }
+
+    // ---------- read receipts and typing ----------
+
+    /** How far each other member has read, for the "Đã xem" marks under the messages. */
+    @Transactional(readOnly = true)
+    public List<ReadReceipt> readReceipts(AuthUser me, Long id) {
+        chatAccess.requireMember(id, me.id());
+        List<ConversationMember> others = memberRepository.findByIdConversationIdOrderByJoinedAtAsc(id).stream()
+                .filter(m -> !m.getId().getAccountId().equals(me.id()) && m.getLastReadAt() != null)
+                .toList();
+        Map<Long, UserCard> cards = userCards.load(others.stream().map(m -> m.getId().getAccountId()).toList());
+        return others.stream()
+                .filter(m -> cards.containsKey(m.getId().getAccountId()))
+                .map(m -> new ReadReceipt(cards.get(m.getId().getAccountId()), m.getLastReadAt()))
+                .toList();
+    }
+
+    /** "An đang nhập...": pushed to the other members, nothing is stored. The client sends it every few seconds. */
+    @Transactional(readOnly = true)
+    public void typing(AuthUser me, Long id) {
+        chatAccess.requireMember(id, me.id());
+        String name = userCards.load(List.of(me.id())).getOrDefault(me.id(), new UserCard(me.id(), "Ai đó", null)).fullName();
+        List<Long> others = memberRepository.findAccountIds(id).stream().filter(a -> !a.equals(me.id())).toList();
+        publisher.publish(others, RealtimeEvent.typing(id, me.id(), name));
     }
 
     @Transactional(readOnly = true)
@@ -96,15 +150,20 @@ public class ConversationService {
         socialGuard.requireReachable(me.id(), otherId);
 
         String key = Math.min(me.id(), otherId) + "_" + Math.max(me.id(), otherId);
+        boolean friends = socialGuard.areFriends(me.id(), otherId);
         Conversation c = conversationRepository.findByDirectKey(key).orElseGet(() -> {
             Conversation n = new Conversation();
             n.setType(ConversationType.DIRECT);
             n.setDirectKey(key);
             conversationRepository.save(n);
             memberRepository.save(new ConversationMember(n.getId(), me.id(), ConversationRole.MEMBER));
-            memberRepository.save(new ConversationMember(n.getId(), otherId, ConversationRole.MEMBER));
+            ConversationMember other = new ConversationMember(n.getId(), otherId, ConversationRole.MEMBER);
+            // Not friends: it lands in their "Tin nhắn chờ" until they accept or reply
+            other.setRequestPending(!friends);
+            memberRepository.save(other);
             return n;
         });
+        if (friends) memberRepository.clearRequests(key);
         return assembler.toResponse(c, me.id());
     }
 
@@ -212,6 +271,11 @@ public class ConversationService {
             if (mine.getLastReadAt() == null || last.getCreatedAt().isAfter(mine.getLastReadAt())) {
                 mine.setLastReadAt(last.getCreatedAt());                 // decision 6
                 publisher.publish(List.of(me.id()), RealtimeEvent.conversation(id));  // other tabs
+                // The others' "Đã xem" marks move (message requests stay unread-looking to the sender)
+                if (!mine.isRequestPending()) {
+                    publisher.publish(memberRepository.findAccountIds(id).stream()
+                            .filter(a -> !a.equals(me.id())).toList(), RealtimeEvent.read(id));
+                }
             }
         });
     }

@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import { fileApi } from '../../api/fileApi';
 import { useGroupDocuments } from '../../hooks/useGroups';
 import { formatSize } from '../../utils/format';
+import { PdfPreviewButton } from '../ui/PdfPreview';
 
 export default function GroupDocumentsTab({ group }) {
   const query = useGroupDocuments(group.id);
@@ -47,6 +48,7 @@ export default function GroupDocumentsTab({ group }) {
           </Box>
           <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
             <Button size="small" component={RouterLink} to={`/posts/${doc.postId}`}>Xem bài viết</Button>
+            <PdfPreviewButton fileId={doc.fileId} name={doc.originalName} />
             <Button size="small" variant="outlined" startIcon={<Download size={15} />} onClick={() => download(doc)}>
               Tải xuống
             </Button>

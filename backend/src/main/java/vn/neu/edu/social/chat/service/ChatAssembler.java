@@ -98,13 +98,17 @@ public class ChatAssembler {
                     mine != null && mine.isMuted(),
                     unread.getOrDefault(c.getId(), 0L),
                     preview(latest.get(c.getId()), cards),
-                    previews);
+                    previews,
+                    mine != null && mine.isRequestPending(),
+                    c.getType() == ConversationType.DIRECT && list.stream().anyMatch(m ->
+                            !m.getId().getAccountId().equals(me) && m.isRequestPending()));
         }).toList();
     }
 
     private MessagePreview preview(Message m, Map<Long, UserCard> cards) {
         if (m == null) return null;
-        String text = m.isRecalled() ? "Tin nhắn đã bị thu hồi" : switch (m.getMessageType()) {
+        String text = m.isRecalled() ? "Tin nhắn đã bị thu hồi"
+                : m.isHidden() ? "Tin nhắn đã bị quản trị viên ẩn" : switch (m.getMessageType()) {
             case TEXT -> shorten(m.getContent());
             case FILE -> "Đã gửi một tệp đính kèm";
             case POST -> "Đã chia sẻ một bài viết";
@@ -134,7 +138,7 @@ public class ChatAssembler {
         Map<Long, UserCard> cards = userCards.load(accountIds);
 
         // Shared posts, kept only if this viewer may still see them
-        Set<Long> postIds = messages.stream().filter(m -> !m.isRecalled()).map(Message::getPostId)
+        Set<Long> postIds = messages.stream().filter(m -> !m.isGone()).map(Message::getPostId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         List<Post> viewable = postRepository.findAllById(postIds).stream()
                 .filter(p -> postAccessPolicy.canView(viewer, p)).toList();
@@ -146,20 +150,23 @@ public class ChatAssembler {
 
         return messages.stream().map(m -> {
             boolean recalled = m.isRecalled();
-            StoredFile f = recalled ? null : m.getFile();
+            boolean gone = m.isGone();
+            StoredFile f = gone ? null : m.getFile();
             AttachmentItem file = (f == null) ? null
                     : new AttachmentItem(f.getId(), f.getFileType().name(), f.getOriginalName(),
                                          f.getSize(), fileStorageService.publicUrl(f));
             Message q = m.getReplyToId() == null ? null : quoted.get(m.getReplyToId());
             return new MessageResponse(m.getId(), m.getConversationId(), card(cards, m.getSenderId()),
                     m.getMessageType().name(),
-                    recalled ? null : m.getContent(),
+                    gone ? null : m.getContent(),
                     file,
-                    recalled || m.getPostId() == null ? null : posts.get(m.getPostId()),
+                    gone || m.getPostId() == null ? null : posts.get(m.getPostId()),
                     m.getCreatedAt(), m.getSenderId().equals(viewer.id()),
                     recalled, m.isForwarded(), m.isPinned(),
                     q == null ? null : quote(q, cards, since),
-                    recalled ? List.of() : summarize(reactions.getOrDefault(m.getId(), List.of()), viewer.id()));
+                    gone ? List.of() : summarize(reactions.getOrDefault(m.getId(), List.of()), viewer.id()),
+                    m.getEditedAt() != null && !gone,
+                    m.isHidden() && !recalled);
         }).toList();
     }
 
@@ -168,14 +175,15 @@ public class ChatAssembler {
             return new ReplyPreview(q.getId(), q.getSenderId(), card(cards, q.getSenderId()).fullName(),
                     q.getMessageType().name(), "Tin nhắn trước khi bạn tham gia nhóm", false);
         }
-        String text = q.isRecalled() ? "Tin nhắn đã bị thu hồi" : switch (q.getMessageType()) {
+        String text = q.isRecalled() ? "Tin nhắn đã bị thu hồi"
+                : q.isHidden() ? "Tin nhắn đã bị quản trị viên ẩn" : switch (q.getMessageType()) {
             case TEXT -> shorten(q.getContent());
             case FILE -> q.getFile() != null && q.getFile().getFileType() == FileType.IMAGE
                     ? "[Hình ảnh]" : "[Tệp] " + (q.getFile() == null ? "" : q.getFile().getOriginalName());
             case POST -> "[Bài viết]";
         };
         return new ReplyPreview(q.getId(), q.getSenderId(), card(cards, q.getSenderId()).fullName(),
-                q.getMessageType().name(), text, q.isRecalled());
+                q.getMessageType().name(), text, q.isGone());
     }
 
     /** Groups reactions by emoji, most used first. */

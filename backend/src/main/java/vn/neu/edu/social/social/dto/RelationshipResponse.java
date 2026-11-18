@@ -6,4 +6,5 @@ public record RelationshipResponse(
         boolean followedBy,       // they follow me
         long friendCount,         // counts for the profile owner
         long followerCount,
-        long followingCount) {}
+        long followingCount,
+        long mutualFriendCount) {}   // friends we have in common (0 on my own profile)

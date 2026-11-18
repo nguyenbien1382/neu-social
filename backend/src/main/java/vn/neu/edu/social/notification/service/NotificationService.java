@@ -8,25 +8,54 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.neu.edu.social.common.CursorPage;
 import vn.neu.edu.social.common.realtime.RealtimeEvent;
 import vn.neu.edu.social.common.realtime.RealtimePublisher;
+import vn.neu.edu.social.interaction.entity.Comment;
+import vn.neu.edu.social.interaction.repository.CommentRepository;
 import vn.neu.edu.social.notification.dto.NotificationResponse;
+import vn.neu.edu.social.notification.dto.NotificationSetting;
 import vn.neu.edu.social.notification.entity.Notification;
+import vn.neu.edu.social.notification.entity.NotificationActor;
+import vn.neu.edu.social.notification.entity.NotificationPreference;
 import vn.neu.edu.social.notification.entity.NotificationType;
+import vn.neu.edu.social.notification.repository.NotificationActorRepository;
+import vn.neu.edu.social.notification.repository.NotificationPreferenceRepository;
 import vn.neu.edu.social.notification.repository.NotificationRepository;
 import vn.neu.edu.social.social.dto.UserCard;
 import vn.neu.edu.social.social.service.UserCardMapper;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class NotificationService {
 
+    /** Warnings and report results are a record the user should keep, even when what they point at is gone. */
+    private static final EnumSet<NotificationType> SYSTEM = EnumSet.of(NotificationType.WARNING, NotificationType.REPORT_RESULT);
+
+    /**
+     * Kinds that collapse into one row per target while unread: "A và 4 người khác đã thích bài viết của bạn".
+     * The others (requests, replies with their text, mentions...) each stay on their own.
+     */
+    private static final EnumSet<NotificationType> GROUPABLE = EnumSet.of(
+            NotificationType.LIKE, NotificationType.COMMENT, NotificationType.SHARE, NotificationType.FOLLOW);
+
+    /** Kinds a user may switch off in the settings. Warnings, report results and messages always arrive. */
+    public static final List<NotificationType> CONFIGURABLE = List.of(
+            NotificationType.FRIEND_REQUEST, NotificationType.FRIEND_ACCEPTED, NotificationType.FOLLOW,
+            NotificationType.LIKE, NotificationType.COMMENT, NotificationType.REPLY, NotificationType.SHARE,
+            NotificationType.MENTION, NotificationType.ANSWER_ACCEPTED, NotificationType.GROUP);
+
     private final NotificationRepository notificationRepository;
+    private final NotificationActorRepository actorRepository;
+    private final NotificationPreferenceRepository preferenceRepository;
+    private final CommentRepository commentRepository;
     private final RealtimePublisher publisher;
     private final UserCardMapper userCards;
 
@@ -37,10 +66,41 @@ public class NotificationService {
      */
     public void notify(Long recipientId, Long actorId, NotificationType type,
                        String targetType, Long targetId, String action) {
+        notify(recipientId, actorId, type, targetType, targetId, action, action);
+    }
+
+    /**
+     * groupedAction is the text once several people are behind the notification (a comment's preview
+     * belongs to one comment, so "đã bình luận về bài viết của bạn" is used instead).
+     */
+    public void notify(Long recipientId, Long actorId, NotificationType type,
+                       String targetType, Long targetId, String action, String groupedAction) {
         if (actorId != null && actorId.equals(recipientId)) {
             return;                               // never notify yourself
         }
+        if (!isEnabled(recipientId, type)) {
+            return;                               // turned off in the settings
+        }
+
+        boolean groupable = actorId != null && targetType != null && GROUPABLE.contains(type);
+        List<Long> actors = new ArrayList<>();
         String content = action;
+        if (groupable) {
+            Optional<Notification> existing = notificationRepository
+                    .findFirstByRecipientIdAndTypeAndTargetTypeAndTargetIdAndReadFalseAndActorIdIsNotNullOrderByIdDesc(
+                            recipientId, type, targetType, targetId);
+            if (existing.isPresent()) {
+                Notification old = existing.get();
+                actors.addAll(actorsOf(old));
+                if (actors.contains(actorId)) return;     // already counted in this notification
+                // Replace the old row with a new one, so the grouped notification moves to the top of the list
+                notificationRepository.delete(old);
+                notificationRepository.flush();
+                content = groupedAction;
+            }
+            actors.add(actorId);
+        }
+
         Notification n = new Notification();
         n.setRecipientId(recipientId);
         n.setActorId(actorId);
@@ -48,23 +108,44 @@ public class NotificationService {
         n.setTargetType(targetType);
         n.setTargetId(targetId);
         n.setContent(content.length() > 500 ? content.substring(0, 500) : content);
+        n.setActorCount(Math.max(1, actors.size()));
         notificationRepository.save(n);
+        for (Long a : actors) {
+            actorRepository.save(new NotificationActor(n.getId(), a));
+        }
         publisher.publish(List.of(recipientId), RealtimeEvent.notification());
     }
 
-    /** Undo a notification, e.g. when a like is removed. */
+    /** Undo a notification, e.g. when a like is removed. In a grouped one only this actor is taken out. */
     public void remove(Long recipientId, Long actorId, NotificationType type, String targetType, Long targetId) {
-        notificationRepository.deleteByRecipientIdAndActorIdAndTypeAndTargetTypeAndTargetId(
-                recipientId, actorId, type, targetType, targetId);
+        for (Notification n : notificationRepository.findByRecipientIdAndTypeAndTargetTypeAndTargetId(
+                recipientId, type, targetType, targetId)) {
+            List<Long> actors = actorsOf(n);
+            if (!actors.contains(actorId)) continue;
+            if (actors.size() <= 1) {
+                notificationRepository.delete(n);
+                continue;
+            }
+            actorRepository.deleteById(new NotificationActor.Id(n.getId(), actorId));
+            actors.remove(actorId);
+            n.setActorCount(actors.size());
+            if (actorId.equals(n.getActorId())) {
+                n.setActorId(actors.get(actors.size() - 1));     // the latest one left
+            }
+        }
+    }
+
+    /** Rows created before grouping existed have no actor rows: their only actor is actorId. */
+    private List<Long> actorsOf(Notification n) {
+        List<Long> actors = new ArrayList<>(actorRepository.findActorIds(n.getId()));
+        if (actors.isEmpty() && n.getActorId() != null) actors.add(n.getActorId());
+        return actors;
     }
 
     public void removeFriendRequest(Long recipientId, Long actorId) {
         notificationRepository.deleteByRecipientIdAndActorIdAndType(
                 recipientId, actorId, NotificationType.FRIEND_REQUEST);
     }
-
-    /** Warnings and report results are a record the user should keep, even when what they point at is gone. */
-    private static final EnumSet<NotificationType> SYSTEM = EnumSet.of(NotificationType.WARNING, NotificationType.REPORT_RESULT);
 
     /**
      * What these notifications point at was deleted for good (a post, a group): opening them would only
@@ -75,6 +156,34 @@ public class NotificationService {
         if (targetIds.isEmpty()) return;
         notificationRepository.deleteByTargets(targetType, targetIds, EnumSet.complementOf(SYSTEM));
         notificationRepository.unlinkTargets(targetType, targetIds, SYSTEM);
+    }
+
+    // ---------- settings ----------
+
+    public boolean isEnabled(Long accountId, NotificationType type) {
+        if (!CONFIGURABLE.contains(type)) return true;
+        return preferenceRepository.findById(new NotificationPreference.Id(accountId, type.name()))
+                .map(NotificationPreference::isEnabled)
+                .orElse(true);
+    }
+
+    @Transactional(readOnly = true)
+    public List<NotificationSetting> settings(Long me) {
+        Set<String> off = preferenceRepository.findByIdAccountId(me).stream()
+                .filter(p -> !p.isEnabled()).map(p -> p.getId().getType()).collect(Collectors.toSet());
+        return CONFIGURABLE.stream().map(t -> new NotificationSetting(t, !off.contains(t.name()))).toList();
+    }
+
+    @Transactional
+    public List<NotificationSetting> updateSettings(Long me, List<NotificationSetting> changes) {
+        for (NotificationSetting s : changes) {
+            if (!CONFIGURABLE.contains(s.type())) continue;      // warnings etc. cannot be switched off
+            NotificationPreference.Id id = new NotificationPreference.Id(me, s.type().name());
+            preferenceRepository.findById(id).ifPresentOrElse(
+                    p -> p.setEnabled(s.enabled()),
+                    () -> preferenceRepository.save(new NotificationPreference(me, s.type(), s.enabled())));
+        }
+        return settings(me);
     }
 
     // ---------- read side ----------
@@ -90,10 +199,19 @@ public class NotificationService {
 
         Map<Long, UserCard> actors = userCards.load(rows.stream().map(Notification::getActorId)
                 .filter(Objects::nonNull).collect(Collectors.toSet()));
+        // A liked comment opens its post
+        Map<Long, Long> commentPosts = commentRepository.findAllById(rows.stream()
+                        .filter(n -> "COMMENT".equals(n.getTargetType()) && n.getTargetId() != null)
+                        .map(Notification::getTargetId).collect(Collectors.toSet()))
+                .stream().collect(Collectors.toMap(Comment::getId, Comment::getPostId));
+
         List<NotificationResponse> items = rows.stream()
                 .map(n -> new NotificationResponse(n.getId(), n.getType().name(), n.getTargetType(),
                         n.getTargetId(), n.getContent(), n.isRead(), n.getCreatedAt(),
-                        n.getActorId() == null ? null : actorCard(actors, n.getActorId())))
+                        n.getActorId() == null ? null : actorCard(actors, n.getActorId()),
+                        n.getActorCount(),
+                        "POST".equals(n.getTargetType()) ? n.getTargetId()
+                                : "COMMENT".equals(n.getTargetType()) ? commentPosts.get(n.getTargetId()) : null))
                 .toList();
         return new CursorPage<>(items, more ? rows.get(rows.size() - 1).getId() : null);
     }

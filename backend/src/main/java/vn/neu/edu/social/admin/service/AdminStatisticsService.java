@@ -37,7 +37,9 @@ public class AdminStatisticsService {
     private static final Map<String, ModerationMeasure> ACTION_TO_MEASURE = Map.of(
             "HIDE_POST", ModerationMeasure.HIDE_CONTENT,
             "HIDE_COMMENT", ModerationMeasure.HIDE_CONTENT,
+            "HIDE_MESSAGE", ModerationMeasure.HIDE_CONTENT,
             "WARN_USER", ModerationMeasure.WARN_USER,
+            "SUSPEND_ACCOUNT", ModerationMeasure.SUSPEND_ACCOUNT,
             "LOCK_ACCOUNT", ModerationMeasure.LOCK_ACCOUNT,
             "LOCK_GROUP", ModerationMeasure.LOCK_GROUP);
 
@@ -100,7 +102,7 @@ public class AdminStatisticsService {
 
         Map<String, Long> byMeasure = new LinkedHashMap<>();
         for (ModerationMeasure m : List.of(ModerationMeasure.HIDE_CONTENT, ModerationMeasure.WARN_USER,
-                ModerationMeasure.LOCK_ACCOUNT, ModerationMeasure.LOCK_GROUP)) {
+                ModerationMeasure.SUSPEND_ACCOUNT, ModerationMeasure.LOCK_ACCOUNT, ModerationMeasure.LOCK_GROUP)) {
             byMeasure.put(m.name(), 0L);
         }
         stats.measuresByAction(start, end).forEach(a -> {

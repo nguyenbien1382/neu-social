@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { interactionApi } from '../api/interactionApi';
-import { patchPost } from './postCache';
+import { patchComment, patchPost } from './postCache';
 
 // ---------- likes (instant update, decision 1) ----------
 
@@ -100,6 +100,28 @@ export function useCommentMutations(postId) {
   });
 
   return { create, update, remove };
+}
+
+/** Like / unlike a comment, updated on screen before the server answers (same as post likes). */
+export function useToggleCommentLike(postId) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (comment) =>
+      (comment.likedByMe ? interactionApi.unlikeComment(comment.id) : interactionApi.likeComment(comment.id)),
+    onMutate: (comment) => {
+      const like = !comment.likedByMe;
+      patchComment(queryClient, postId, comment.id,
+        (c) => ({ likedByMe: like, likeCount: (c.likeCount ?? 0) + (like ? 1 : -1) }));
+    },
+    onSuccess: (res, comment) => {
+      patchComment(queryClient, postId, comment.id,
+        (c) => (c.likedByMe === res.liked ? { likeCount: res.likeCount } : {}));
+    },
+    onError: (_, comment) => {
+      patchComment(queryClient, postId, comment.id,
+        () => ({ likedByMe: comment.likedByMe, likeCount: comment.likeCount }));
+    },
+  });
 }
 
 // ---------- shares ----------

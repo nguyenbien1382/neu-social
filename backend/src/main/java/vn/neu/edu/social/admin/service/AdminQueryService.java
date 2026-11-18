@@ -112,13 +112,15 @@ public class AdminQueryService {
     }
 
     public PageResponse<AdminAccountItem> accounts(String q, AccountStatus status, int page, int size) {
+        // Deleted accounts are only listed when asked for explicitly
         Page<Profile> p = profileRepository.searchForAdmin(AccountRole.USER,
-                status == null ? EnumSet.allOf(AccountStatus.class) : EnumSet.of(status),
+                status == null ? EnumSet.complementOf(EnumSet.of(AccountStatus.DELETED)) : EnumSet.of(status),
                 pattern(q), PageRequest.of(page, size));
         List<AdminAccountItem> items = p.stream().map(pr -> {
             Account a = pr.getAccount();
             return new AdminAccountItem(pr.getAccountId(), pr.getFullName(), a.getEmail(),
-                    pr.getStudentCode(), pr.getAvatarUrl(), a.getStatus().name(), a.getCreatedAt());
+                    pr.getStudentCode(), pr.getAvatarUrl(), a.getStatus().name(), a.getCreatedAt(),
+                    a.getLockedUntil());
         }).toList();
         return PageResponse.of(p, items);
     }

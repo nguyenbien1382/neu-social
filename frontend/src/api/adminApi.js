@@ -11,10 +11,17 @@ export const adminApi = {
   accounts: (params, page = 0) => get('/accounts', { ...params, page, size: 15 }),
   posts: (params, page = 0) => get('/posts', { ...params, page, size: 15 }),
   groups: (params, page = 0) => get('/groups', { ...params, page, size: 15 }),
-  courses: (params, page = 0) => get('/courses', { ...params, page, size: 15 }),
+  // The public course list already carries postCount / groupCount / faculty
+  courses: (params, page = 0) => api.get('/courses', { params: { ...params, page, size: 15 } }).then(unwrap),
   logs: (params, page = 0) => get('/logs', { page, size: 20 }),
   // stats('users', { from, to, majorId }) -> GET /admin/statistics/users
   stats: (name, params) => get(`/statistics/${name}`, params),
   // moderate('accounts', 5, 'lock', 'lý do') -> POST /admin/accounts/5/lock
-  moderate: (target, id, action, note) => post(`/${target}/${id}/${action}`, { note }),
+  // extra goes into the body too, e.g. { days: 7 } for 'suspend'
+  moderate: (target, id, action, note, extra = {}) => post(`/${target}/${id}/${action}`, { note, ...extra }),
+
+  // kind = faculties | majors | courses | tags. Reads stay on GET /catalog/...
+  createCatalog: (kind, body) => post(`/catalog/${kind}`, body),
+  updateCatalog: (kind, id, body) => api.put(`/admin/catalog/${kind}/${id}`, body).then(unwrap),
+  deleteCatalog: (kind, id) => api.delete(`/admin/catalog/${kind}/${id}`).then(unwrap),
 };

@@ -33,6 +33,21 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, GroupM
 
     Page<GroupMember> findByIdGroupIdAndStatus(Long groupId, MemberStatus status, Pageable pageable);
 
+    List<GroupMember> findByIdAccountIdAndRole(Long accountId, GroupRole role);
+
+    long countByIdGroupIdAndStatus(Long groupId, MemberStatus status);
+
+    /** Joined owner and moderators of a group: the people told about join requests. */
+    @Query("""
+           select m.id.accountId from GroupMember m
+           where m.id.groupId = :groupId and m.status = :joined and m.role in :roles
+           """)
+    List<Long> findAccountIdsByRoles(@Param("groupId") Long groupId, @Param("joined") MemberStatus joined,
+                                     @Param("roles") Collection<GroupRole> roles);
+
+    @Query("select m.id.accountId from GroupMember m where m.id.groupId = :groupId and m.status = :status")
+    List<Long> findAccountIds(@Param("groupId") Long groupId, @Param("status") MemberStatus status);
+
     @Query("select m.id.accountId from GroupMember m where m.id.groupId = :groupId and m.role = :role")
     Optional<Long> findAccountIdByGroupAndRole(@Param("groupId") Long groupId, @Param("role") GroupRole role);
 }

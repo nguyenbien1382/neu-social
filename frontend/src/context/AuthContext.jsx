@@ -7,15 +7,13 @@ const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // Only wait for /auth/me when there is a token to check; logged-out visitors see the page at once
+  const [loading, setLoading] = useState(() => Boolean(tokenStorage.getAccess()));
   const queryClient = useQueryClient();
 
   // On page load: if a token exists, ask the backend who we are
   useEffect(() => {
-    if (!tokenStorage.getAccess()) {
-      setLoading(false);
-      return;
-    }
+    if (!tokenStorage.getAccess()) return;
     authApi
       .me()
       .then(setUser)
@@ -47,4 +45,5 @@ export function AuthProvider({ children }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);

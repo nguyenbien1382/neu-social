@@ -37,6 +37,12 @@ app:
     refresh-token-days: 7
   verification:
     code-minutes: 15
+  registration:
+    # Only these email domains may sign up (comma separated); empty = any address
+    allowed-email-domains: ${REGISTRATION_EMAIL_DOMAINS:st.neu.edu.vn,neu.edu.vn}
+    # Student addresses look like <student code>@st.neu.edu.vn: the code is then required and must match
+    student-email-domain: st.neu.edu.vn
+    student-code-pattern: "\\d{8}"
   admin:
     # AdminInitializer creates this account on startup only if both are set
     email: admin@neusocial.local

@@ -4,6 +4,7 @@ import { ArrowLeft, FileX } from 'lucide-react';
 import { usePost } from '../hooks/usePosts';
 import PostCard from '../components/post/PostCard';
 import { EmptyState, LoadingState } from '../components/ui/States';
+import PageTitle from '../components/ui/PageTitle';
 
 export default function PostDetailPage() {
   const { id } = useParams();
@@ -15,6 +16,7 @@ export default function PostDetailPage() {
 
   return (
     <Box sx={{ maxWidth: 680, mx: 'auto' }}>
+      <PageTitle>{post && !post.anonymous ? `Bài viết của ${post.author.fullName}` : 'Bài viết'}</PageTitle>
       <Button color="inherit" startIcon={<ArrowLeft size={18} />} onClick={goBack}
               sx={{ mb: 1.5, ml: -1, color: 'text.secondary' }}>
         Quay lại

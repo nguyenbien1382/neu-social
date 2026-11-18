@@ -1,20 +1,24 @@
-import { useState } from 'react';
+import { lazy, useState } from 'react';
 import {
   Alert, Button, Card, Dialog, DialogActions, DialogContent, DialogTitle,
-  Divider, IconButton, ListItemIcon, Menu, MenuItem, Typography,
+  Divider, IconButton, ListItemIcon, Menu, MenuItem,
 } from '@mui/material';
-import { Bookmark, Ellipsis, Flag, Pencil, Trash2 } from 'lucide-react';
-import { useDeletePost } from '../../hooks/usePosts';
+import { Bookmark, Ellipsis, Flag, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { useDeletePost, usePinPost } from '../../hooks/usePosts';
 import { useToggleSave } from '../../hooks/useInteractions';
 import { getErrorMessage } from '../../utils/errors';
-import PostComposerDialog from './PostComposerDialog';
 import PostHeader from './PostHeader';
-import PostContent from './PostContent';
+import PostContent, { PostBadges } from './PostContent';
+import RichText from '../ui/RichText';
+import LoadOnOpen from '../ui/LoadOnOpen';
 import SharedPostEmbed from './SharedPostEmbed';
 import PostActions from './PostActions';
 import CommentSection from './CommentSection';
-import ShareDialog from './ShareDialog';
-import ReportDialog from '../report/ReportDialog';
+
+// Opened from the ⋯ menu only, so they are downloaded the first time they are needed
+const PostComposerDialog = lazy(() => import('./PostComposerDialog'));
+const ShareDialog = lazy(() => import('./ShareDialog'));
+const ReportDialog = lazy(() => import('../report/ReportDialog'));
 
 export default function PostCard({ post, detail = false, onDeleted, hideGroup = false }) {
   const isShare = post.postType === 'SHARE';
@@ -25,6 +29,7 @@ export default function PostCard({ post, detail = false, onDeleted, hideGroup = 
   const [reporting, setReporting] = useState(false);
   const deletePost = useDeletePost();
   const toggleSave = useToggleSave();
+  const pin = usePinPost();
 
   const handleDelete = () =>
     deletePost.mutate(post.id, {
@@ -46,6 +51,10 @@ export default function PostCard({ post, detail = false, onDeleted, hideGroup = 
         )}
       />
 
+      {pin.isError && (
+        <Alert severity="error" onClose={() => pin.reset()} sx={{ mx: 2, mb: 1 }}>{getErrorMessage(pin.error)}</Alert>
+      )}
+
       {post.status === 'HIDDEN' && (
         <Alert severity="warning" sx={{ mx: 2, mb: 1 }}>
           Bài viết này đã bị quản trị viên ẩn do vi phạm quy định. Chỉ bạn nhìn thấy bài viết này.
@@ -54,11 +63,8 @@ export default function PostCard({ post, detail = false, onDeleted, hideGroup = 
 
       {isShare ? (
         <>
-          {post.content && (
-            <Typography sx={{ px: 2, pb: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-              {post.content}
-            </Typography>
-          )}
+          {post.pinned && <PostBadges post={post} sx={{ px: 2 }} />}
+          <RichText text={post.content} sx={{ px: 2, pb: 1.5 }} />
           <SharedPostEmbed original={post.originalPost} />
         </>
       ) : (
@@ -81,6 +87,12 @@ export default function PostCard({ post, detail = false, onDeleted, hideGroup = 
           <ListItemIcon><Bookmark size={18} fill={post.savedByMe ? 'currentColor' : 'none'} /></ListItemIcon>
           {post.savedByMe ? 'Bỏ lưu bài viết' : 'Lưu bài viết'}
         </MenuItem>
+        {post.canPin && (
+          <MenuItem disabled={pin.isPending} onClick={() => { setMenuAnchor(null); pin.mutate(post); }}>
+            <ListItemIcon>{post.pinned ? <PinOff size={18} /> : <Pin size={18} />}</ListItemIcon>
+            {post.pinned ? 'Bỏ ghim khỏi nhóm' : 'Ghim lên đầu nhóm'}
+          </MenuItem>
+        )}
         {post.mine && (
           <MenuItem onClick={() => { setMenuAnchor(null); setEditing(true); }}>
             <ListItemIcon><Pencil size={18} /></ListItemIcon>
@@ -101,16 +113,22 @@ export default function PostCard({ post, detail = false, onDeleted, hideGroup = 
         )}
       </Menu>
 
-      <ReportDialog open={reporting} onClose={() => setReporting(false)} targetType="POST" targetId={post.id} />
+      <LoadOnOpen open={reporting}>
+        <ReportDialog open={reporting} onClose={() => setReporting(false)} targetType="POST" targetId={post.id} />
+      </LoadOnOpen>
 
-      {isShare
-        ? <ShareDialog open={editing} onClose={() => setEditing(false)} share={post} />
-        : <PostComposerDialog open={editing} post={post} onClose={() => setEditing(false)} />}
+      <LoadOnOpen open={editing}>
+        {isShare
+          ? <ShareDialog open={editing} onClose={() => setEditing(false)} share={post} />
+          : <PostComposerDialog open={editing} post={post} onClose={() => setEditing(false)} />}
+      </LoadOnOpen>
 
       <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)}>
         <DialogTitle>Xóa bài viết?</DialogTitle>
         <DialogContent>
-          Bài viết sẽ bị xóa khỏi bảng tin và trang cá nhân của bạn.
+          {post.mine
+            ? 'Bài viết sẽ bị xóa khỏi bảng tin và trang cá nhân của bạn.'
+            : 'Bạn đang xóa bài viết của một thành viên với quyền điều hành nhóm. Không thể hoàn tác.'}
           {deletePost.isError && <Alert severity="error" sx={{ mt: 2 }}>{getErrorMessage(deletePost.error)}</Alert>}
         </DialogContent>
         <DialogActions>

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Box, Button, Checkbox, FormControlLabel, IconButton, Stack, TextField, Tooltip, Typography,
+  Box, Button, Checkbox, FormControlLabel, IconButton, Stack, Tooltip, Typography,
 } from '@mui/material';
 import { ImagePlus, Smile, X } from 'lucide-react';
 import { fileApi } from '../../api/fileApi';
+import { useMentionText } from '../../hooks/useMentionText';
+import MentionField from '../ui/MentionField';
 import { getErrorMessage } from '../../utils/errors';
 import { makeThumbnail } from '../../utils/image';
 import EmojiPicker from './EmojiPicker';
@@ -17,11 +19,13 @@ const MAX_IMAGE = 5 * 1024 * 1024;
  * allowEmpty: an empty text is fine, e.g. editing a comment that has a picture.
  */
 export default function CommentInput({
-  onSubmit, onCancel, initialValue = '', placeholder = 'Viết bình luận...',
+  onSubmit, onCancel, initialValue = '', initialMentions = [], placeholder = 'Viết bình luận...',
   submitLabel = 'Gửi', autoFocus = false, canBeAnonymous = false,
   allowImage = true, allowEmpty = false,
 }) {
-  const [value, setValue] = useState(initialValue);
+  // initialValue may hold mention markup (editing); initialMentions are people already written as "@Name"
+  const mention = useMentionText(initialValue, initialMentions);
+  const { value, setValue } = mention;
   const [anonymous, setAnonymous] = useState(false);
   const [image, setImage] = useState(null);                // { file, preview }
   const [emojiAnchor, setEmojiAnchor] = useState(null);
@@ -79,11 +83,11 @@ export default function CommentInput({
         uploadedIdRef.current = (await fileApi.upload(image.file)).id;
       }
       await onSubmit({
-        content: value.trim(),
+        content: mention.markup().trim(),
         anonymous: canBeAnonymous && anonymous,
         imageFileId: uploadedIdRef.current,
       });
-      setValue('');
+      mention.reset();
       clearImage();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -107,14 +111,13 @@ export default function CommentInput({
   return (
     <Box>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end' }}>
-        <TextField fullWidth size="small" multiline maxRows={6} autoFocus={autoFocus}
-                   placeholder={placeholder} value={value} disabled={busy} inputRef={inputRef}
-                   onChange={(e) => setValue(e.target.value)} onKeyDown={handleKeyDown}
-                   slotProps={{ htmlInput: { maxLength: 2000 } }}
-                   onFocus={(e) => {   // put the cursor at the end (useful for "@Tên " and edits)
-                     const len = e.target.value.length;
-                     e.target.setSelectionRange(len, len);
-                   }} />
+        <MentionField mention={mention} fullWidth size="small" multiline maxRows={6} autoFocus={autoFocus}
+                      placeholder={placeholder} disabled={busy} inputRef={inputRef} onKeyDown={handleKeyDown}
+                      slotProps={{ htmlInput: { maxLength: 2000 } }}
+                      onFocus={(e) => {   // put the cursor at the end (useful for "@Tên " and edits)
+                        const len = e.target.value.length;
+                        e.target.setSelectionRange(len, len);
+                      }} />
         <Button variant="contained" onClick={submit} disabled={!canSend}>{submitLabel}</Button>
         {onCancel && <Button onClick={onCancel} disabled={busy}>Hủy</Button>}
       </Stack>

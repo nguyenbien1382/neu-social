@@ -11,6 +11,10 @@ import vn.neu.edu.social.social.dto.RelationshipResponse;
 import vn.neu.edu.social.social.service.BlockService;
 import vn.neu.edu.social.social.service.FollowService;
 import vn.neu.edu.social.social.service.RelationshipService;
+import vn.neu.edu.social.social.service.SocialListService;
+import vn.neu.edu.social.social.dto.PersonSuggestion;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/users")
@@ -20,6 +24,7 @@ public class RelationshipController {
     private final RelationshipService relationshipService;
     private final FollowService followService;
     private final BlockService blockService;
+    private final SocialListService listService;
 
     @GetMapping("/{id:\\d+}/relationship")
     public ApiResponse<RelationshipResponse> relationship(@AuthenticationPrincipal AuthUser user,
@@ -50,6 +55,43 @@ public class RelationshipController {
         blockService.unblock(user.id(), id);
         return ApiResponse.ok(null);
     }
+
+    @GetMapping("/{id:\\d+}/friends")
+    public ApiResponse<PageResponse<UserListItem>> friendsOf(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
+                                                             @RequestParam(defaultValue = "0") int page,
+                                                             @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(listService.friendsOf(user, id, page, cap(size)));
+    }
+
+    @GetMapping("/{id:\\d+}/followers")
+    public ApiResponse<PageResponse<UserListItem>> followers(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
+                                                             @RequestParam(defaultValue = "0") int page,
+                                                             @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(listService.followersOf(user, id, page, cap(size)));
+    }
+
+    @GetMapping("/{id:\\d+}/following")
+    public ApiResponse<PageResponse<UserListItem>> following(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
+                                                             @RequestParam(defaultValue = "0") int page,
+                                                             @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(listService.followingOf(user, id, page, cap(size)));
+    }
+
+    @GetMapping("/{id:\\d+}/mutual-friends")
+    public ApiResponse<PageResponse<UserListItem>> mutual(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
+                                                          @RequestParam(defaultValue = "0") int page,
+                                                          @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(listService.mutualFriends(user, id, page, cap(size)));
+    }
+
+    /** "Có thể bạn biết": people to add, for new users with an empty feed. */
+    @GetMapping("/suggestions")
+    public ApiResponse<List<PersonSuggestion>> suggestions(@AuthenticationPrincipal AuthUser user,
+                                                           @RequestParam(defaultValue = "10") int size) {
+        return ApiResponse.ok(listService.suggestions(user, Math.max(1, Math.min(size, 30))));
+    }
+
+    private int cap(int size) { return Math.max(1, Math.min(size, 50)); }
 
     @GetMapping("/me/blocks")
     public ApiResponse<PageResponse<UserListItem>> blocks(@AuthenticationPrincipal AuthUser user,

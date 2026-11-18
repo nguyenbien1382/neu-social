@@ -26,6 +26,10 @@ public class ConversationMember {
     @Column(name = "is_muted", nullable = false)
     private boolean muted = false;
 
+    /** A direct chat someone who is not my friend started: it waits in "Tin nhắn chờ" until I accept or reply. */
+    @Column(name = "request_pending", nullable = false)
+    private boolean requestPending = false;
+
     @CreationTimestamp
     @Column(name = "joined_at", nullable = false, updatable = false)
     private LocalDateTime joinedAt;

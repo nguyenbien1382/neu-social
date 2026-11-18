@@ -6,6 +6,13 @@ import { authApi } from '../api/authApi';
 import { useFaculties, useMajors } from '../hooks/useProfile';
 import { getErrorMessage } from '../utils/errors';
 
+const isStudentEmail = (email) => /@st\.neu\.edu\.vn$/i.test(email.trim());
+/** "11221234@st.neu.edu.vn" -> "11221234"; anything else -> null */
+const studentCodeOf = (email) => {
+  const m = /^(\d{8})@st\.neu\.edu\.vn$/i.exec(email.trim());
+  return m ? m[1] : null;
+};
+
 export default function RegisterPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState({
@@ -29,13 +36,32 @@ export default function RegisterPage() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setForm((f) => (name === 'facultyId' ? { ...f, facultyId: value, majorId: '' } : { ...f, [name]: value }));
+    setForm((f) => {
+      if (name === 'facultyId') return { ...f, facultyId: value, majorId: '' };
+      // A student email already contains the student code: fill it in while the field is untouched
+      if (name === 'email') {
+        const code = studentCodeOf(value);
+        const followsEmail = !f.studentCode || f.studentCode === studentCodeOf(f.email);
+        return { ...f, email: value, ...(code && followsEmail && { studentCode: code }) };
+      }
+      return { ...f, [name]: value };
+    });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
+    // Same rules as the backend, checked here so the student sees them before sending
+    const code = form.studentCode.trim();
+    if (code && !/^\d{8}$/.test(code)) {
+      setError('Mã sinh viên gồm đúng 8 chữ số');
+      return;
+    }
+    if (isStudentEmail(form.email) && code !== form.email.trim().split('@')[0]) {
+      setError('Với email @st.neu.edu.vn, mã sinh viên phải trùng phần trước dấu @');
+      return;
+    }
     if (form.password.length < 8) {
       setError('Mật khẩu phải có ít nhất 8 ký tự');
       return;
@@ -75,11 +101,16 @@ export default function RegisterPage() {
 
         <Box component="form" onSubmit={handleSubmit}>
           <TextField name="email" label="Email" type="email" fullWidth margin="normal"
-                     value={form.email} onChange={handleChange} required />
+                     value={form.email} onChange={handleChange} required
+                     helperText="Dùng email trường: @st.neu.edu.vn (sinh viên) hoặc @neu.edu.vn (giảng viên, cán bộ)" />
           <TextField name="fullName" label="Họ và tên" fullWidth margin="normal"
                      value={form.fullName} onChange={handleChange} required />
           <TextField name="studentCode" label="Mã sinh viên" fullWidth margin="normal"
-                     value={form.studentCode} onChange={handleChange} />
+                     value={form.studentCode} onChange={handleChange} required={isStudentEmail(form.email)}
+                     slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 8 } }}
+                     helperText={isStudentEmail(form.email)
+                       ? 'Phải trùng phần trước @ của email sinh viên'
+                       : '8 chữ số, bỏ trống nếu bạn không phải sinh viên'} />
           <TextField select name="facultyId" label="Khoa/Viện" fullWidth margin="normal"
                      value={form.facultyId} onChange={handleChange} disabled={faculties.isLoading}
                      error={catalogFailed}

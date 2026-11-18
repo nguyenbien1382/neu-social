@@ -1,6 +1,6 @@
 import { Link as RouterLink } from 'react-router-dom';
 import { Avatar, Box, CardHeader, Link, Typography } from '@mui/material';
-import { formatRelative } from '../../utils/time';
+import RelativeTime from '../ui/RelativeTime';
 import { POST_VISIBILITY } from '../../utils/format';
 import { AuthorAvatar, AuthorLink } from './Author';
 
@@ -48,7 +48,7 @@ export default function PostHeader({ post, hideGroup = false, action }) {
             </>
           )}
           <Link component={RouterLink} to={`/posts/${post.id}`} color="inherit" underline="hover">
-            {formatRelative(post.createdAt)}
+            <RelativeTime value={post.createdAt} />
           </Link>
           {' · '}
           {post.group

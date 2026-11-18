@@ -157,6 +157,25 @@ public class GroupService {
         }
     }
 
+    public boolean isOwner(AuthUser me, Long groupId) {
+        return groupAccess.isOwner(me.id(), groupId);
+    }
+
+    /** The owner or a moderator. */
+    public void requireModerator(AuthUser me, Long groupId) {
+        if (!groupAccess.isModerator(me.id(), groupId)) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Chỉ quản trị viên hoặc người kiểm duyệt nhóm mới thực hiện được thao tác này");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<GroupResponse> suggested(AuthUser me, int limit) {
+        List<Long> ids = groupRepository.suggest(me.id(), limit);
+        Map<Long, StudyGroup> byId = groupRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(StudyGroup::getId, g -> g));
+        return assembler.toResponses(ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList(), me);
+    }
+
     public void requireContentAccess(AuthUser me, Long groupId) {
         requireActive(groupId);
         if (me.role() != AccountRole.ADMIN && !groupAccess.canViewGroupContent(me.id(), groupId)) {

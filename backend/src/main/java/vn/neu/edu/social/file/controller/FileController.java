@@ -41,18 +41,26 @@ public class FileController {
                 f.getOriginalName(), f.getFileType().name(), f.getSize()));
     }
 
+    /**
+     * inline=true asks the browser to show the file instead of saving it (the PDF preview). Only PDFs
+     * are sent inline: other types could run in the page (HTML, SVG...), so they are always attachments.
+     */
     @GetMapping("/{id:\\d+}/download")
-    public ResponseEntity<Resource> download(@PathVariable Long id, @AuthenticationPrincipal AuthUser user) {
+    public ResponseEntity<Resource> download(@PathVariable Long id, @AuthenticationPrincipal AuthUser user,
+                                             @RequestParam(defaultValue = "false") boolean inline) {
         StoredFile f = fileAccessService.requireReadable(id, user);
         Resource resource = fileStorageService.loadAsResource(f);
+        MediaType type = MediaTypeFactory.getMediaType(f.getOriginalName()).orElse(MediaType.APPLICATION_OCTET_STREAM);
+        boolean showInline = inline && MediaType.APPLICATION_PDF.equalsTypeAndSubtype(type);
 
         return ResponseEntity.ok()
-                .contentType(MediaTypeFactory.getMediaType(f.getOriginalName())
-                        .orElse(MediaType.APPLICATION_OCTET_STREAM))
+                .contentType(type)
                 .contentLength(f.getSize())
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
-                        .filename(f.getOriginalName(), StandardCharsets.UTF_8)
-                        .build().toString())
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        (showInline ? ContentDisposition.inline() : ContentDisposition.attachment())
+                                .filename(f.getOriginalName(), StandardCharsets.UTF_8)
+                                .build().toString())
+                .header("X-Content-Type-Options", "nosniff")
                 .body(resource);
     }
 

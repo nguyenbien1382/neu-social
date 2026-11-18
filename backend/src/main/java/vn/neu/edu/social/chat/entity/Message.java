@@ -58,7 +58,19 @@ public class Message {
     @Column(name = "pinned_by")
     private Long pinnedBy;
 
+    @Column(name = "edited_at")
+    private LocalDateTime editedAt;
+
+    /** Hidden by an admin after a report: like a recall, but shown as "hidden" and reversible. */
+    @Column(name = "hidden_at")
+    private LocalDateTime hiddenAt;
+
     public boolean isRecalled() { return recalledAt != null; }
+
+    public boolean isHidden() { return hiddenAt != null; }
+
+    /** Recalled or hidden: content, file, post and reactions are no longer shown. */
+    public boolean isGone() { return recalledAt != null || hiddenAt != null; }
 
     public boolean isPinned() { return pinnedAt != null; }
 }

@@ -7,6 +7,7 @@ import { useAdminList, useModerate } from '../../hooks/useAdmin';
 import { useDebounce } from '../../hooks/useDebounce';
 import { getErrorMessage } from '../../utils/errors';
 import { STATE_LABEL } from '../../utils/adminLabels';
+import { stripMarkup } from '../../utils/richText';
 import NoteDialog from '../../components/admin/NoteDialog';
 import PageHeader from '../../components/ui/PageHeader';
 import { ErrorState } from '../../components/ui/States';
@@ -81,7 +82,7 @@ export default function AdminPostsPage() {
                   <Link href={`/posts/${p.id}`} target="_blank" rel="noreferrer" underline="hover"
                         sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
                               overflow: 'hidden', wordBreak: 'break-word' }}>
-                    {p.excerpt}
+                    {stripMarkup(p.excerpt)}
                   </Link>
                 </TableCell>
                 <TableCell>

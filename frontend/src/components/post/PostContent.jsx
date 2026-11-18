@@ -1,13 +1,20 @@
 import { useEffect, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import {
   Alert, Box, Button, Chip, Dialog, Divider, IconButton, Stack, Typography,
 } from '@mui/material';
-import { ChevronLeft, ChevronRight, Download, FileText, X } from 'lucide-react';
+import {
+  BookOpen, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, Download, FileText, Pin, X,
+} from 'lucide-react';
 import { fileApi } from '../../api/fileApi';
 import { formatRelative } from '../../utils/time';
 import { formatSize, POST_VISIBILITY } from '../../utils/format';
-import CommentSection from './CommentSection';
+import { truncateRich } from '../../utils/richText';
 import { AuthorAvatar, AuthorLink } from './Author';
+import PostPoll from './PostPoll';
+import RichText from '../ui/RichText';
+import { PdfPreviewButton } from '../ui/PdfPreview';
+import CommentSection from './CommentSection';
 
 const PREVIEW_LENGTH = 400;
 
@@ -16,23 +23,39 @@ const ARROW_SX = {
   color: 'common.white', bgcolor: 'overlay.main', '&:hover': { bgcolor: 'overlay.strong' },
 };
 
+/** Question / solved / course / pinned labels above a post's text. */
+export function PostBadges({ post, sx }) {
+  const isQuestion = post.postType === 'QUESTION';
+  if (!isQuestion && !post.course && !post.pinned) return null;
+  return (
+    <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1, mb: 1, ...sx }}>
+      {post.pinned && <Chip size="small" color="primary" variant="outlined" icon={<Pin size={13} />} label="Đã ghim" />}
+      {isQuestion && <Chip size="small" color="warning" icon={<CircleHelp size={14} />} label="Câu hỏi" />}
+      {isQuestion && (post.acceptedCommentId
+        ? <Chip size="small" color="success" icon={<CircleCheck size={14} />} label="Đã giải quyết" />
+        : <Chip size="small" variant="outlined" label="Chưa có câu trả lời được chọn" />)}
+      {post.course && (
+        <Chip size="small" variant="outlined" clickable component={RouterLink} to={`/courses/${post.course.id}`}
+              icon={<BookOpen size={13} />} label={`${post.course.code} - ${post.course.name}`}
+              sx={{ maxWidth: '100%' }} />
+      )}
+    </Stack>
+  );
+}
+
 export default function PostContent({ post, full = false }) {
   const [expanded, setExpanded] = useState(full);
   const images = post.attachments.filter((a) => a.fileType === 'IMAGE');
   const documents = post.attachments.filter((a) => a.fileType === 'DOCUMENT');
-  const isLong = (post.content?.length ?? 0) > PREVIEW_LENGTH;
-  const text = isLong && !expanded ? `${post.content.slice(0, PREVIEW_LENGTH)}…` : post.content;
+  const short = truncateRich(post.content, PREVIEW_LENGTH);    // null when the text is short already
+  const isLong = short !== null;
+  const text = isLong && !expanded ? short : post.content;
 
   return (
     <>
       <Box sx={{ px: 2, pb: 1.5 }}>
-        {(post.postType === 'QUESTION' || post.course) && (
-          <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
-            {post.postType === 'QUESTION' && <Chip size="small" color="warning" label="Câu hỏi" />}
-            {post.course && <Chip size="small" variant="outlined" label={`${post.course.code} - ${post.course.name}`} />}
-          </Stack>
-        )}
-        {text && <Typography sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{text}</Typography>}
+        <PostBadges post={post} />
+        <RichText text={text} />
         {isLong && !full && (
           <Button size="small" sx={{ px: 0 }} onClick={() => setExpanded((v) => !v)}>
             {expanded ? 'Thu gọn' : 'Xem thêm'}
@@ -44,6 +67,7 @@ export default function PostContent({ post, full = false }) {
           </Stack>
         )}
       </Box>
+      {post.poll && <PostPoll post={post} />}
       <PostImages images={images} post={post} />
       <PostDocuments documents={documents} />
     </>
@@ -150,16 +174,8 @@ function PostInfoPanel({ post, onClose }) {
         </Box>
       </Stack>
 
-      {(post.postType === 'QUESTION' || post.course) && (
-        <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
-          {post.postType === 'QUESTION' && <Chip size="small" color="warning" label="Câu hỏi" />}
-          {post.course && <Chip size="small" variant="outlined" label={`${post.course.code} - ${post.course.name}`} />}
-        </Stack>
-      )}
-
-      {post.content && (
-        <Typography sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{post.content}</Typography>
-      )}
+      <PostBadges post={post} />
+      <RichText text={post.content} />
 
       {post.tags.length > 0 && (
         <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5, mt: 1 }}>
@@ -206,10 +222,12 @@ function PostDocuments({ documents }) {
               </Typography>
               <Typography variant="caption" color="text.secondary">{formatSize(doc.size)}</Typography>
             </Box>
-            <Button size="small" startIcon={<Download size={16} />} onClick={() => handleDownload(doc)}
-                    sx={{ flexShrink: 0 }}>
-              Tải xuống
-            </Button>
+            <Stack direction="row" sx={{ flexShrink: 0 }}>
+              <PdfPreviewButton fileId={doc.id} name={doc.originalName} />
+              <Button size="small" startIcon={<Download size={16} />} onClick={() => handleDownload(doc)}>
+                Tải xuống
+              </Button>
+            </Stack>
           </Stack>
         ))}
       </Stack>

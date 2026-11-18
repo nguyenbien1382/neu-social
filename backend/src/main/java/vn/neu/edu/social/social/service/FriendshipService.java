@@ -6,6 +6,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.neu.edu.social.chat.repository.ConversationMemberRepository;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.common.PageResponse;
 import vn.neu.edu.social.notification.entity.NotificationType;
@@ -26,6 +27,7 @@ public class FriendshipService {
     private final SocialGuard socialGuard;
     private final NotificationService notificationService;
     private final UserCardMapper userCards;
+    private final ConversationMemberRepository conversationMemberRepository;
 
     @Transactional
     public void sendRequest(Long me, Long targetId) {
@@ -110,6 +112,9 @@ public class FriendshipService {
     private void acceptInternal(Friendship f) {
         f.setStatus(FriendshipStatus.ACCEPTED);
         f.setAcceptedAt(LocalDateTime.now());
+        // Friends now: a message request between them moves to the normal inbox
+        conversationMemberRepository.clearRequests(Math.min(f.getSenderId(), f.getReceiverId()) + "_"
+                + Math.max(f.getSenderId(), f.getReceiverId()));
         notificationService.notify(f.getSenderId(), f.getReceiverId(), NotificationType.FRIEND_ACCEPTED,
                 "USER", f.getReceiverId(), "đã chấp nhận lời mời kết bạn của bạn");
     }

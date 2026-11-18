@@ -1,21 +1,30 @@
-import { useState } from 'react';
+import { lazy, useState } from 'react';
 import {
   Avatar, Badge, Box, Button, IconButton, Menu, MenuItem, Tooltip, Typography,
 } from '@mui/material';
-import { Bell, CheckCheck, Megaphone } from 'lucide-react';
+import { Bell, CheckCheck, Megaphone, Settings } from 'lucide-react';
+import { stripMarkup } from '../utils/richText';
 import { EmptyState, LoadingState } from './ui/States';
 import { useNavigate } from 'react-router-dom';
 import {
   useNotificationAction, useNotifications, useUnreadNotifications,
 } from '../hooks/useNotifications';
-import { formatRelative } from '../utils/time';
-import ReportedContentDialog from './report/ReportedContentDialog';
+import RelativeTime from './ui/RelativeTime';
+import LoadOnOpen from './ui/LoadOnOpen';
+
+const ReportedContentDialog = lazy(() => import('./report/ReportedContentDialog'));
 
 // Where clicking a notification goes, from the backend's targetType / targetId
 const linkOf = (n) => {
   if (n.type === 'FRIEND_REQUEST') return '/friends?tab=incoming';
+  // Mentions and accepted answers point at the post (or a comment on it); postId is filled for both
+  if ((n.type === 'MENTION' || n.type === 'ANSWER_ACCEPTED') && (n.postId ?? n.targetId)) {
+    return `/posts/${n.postId ?? n.targetId}`;
+  }
   switch (n.targetType) {
-    case 'POST': return `/posts/${n.targetId}`;
+    case 'POST': return `/posts/${n.postId ?? n.targetId}`;
+    case 'COMMENT': return n.postId ? `/posts/${n.postId}` : null;       // e.g. someone liked your comment
+    case 'CONVERSATION': return `/messages/${n.targetId}`;              // warning about a hidden message
     // "muốn tham gia nhóm" goes to the owner's requests tab; other group notifications to the group
     case 'GROUP': return `/groups/${n.targetId}${n.content?.startsWith('muốn tham gia') ? '?tab=requests' : ''}`;
     case 'USER': return `/users/${n.targetId}`;
@@ -60,10 +69,18 @@ export default function NotificationMenu() {
             slotProps={{ paper: { sx: { width: 400, maxWidth: 'calc(100vw - 24px)', maxHeight: 520 } } }}>
         <Box sx={{ px: 1.5, pt: 0.75, pb: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <Typography variant="h6" component="h2">Thông báo</Typography>
-          <Button size="small" startIcon={<CheckCheck size={16} />} disabled={unread === 0}
-                  onClick={() => action.mutate(null)}>
-            Đánh dấu đã đọc
-          </Button>
+          <Box sx={{ display: 'flex', alignItems: 'center' }}>
+            <Button size="small" startIcon={<CheckCheck size={16} />} disabled={unread === 0}
+                    onClick={() => action.mutate(null)}>
+              Đánh dấu đã đọc
+            </Button>
+            <Tooltip title="Cài đặt thông báo">
+              <IconButton size="small" aria-label="Cài đặt thông báo"
+                          onClick={() => { setAnchor(null); navigate('/settings?section=notifications'); }}>
+                <Settings size={17} />
+              </IconButton>
+            </Tooltip>
+          </Box>
         </Box>
 
         {list.isLoading && <LoadingState compact />}
@@ -85,11 +102,18 @@ export default function NotificationMenu() {
             </Avatar>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               {/* The backend's text starts with the action ("đã thích bài viết của bạn"), so put the actor's name first */}
+              {/* Unread likes / comments / shares / follows on the same target are merged into one row */}
               <Typography variant="body2" sx={{ color: 'text.primary', fontWeight: n.read ? 400 : 500, overflowWrap: 'anywhere' }}>
-                {n.actor ? <><Box component="b" sx={{ color: 'secondary.main', fontWeight: 700 }}>{n.actor.fullName}</Box> {n.content}</> : n.content}
+                {n.actor ? (
+                  <>
+                    <Box component="b" sx={{ color: 'secondary.main', fontWeight: 700 }}>{n.actor.fullName}</Box>
+                    {n.actorCount > 1 && <> và <b>{n.actorCount - 1} người khác</b></>}
+                    {' '}{stripMarkup(n.content)}
+                  </>
+                ) : stripMarkup(n.content)}
               </Typography>
               <Typography variant="caption" sx={{ color: n.read ? 'text.secondary' : 'primary.dark', fontWeight: n.read ? 400 : 600 }}>
-                {formatRelative(n.createdAt)}
+                <RelativeTime value={n.createdAt} />
               </Typography>
             </Box>
             {!n.read && (
@@ -108,7 +132,9 @@ export default function NotificationMenu() {
         )}
       </Menu>
 
-      <ReportedContentDialog reportId={reportId} onClose={() => setReportId(null)} />
+      <LoadOnOpen open={reportId != null}>
+        <ReportedContentDialog reportId={reportId} onClose={() => setReportId(null)} />
+      </LoadOnOpen>
     </>
   );
 }

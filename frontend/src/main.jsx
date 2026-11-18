@@ -12,6 +12,10 @@ import { RealtimeProvider } from './realtime/RealtimeProvider';
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      // Data is fresh for 30 s: going back to a page or refocusing the tab shows it instantly instead of
+      // refetching every list on screen. Changes still appear at once, because every mutation and every
+      // realtime event invalidates the queries it affects.
+      staleTime: 30_000,
       retry: (failureCount, error) => {
         const status = error?.response?.status;
         return !(status >= 400 && status < 500) && failureCount < 3;

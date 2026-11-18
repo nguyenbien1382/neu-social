@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { chatApi } from '../api/chatApi';
@@ -10,10 +11,10 @@ const usePolling = () => (useRealtime().connected ? false : 5000);
  * My conversations, 20 at a time. `data` is the flat list (deduplicated: a chat that moves to the top
  * between two page loads could show up twice); fetchNextPage / hasNextPage load the rest.
  */
-export const useConversations = () =>
+export const useConversations = (requests = false) =>
   useInfiniteQuery({
-    queryKey: ['conversations', 'list'],
-    queryFn: ({ pageParam }) => chatApi.list(pageParam),
+    queryKey: ['conversations', 'list', requests],
+    queryFn: ({ pageParam }) => chatApi.list(pageParam, requests),
     initialPageParam: 0,
     getNextPageParam: (last) => (last.hasNext ? last.page + 1 : undefined),
     select: (data) => {
@@ -25,6 +26,44 @@ export const useConversations = () =>
 
 export const useUnreadConversations = () =>
   useQuery({ queryKey: ['conversations', 'unread'], queryFn: chatApi.unreadCount, refetchInterval: usePolling() });
+
+/** Message requests waiting for me ("Tin nhắn chờ"); they don't count toward the unread badge */
+export const useRequestCount = () =>
+  useQuery({ queryKey: ['conversations', 'requestCount'], queryFn: chatApi.requestCount, refetchInterval: usePolling() });
+
+/** [{ user, lastReadAt }] for the other members; refreshed by READ events */
+export const useReads = (id) =>
+  useQuery({ queryKey: ['conversations', 'reads', id], queryFn: () => chatApi.reads(id), enabled: !!id });
+
+/** Text search inside one conversation (at least 2 characters, accents ignored) */
+export const useMessageSearch = (id, q) =>
+  useInfiniteQuery({
+    queryKey: ['messageSearch', id, q],
+    queryFn: ({ pageParam }) => chatApi.search(id, q, pageParam),
+    initialPageParam: null,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled: !!id && q.length >= 2,
+  });
+
+/** accept or decline a message request */
+export function useMessageRequest(id) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (accept) => (accept ? chatApi.acceptRequest(id) : chatApi.declineRequest(id)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['conversations'] }),
+  });
+}
+
+/** Returns a function to call on every keystroke; it tells the server at most every 3 s. */
+export function useTypingNotifier(id) {
+  const lastSent = useRef(0);
+  return () => {
+    const now = Date.now();
+    if (now - lastSent.current < 3000) return;
+    lastSent.current = now;
+    chatApi.typing(id).catch(() => {});
+  };
+}
 
 export const useConversation = (id) =>
   useQuery({
@@ -62,6 +101,7 @@ export const usePinnedMessages = (id) =>
   useQuery({ queryKey: ['conversations', 'pins', id], queryFn: () => chatApi.pins(id), enabled: !!id });
 
 const MESSAGE_ACTIONS = {
+  edit: ({ messageId, content }) => chatApi.edit(messageId, content),
   recall: ({ messageId }) => chatApi.recall(messageId),
   hide: ({ messageId }) => chatApi.hide(messageId),
   pin: ({ messageId }) => chatApi.pin(messageId),

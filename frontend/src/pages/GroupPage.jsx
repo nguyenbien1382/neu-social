@@ -1,14 +1,18 @@
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Link as RouterLink, useParams, useSearchParams } from 'react-router-dom';
 import { Alert, Avatar, Badge, Box, Chip, Paper, Stack, Tab, Tabs, Typography } from '@mui/material';
 import { BookOpen, CalendarDays, Globe, GraduationCap, Lock, SearchX, Users } from 'lucide-react';
-import { useGroup, useGroupPosts } from '../hooks/useGroups';
+import { useGroup, useGroupPinned, useGroupPosts } from '../hooks/useGroups';
 import ComposerTrigger from '../components/post/ComposerTrigger';
+import PostCard from '../components/post/PostCard';
 import PostList from '../components/post/PostList';
 import GroupActions from '../components/group/GroupActions';
 import GroupMembersTab from '../components/group/GroupMembersTab';
 import GroupRequestsTab from '../components/group/GroupRequestsTab';
 import GroupDocumentsTab from '../components/group/GroupDocumentsTab';
+import GroupDeadlinesTab from '../components/group/GroupDeadlinesTab';
+import GroupBansTab from '../components/group/GroupBansTab';
 import { EmptyState, LoadingState } from '../components/ui/States';
+import PageTitle from '../components/ui/PageTitle';
 import { PRIVACY_LABEL } from '../utils/format';
 
 export default function GroupPage() {
@@ -16,6 +20,7 @@ export default function GroupPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: group, isLoading, isError } = useGroup(id);
   const posts = useGroupPosts(id, Boolean(group?.canViewContent));
+  const { data: pinned = [] } = useGroupPinned(id, Boolean(group?.canViewContent));
 
   if (isLoading) return <LoadingState />;
   if (isError || !group) {
@@ -26,13 +31,16 @@ export default function GroupPage() {
     );
   }
 
-  const isOwner = group.myRole === 'OWNER';
-  const tabs = ['posts', 'members', 'documents', ...(isOwner ? ['requests'] : [])];
+  // Owner and moderators handle join requests and bans
+  const canModerate = Boolean(group.canModerate);
+  const tabs = ['posts', 'members', 'documents', 'deadlines', ...(canModerate ? ['requests', 'bans'] : [])];
   const tab = tabs.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'posts';
   const PrivacyIcon = group.privacy === 'PUBLIC' ? Globe : Lock;
+  const pinnedIds = new Set(pinned.map((p) => p.id));
 
   return (
     <Box sx={{ maxWidth: 900, mx: 'auto' }}>
+      <PageTitle>{group.name}</PageTitle>
       <Paper sx={{ overflow: 'hidden' }}>
         {/* Cover: sage, so a group never looks like a person's profile (navy) */}
         <Box aria-hidden sx={{ height: { xs: 84, sm: 112 }, position: 'relative', overflow: 'hidden',
@@ -73,7 +81,7 @@ export default function GroupPage() {
             <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, mt: 2 }}>
               {group.course && (
                 <Chip size="small" icon={<BookOpen size={14} />} label={`${group.course.code} - ${group.course.name}`}
-                      sx={{ maxWidth: '100%' }} />
+                      clickable component={RouterLink} to={`/courses/${group.course.id}`} sx={{ maxWidth: '100%' }} />
               )}
               {group.major && <Chip size="small" icon={<GraduationCap size={14} />} label={group.major.name} sx={{ maxWidth: '100%' }} />}
               {group.cohort && <Chip size="small" icon={<CalendarDays size={14} />} label={`Khóa ${group.cohort}`} />}
@@ -91,13 +99,15 @@ export default function GroupPage() {
             <Tab value="posts" label="Bài viết" />
             <Tab value="members" label="Thành viên" />
             <Tab value="documents" label="Tài liệu" />
-            {isOwner && (
+            <Tab value="deadlines" label="Hạn nộp" />
+            {canModerate && (
               <Tab value="requests" label={
                 <Badge badgeContent={group.pendingCount} color="error" sx={{ pr: group.pendingCount ? 1.75 : 0 }}>
                   Yêu cầu
                 </Badge>
               } />
             )}
+            {canModerate && <Tab value="bans" label="Đã cấm" />}
           </Tabs>
         )}
       </Paper>
@@ -111,12 +121,17 @@ export default function GroupPage() {
           {tab === 'posts' && (
             <Stack spacing={2} sx={{ maxWidth: 680, mx: 'auto' }}>
               {group.myStatus === 'JOINED' && <ComposerTrigger groupId={group.id} />}
-              <PostList query={posts} hideGroup emptyText="Nhóm chưa có bài viết nào." />
+              {/* Pinned announcements first (at most 3), then everything else without repeating them */}
+              {pinned.map((post) => <PostCard key={`pinned-${post.id}`} post={post} hideGroup />)}
+              <PostList query={posts} hideGroup emptyText="Nhóm chưa có bài viết nào."
+                        exclude={pinnedIds.size ? pinnedIds : undefined} />
             </Stack>
           )}
           {tab === 'members' && <Paper sx={{ overflow: 'hidden' }}><GroupMembersTab group={group} /></Paper>}
           {tab === 'documents' && <Paper sx={{ overflow: 'hidden' }}><GroupDocumentsTab group={group} /></Paper>}
+          {tab === 'deadlines' && <Paper sx={{ overflow: 'hidden' }}><GroupDeadlinesTab group={group} /></Paper>}
           {tab === 'requests' && <Paper sx={{ overflow: 'hidden' }}><GroupRequestsTab group={group} /></Paper>}
+          {tab === 'bans' && <Paper sx={{ overflow: 'hidden' }}><GroupBansTab group={group} /></Paper>}
         </Box>
       )}
     </Box>

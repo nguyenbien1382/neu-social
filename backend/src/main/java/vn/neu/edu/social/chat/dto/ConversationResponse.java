@@ -8,4 +8,6 @@ public record ConversationResponse(Long id, String type, String name, String ava
                                    UserCard otherUser,          // DIRECT only
                                    int memberCount, String myRole, boolean muted,
                                    long unreadCount, MessagePreview lastMessage,
-                                   List<UserCard> memberPreviews) {}   // GROUP: up to 3 other members, for a default avatar
+                                   List<UserCard> memberPreviews,     // GROUP: up to 3 other members, for a default avatar
+                                   boolean requestPending,             // a message request I received and have not accepted yet (receiver only)
+                                   boolean requestedByMe) {}           // DIRECT: I sent a request the other side has not accepted yet

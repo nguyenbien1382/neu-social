@@ -1,22 +1,47 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { Client } from '@stomp/stompjs';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '../api/axios';
 import { tokenStorage } from '../utils/tokenStorage';
 import { useAuth } from '../context/AuthContext';
 
+const TYPING_MS = 4000;          // how long "X đang nhập..." stays after the last TYPING event
+
+// Two contexts on purpose: typing changes several times a second while someone types, and only the open
+// chat cares. Keeping it apart from `connected` means the layout, the bell and the chat list don't
+// re-render on every keystroke of the other person.
 const RealtimeContext = createContext({ connected: false });
+const TypingContext = createContext({});
 // eslint-disable-next-line react-refresh/only-export-components
 export const useRealtime = () => useContext(RealtimeContext);
+
+const NOBODY = [];
+/** Names of the people typing in a conversation right now (never the current user). */
+// eslint-disable-next-line react-refresh/only-export-components
+export function useTypingNames(conversationId) {
+  const typing = useContext(TypingContext)[conversationId];
+  return useMemo(() => (typing ? Object.values(typing) : NOBODY), [typing]);
+}
 
 export function RealtimeProvider({ children }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [connected, setConnected] = useState(false);
+  // { [conversationId]: { [accountId]: name } }
+  const [typing, setTyping] = useState({});
   const userId = user?.id;
 
   useEffect(() => {
     if (!userId) return undefined;
+    const timers = new Map();          // `${conversationId}:${accountId}` -> timeout that clears the entry
+
+    const stopTyping = (conversationId, accountId) =>
+      setTyping((cur) => {
+        if (!cur[conversationId]?.[accountId]) return cur;
+        const rest = { ...cur[conversationId] };
+        delete rest[accountId];
+        return { ...cur, [conversationId]: rest };
+      });
 
     const refreshAll = () => {
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
@@ -25,13 +50,29 @@ export function RealtimeProvider({ children }) {
     };
 
     const handle = (event) => {
-      if (event.type === 'NOTIFICATION') {
+      const { type, conversationId, accountId } = event;
+      if (type === 'NOTIFICATION') {
         queryClient.invalidateQueries({ queryKey: ['notifications'] });
         return;
       }
+      // Typing only shows a line under the messages: nothing to refetch
+      if (type === 'TYPING') {
+        if (accountId === userId) return;
+        setTyping((cur) => ({ ...cur, [conversationId]: { ...cur[conversationId], [accountId]: event.name } }));
+        const key = `${conversationId}:${accountId}`;
+        clearTimeout(timers.get(key));
+        timers.set(key, setTimeout(() => { timers.delete(key); stopTyping(conversationId, accountId); }, TYPING_MS));
+        return;
+      }
+      if (type === 'READ') {
+        queryClient.invalidateQueries({ queryKey: ['conversations', 'reads', conversationId] });
+        return;
+      }
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
-      if (event.type === 'MESSAGE') {
-        queryClient.invalidateQueries({ queryKey: ['messages', event.conversationId] });
+      if (type === 'MESSAGE') {
+        // A new message ends that person's typing line straight away
+        if (accountId != null) stopTyping(conversationId, accountId);
+        queryClient.invalidateQueries({ queryKey: ['messages', conversationId] });
       }
     };
 
@@ -58,10 +99,17 @@ export function RealtimeProvider({ children }) {
 
     client.activate();
     return () => {
+      timers.forEach(clearTimeout);
       setConnected(false);
+      setTyping({});
       client.deactivate();
     };
   }, [userId, queryClient]);
 
-  return <RealtimeContext.Provider value={{ connected }}>{children}</RealtimeContext.Provider>;
+  const value = useMemo(() => ({ connected }), [connected]);
+  return (
+    <RealtimeContext.Provider value={value}>
+      <TypingContext.Provider value={typing}>{children}</TypingContext.Provider>
+    </RealtimeContext.Provider>
+  );
 }

@@ -17,6 +17,7 @@ import vn.neu.edu.social.admin.dto.AdminLogItem;
 import vn.neu.edu.social.admin.dto.AdminPostItem;
 import vn.neu.edu.social.admin.dto.DashboardResponse;
 import vn.neu.edu.social.admin.dto.NoteRequest;
+import vn.neu.edu.social.admin.dto.SuspendRequest;
 import vn.neu.edu.social.admin.service.AdminQueryService;
 import vn.neu.edu.social.admin.service.ModerationService;
 import vn.neu.edu.social.auth.entity.AccountStatus;
@@ -66,6 +67,28 @@ public class AdminController {
     public ApiResponse<Void> unlockAccount(@AuthenticationPrincipal AuthUser admin, @PathVariable Long id,
                                            @Valid @RequestBody NoteRequest req) {
         moderation.unlockAccount(admin, id, req.note());
+        return ApiResponse.ok(null);
+    }
+
+    /** Temporary lock for 1–365 days; the account opens again by itself afterwards. */
+    @PostMapping("/accounts/{id}/suspend")
+    public ApiResponse<Void> suspend(@AuthenticationPrincipal AuthUser admin, @PathVariable Long id,
+                                     @Valid @RequestBody SuspendRequest req) {
+        moderation.suspendAccount(admin, id, req.note(), req.days(), null);
+        return ApiResponse.ok(null);
+    }
+
+    @PostMapping("/messages/{id}/hide")
+    public ApiResponse<Void> hideMessage(@AuthenticationPrincipal AuthUser admin, @PathVariable Long id,
+                                         @Valid @RequestBody NoteRequest req) {
+        moderation.hideMessage(admin, id, req.note(), null);
+        return ApiResponse.ok(null);
+    }
+
+    @PostMapping("/messages/{id}/unhide")
+    public ApiResponse<Void> unhideMessage(@AuthenticationPrincipal AuthUser admin, @PathVariable Long id,
+                                           @Valid @RequestBody NoteRequest req) {
+        moderation.unhideMessage(admin, id, req.note());
         return ApiResponse.ok(null);
     }
 

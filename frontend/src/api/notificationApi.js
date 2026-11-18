@@ -6,4 +6,6 @@ export const notificationApi = {
   unreadCount: () => api.get('/notifications/unread-count').then(unwrap),
   markRead: (id) => api.post(`/notifications/${id}/read`).then(unwrap),
   markAllRead: () => api.post('/notifications/read-all').then(unwrap),
+  settings: () => api.get('/notifications/settings').then(unwrap),               // [{ type, enabled }]
+  updateSettings: (changes) => api.put('/notifications/settings', changes).then(unwrap),
 };

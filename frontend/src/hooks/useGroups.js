@@ -41,25 +41,63 @@ export const useGroupRequests = (groupId) =>
 export const useGroupDocuments = (groupId) =>
   useUserList(['groupDocuments', Number(groupId)], (page) => groupApi.documents(groupId, page));
 
+export const useGroupBans = (groupId, enabled = true) =>
+  useUserList(['groupBans', Number(groupId)], (page) => groupApi.bans(groupId, page), enabled);
+
+/** Friends with their status for this group: CAN_INVITE, MEMBER, PENDING, INVITED, BANNED, NOT_FRIEND */
+export const useInviteCandidates = (groupId, enabled) =>
+  useQuery({ queryKey: ['groupInviteCandidates', Number(groupId)], queryFn: () => groupApi.inviteCandidates(groupId), enabled });
+
+/** Groups I was invited to: pages of [{ group, invitedAt }] */
+export const useMyGroupInvites = () =>
+  useUserList(['groups', 'invites'], (page) => groupApi.myInvites(page));
+
+export const useSuggestedGroups = (size = 6) =>
+  useQuery({ queryKey: ['groups', 'suggested', size], queryFn: () => groupApi.suggested(size), staleTime: 60_000 });
+
+export const useGroupPinned = (groupId, enabled) =>
+  useQuery({ queryKey: ['groupPinned', Number(groupId)], queryFn: () => groupApi.pinned(groupId), enabled });
+
+export const useGroupDeadlines = (groupId, past = false) =>
+  useQuery({ queryKey: ['groupDeadlines', Number(groupId), past], queryFn: () => groupApi.deadlines(groupId, past) });
+
+/** My deadlines across all my groups, next 30 days */
+export const useUpcomingDeadlines = () =>
+  useQuery({ queryKey: ['groupDeadlines', 'upcoming'], queryFn: groupApi.upcomingDeadlines, staleTime: 60_000 });
+
 const ACTIONS = {
   join: (id) => groupApi.join(id),
   leave: (id) => groupApi.leave(id),
   remove: (id) => groupApi.remove(id),
-  approve: (id, accountId) => groupApi.approve(id, accountId),
-  reject: (id, accountId) => groupApi.reject(id, accountId),
-  removeMember: (id, accountId) => groupApi.removeMember(id, accountId),
-  transferOwner: (id, accountId) => groupApi.transferOwner(id, accountId),
+  approve: (id, { accountId }) => groupApi.approve(id, accountId),
+  reject: (id, { accountId }) => groupApi.reject(id, accountId),
+  removeMember: (id, { accountId, ban, reason }) => groupApi.removeMember(id, accountId, { ban, reason }),
+  transferOwner: (id, { accountId }) => groupApi.transferOwner(id, accountId),
+  setRole: (id, { accountId, role }) => groupApi.setRole(id, accountId, role),
+  ban: (id, { accountId, reason }) => groupApi.ban(id, accountId, reason),
+  unban: (id, { accountId }) => groupApi.unban(id, accountId),
+  invite: (id, { accountIds }) => groupApi.invite(id, accountIds),
+  acceptInvite: (id) => groupApi.acceptInvite(id),
+  declineInvite: (id) => groupApi.declineInvite(id),
+  createDeadline: (id, { body }) => groupApi.createDeadline(id, body),
+  deleteDeadline: (id, { deadlineId }) => groupApi.deleteDeadline(id, deadlineId),
 };
 
-/** action.mutate({ action: 'join' }) or action.mutate({ action: 'approve', accountId }) */
+const GROUP_KEYS = ['group', 'groupMembers', 'groupRequests', 'groupPosts', 'groupDocuments', 'groupBans',
+  'groupInviteCandidates', 'groupPinned', 'groupDeadlines'];
+
+/**
+ * action.mutate({ action: 'join' }), action.mutate({ action: 'approve', accountId }),
+ * action.mutate({ action: 'removeMember', accountId, ban: true, reason }) ...
+ */
 export function useGroupAction(groupId) {
   const queryClient = useQueryClient();
   const id = Number(groupId);
   return useMutation({
-    mutationFn: ({ action, accountId }) => ACTIONS[action](id, accountId),
+    mutationFn: ({ action, ...args }) => ACTIONS[action](id, args),
     onSettled: () => {
-      ['group', 'groupMembers', 'groupRequests', 'groupPosts', 'groupDocuments'].forEach((key) =>
-        queryClient.invalidateQueries({ queryKey: [key, id] }));
+      GROUP_KEYS.forEach((key) => queryClient.invalidateQueries({ queryKey: [key, id] }));
+      queryClient.invalidateQueries({ queryKey: ['groupDeadlines', 'upcoming'] });
       queryClient.invalidateQueries({ queryKey: ['groups'] });
       queryClient.invalidateQueries({ queryKey: ['feed'] });
     },

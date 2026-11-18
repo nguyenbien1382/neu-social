@@ -4,6 +4,7 @@ import { MessagesSquare } from 'lucide-react';
 import ConversationList from '../components/chat/ConversationList';
 import ChatWindow from '../components/chat/ChatWindow';
 import { EmptyState } from '../components/ui/States';
+import PageTitle from '../components/ui/PageTitle';
 
 export default function ChatPage() {
   const { id } = useParams();
@@ -15,6 +16,8 @@ export default function ChatPage() {
                  height: { xs: 'calc(100dvh - 64px - 60px - 32px - env(safe-area-inset-bottom))',
                            md: 'calc(100dvh - 64px - 48px)' },
                  minHeight: 420 }}>
+      {/* With a conversation open, ChatWindow sets the title to its name instead */}
+      {!conversationId && <PageTitle>Tin nhắn</PageTitle>}
       {/* Phones show one pane at a time: the list, or the open conversation (which has a back button) */}
       <Box sx={{ display: { xs: conversationId ? 'none' : 'block', md: 'block' },
                  width: { xs: '100%', md: 320 }, borderRight: { md: 1 }, borderColor: { md: 'divider' },

@@ -30,4 +30,10 @@ export const socialApi = {
   incoming: list('/friends/requests/incoming'),
   outgoing: list('/friends/requests/outgoing'),
   blocks: list('/users/me/blocks'),
+
+  // Someone else's lists (403 when their profile is restricted). kind = friends | followers | following | mutual-friends
+  userList: (userId, kind, page = 0) =>
+    api.get(`/users/${userId}/${kind}`, { params: { page, size: 20 } }).then(unwrap),
+  // [{ user, mutualFriends, reason }]
+  suggestions: (size = 5) => api.get('/users/suggestions', { params: { size } }).then(unwrap),
 };

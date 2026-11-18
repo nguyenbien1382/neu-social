@@ -5,7 +5,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import vn.neu.edu.social.auth.security.AuthUser;
+import vn.neu.edu.social.chat.dto.EditMessageRequest;
 import vn.neu.edu.social.chat.dto.ForwardRequest;
+import vn.neu.edu.social.chat.dto.MessageResponse;
 import vn.neu.edu.social.chat.dto.ReactRequest;
 import vn.neu.edu.social.chat.service.MessageActionService;
 import vn.neu.edu.social.chat.service.MessageService;
@@ -19,6 +21,12 @@ public class MessageController {
 
     private final MessageActionService actionService;
     private final MessageService messageService;
+
+    @PutMapping("/{id:\\d+}")
+    public ApiResponse<MessageResponse> edit(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
+                                             @Valid @RequestBody EditMessageRequest req) {
+        return ApiResponse.ok(messageService.edit(me, id, req.content()));
+    }
 
     @PostMapping("/{id:\\d+}/recall")
     public ApiResponse<Void> recall(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {

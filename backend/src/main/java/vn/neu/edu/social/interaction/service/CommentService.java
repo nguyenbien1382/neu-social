@@ -30,10 +30,21 @@ import vn.neu.edu.social.social.repository.BlockRepository;
 import vn.neu.edu.social.social.service.SocialGuard;
 import vn.neu.edu.social.social.service.UserCardMapper;
 
+import vn.neu.edu.social.interaction.dto.CommentLikeResponse;
+import vn.neu.edu.social.interaction.entity.CommentLike;
+import vn.neu.edu.social.interaction.repository.CommentLikeRepository;
+import vn.neu.edu.social.post.entity.PostStatus;
+import vn.neu.edu.social.post.entity.PostType;
+import vn.neu.edu.social.post.service.PostTextService;
+import vn.neu.edu.social.post.service.TextEntities;
+
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -59,6 +70,8 @@ public class CommentService {
     private final FileStorageService fileStorageService;
     private final StoredFileRepository fileRepository;
     private final GroupAccessChecker groupAccessChecker;
+    private final CommentLikeRepository commentLikeRepository;
+    private final PostTextService textService;
 
     // ---------- UC06 main flow and flow 3.3 ----------
 
@@ -100,30 +113,66 @@ public class CommentService {
 
         // Step 8 and flow 3.3: notify the person replied to, and the post owner (once each)
         String preview = preview(c.getContent());
+        List<Long> notified = new ArrayList<>();
         if (parent != null) {
             notifyComment(me, c.isAnonymous(), NotificationType.REPLY, parent.getAuthorId(), postId,
-                    "đã trả lời bình luận của bạn: " + preview);
+                    "đã trả lời bình luận của bạn: " + preview, null);
+            notified.add(parent.getAuthorId());
         }
         if (parent == null || !parent.getAuthorId().equals(post.getAuthorId())) {
             notifyComment(me, c.isAnonymous(), NotificationType.COMMENT, post.getAuthorId(), postId,
-                    "đã bình luận về bài viết của bạn: " + preview);
+                    "đã bình luận về bài viết của bạn: " + preview, "đã bình luận về bài viết của bạn");
+            notified.add(post.getAuthorId());
         }
+        textService.afterCommentSaved(me, post, c.getContent(), null, c.isAnonymous(), notified);
         return toResponses(List.of(c), me, post, Map.of()).get(0);
     }
 
     /**
      * An anonymous comment must not name its author in the notification, and with no actor
      * NotificationService can no longer skip "notify yourself", so that check is done here.
+     * groupedAction (may be null) is the text once several people commented.
      */
     private void notifyComment(AuthUser me, boolean anonymous, NotificationType type, Long recipientId,
-                               Long postId, String action) {
+                               Long postId, String action, String groupedAction) {
         if (recipientId.equals(me.id())) return;
         if (anonymous) {
             notificationService.notify(recipientId, null, type, "POST", postId,
                     "Một thành viên ẩn danh " + action);
         } else {
-            notificationService.notify(recipientId, me.id(), type, "POST", postId, action);
+            notificationService.notify(recipientId, me.id(), type, "POST", postId, action,
+                    groupedAction == null ? action : groupedAction);
         }
+    }
+
+    // ---------- likes ----------
+
+    @Transactional
+    public CommentLikeResponse like(AuthUser me, Long commentId) {
+        socialGuard.requireActive(me.id());
+        Comment c = requireVisible(commentId);
+        postLookup.requireViewable(me, c.getPostId());
+        if (!c.isAnonymous() && socialGuard.isBlocked(me.id(), c.getAuthorId())) {
+            throw notFound();
+        }
+        CommentLike.Id id = new CommentLike.Id(commentId, me.id());
+        if (!commentLikeRepository.existsById(id)) {
+            commentLikeRepository.save(new CommentLike(commentId, me.id()));
+            notificationService.notify(c.getAuthorId(), me.id(), NotificationType.LIKE, "COMMENT", commentId,
+                    "đã thích bình luận của bạn: " + preview(c.getContent()), "đã thích bình luận của bạn");
+        }
+        return new CommentLikeResponse(true, commentLikeRepository.countByIdCommentId(commentId));
+    }
+
+    @Transactional
+    public CommentLikeResponse unlike(AuthUser me, Long commentId) {
+        Comment c = commentRepository.findById(commentId).orElseThrow(this::notFound);
+        CommentLike.Id id = new CommentLike.Id(commentId, me.id());
+        if (commentLikeRepository.existsById(id)) {
+            commentLikeRepository.deleteById(id);
+            notificationService.remove(c.getAuthorId(), me.id(), NotificationType.LIKE, "COMMENT", commentId);
+        }
+        return new CommentLikeResponse(false, commentLikeRepository.countByIdCommentId(commentId));
     }
 
     // ---------- reading ----------
@@ -165,8 +214,10 @@ public class CommentService {
         if (content == null && c.getImageFileId() == null) {
             throw bad("Bình luận cần có nội dung hoặc hình ảnh");
         }
+        String oldContent = c.getContent();
         c.setContent(content);
         c.setUpdatedAt(LocalDateTime.now());
+        textService.afterCommentSaved(me, post, content, oldContent, c.isAnonymous(), List.of());
 
         long replies = commentRepository.countByParentIdAndStatus(c.getId(), CommentStatus.VISIBLE);
         return toResponses(List.of(c), me, post, Map.of(c.getId(), replies)).get(0);
@@ -176,11 +227,11 @@ public class CommentService {
     public void delete(AuthUser me, Long commentId) {
         Comment c = requireVisible(commentId);
         Post post = postLookup.requireViewable(me, c.getPostId());
-        // Same people who may delete the post: its author, the group owner (decision 5), or an admin
+        // Same people who may delete the post: its author, the group owner or a moderator (decision 5), or an admin
         boolean allowed = c.getAuthorId().equals(me.id())
                 || post.getAuthorId().equals(me.id())
                 || me.role() == AccountRole.ADMIN
-                || isGroupOwner(me, post);
+                || isGroupModerator(me, post);
         if (!allowed) {
             throw forbidden();
         }
@@ -213,13 +264,20 @@ public class CommentService {
         Map<Long, UserCard> authors = userCards.load(
                 comments.stream().map(Comment::getAuthorId).collect(Collectors.toSet()));
         boolean admin = me.role() == AccountRole.ADMIN;
-        // The author, the post owner, the group owner and admins may delete (see delete())
-        boolean moderator = post.getAuthorId().equals(me.id()) || admin || isGroupOwner(me, post);
+        // The author, the post owner, the group owner or moderators and admins may delete (see delete())
+        boolean moderator = post.getAuthorId().equals(me.id()) || admin || isGroupModerator(me, post);
+        boolean asker = post.getPostType() == PostType.QUESTION && post.getAuthorId().equals(me.id())
+                && post.getStatus() == PostStatus.VISIBLE;
 
         // One query for all the pictures on this page
         Map<Long, StoredFile> images = fileRepository.findAllById(
                         comments.stream().map(Comment::getImageFileId).filter(Objects::nonNull).collect(Collectors.toSet()))
                 .stream().collect(Collectors.toMap(StoredFile::getId, f -> f));
+        List<Long> ids = comments.stream().map(Comment::getId).toList();
+        Map<Long, Long> likes = ids.isEmpty() ? Map.of()
+                : commentLikeRepository.countByCommentIds(ids).stream()
+                        .collect(Collectors.toMap(IdCount::getId, IdCount::getTotal));
+        Set<Long> liked = ids.isEmpty() ? Set.of() : new HashSet<>(commentLikeRepository.findLikedCommentIds(me.id(), ids));
 
         return comments.stream()
                 .filter(c -> c.isAnonymous() || authors.containsKey(c.getAuthorId()))   // hides locked authors
@@ -233,13 +291,16 @@ public class CommentService {
                                     img.getSize(), fileStorageService.publicUrl(img));
                     return new CommentResponse(c.getId(), c.getPostId(), c.getParentId(),
                             author, c.isAnonymous(), c.getContent(), image, c.getCreatedAt(), c.getUpdatedAt(),
-                            replyCounts.getOrDefault(c.getId(), 0L), mine, mine || moderator);
+                            replyCounts.getOrDefault(c.getId(), 0L), mine, mine || moderator,
+                            likes.getOrDefault(c.getId(), 0L), liked.contains(c.getId()),
+                            c.getId().equals(post.getAcceptedCommentId()),
+                            asker && !mine);
                 })
                 .toList();
     }
 
-    private boolean isGroupOwner(AuthUser me, Post post) {
-        return post.getGroupId() != null && groupAccessChecker.isOwner(me.id(), post.getGroupId());
+    private boolean isGroupModerator(AuthUser me, Post post) {
+        return post.getGroupId() != null && groupAccessChecker.isModerator(me.id(), post.getGroupId());
     }
 
     private List<Long> excludedAuthors(AuthUser me) {
@@ -270,7 +331,7 @@ public class CommentService {
 
     private String preview(String text) {
         if (text == null) return "\"[Hình ảnh]\"";                 // image-only comment
-        String oneLine = text.replaceAll("\\s+", " ");
+        String oneLine = TextEntities.plain(text).replaceAll("\\s+", " ");
         return "\"" + (oneLine.length() > 50 ? oneLine.substring(0, 50) + "..." : oneLine) + "\"";
     }
 

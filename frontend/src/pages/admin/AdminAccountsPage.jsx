@@ -12,9 +12,24 @@ import PageHeader from '../../components/ui/PageHeader';
 
 const ACTIONS = {
   lock: { title: 'Khóa tài khoản', required: true },
+  suspend: { title: 'Tạm khóa tài khoản', required: true, days: true },
   unlock: { title: 'Mở khóa tài khoản', required: false },
   warn: { title: 'Cảnh cáo người dùng', required: true },
 };
+
+const until = (value) =>
+  new Date(value).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
+
+/** A suspended account is LOCKED with a lockedUntil date */
+function StatusChip({ account }) {
+  if (account.status === 'LOCKED' && account.lockedUntil) {
+    return <Chip size="small" color="warning" label={`Tạm khóa đến ${until(account.lockedUntil)}`} />;
+  }
+  return (
+    <Chip size="small" label={STATE_LABEL[account.status] ?? account.status}
+          color={account.status === 'LOCKED' ? 'error' : account.status === 'ACTIVE' ? 'success' : 'default'} />
+  );
+}
 
 export default function AdminAccountsPage() {
   const [text, setText] = useState('');
@@ -27,21 +42,22 @@ export default function AdminAccountsPage() {
   const { data } = useAdminList('accounts', params, page);
   const moderate = useModerate();
 
-  const run = (note) => {
-    moderate.mutate({ target: 'accounts', id: pending.id, action: pending.action, note });
+  const run = (note, extra) => {
+    moderate.mutate({ target: 'accounts', id: pending.id, action: pending.action, note, ...extra });
     setPending(null);
   };
 
   return (
     <>
-      <PageHeader title="Tài khoản" subtitle="Tìm kiếm, cảnh cáo, khóa và mở khóa tài khoản người dùng." />
+      <PageHeader title="Tài khoản" subtitle="Tìm kiếm, cảnh cáo, tạm khóa, khóa và mở khóa tài khoản người dùng." />
       <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap', mb: 2 }}>
         <TextField size="small" label="Tên, email hoặc mã sinh viên" value={text} sx={{ width: 320, maxWidth: '100%' }}
                    onChange={(e) => { setText(e.target.value); setPage(0); }} />
         <TextField select size="small" label="Trạng thái" value={status} sx={{ minWidth: 180 }}
                    onChange={(e) => { setStatus(e.target.value); setPage(0); }}>
           <MenuItem value="">Tất cả</MenuItem>
-          {['ACTIVE', 'LOCKED', 'INACTIVE'].map((s) => <MenuItem key={s} value={s}>{STATE_LABEL[s]}</MenuItem>)}
+          {/* Deleted accounts only show up when asked for */}
+          {['ACTIVE', 'LOCKED', 'INACTIVE', 'DELETED'].map((s) => <MenuItem key={s} value={s}>{STATE_LABEL[s]}</MenuItem>)}
         </TextField>
       </Stack>
 
@@ -63,15 +79,15 @@ export default function AdminAccountsPage() {
                 </TableCell>
                 <TableCell>{a.email}</TableCell>
                 <TableCell>{a.studentCode ?? ''}</TableCell>
-                <TableCell>
-                  <Chip size="small" label={STATE_LABEL[a.status]}
-                        color={a.status === 'LOCKED' ? 'error' : a.status === 'ACTIVE' ? 'success' : 'default'} />
-                </TableCell>
+                <TableCell><StatusChip account={a} /></TableCell>
                 <TableCell>{new Date(a.createdAt).toLocaleDateString('vi-VN')}</TableCell>
-                <TableCell align="right">
+                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                   {a.status === 'ACTIVE' && (
                     <>
                       <Button size="small" onClick={() => setPending({ id: a.id, action: 'warn' })}>Cảnh cáo</Button>
+                      <Button size="small" color="warning" onClick={() => setPending({ id: a.id, action: 'suspend' })}>
+                        Tạm khóa
+                      </Button>
                       <Button size="small" color="error" onClick={() => setPending({ id: a.id, action: 'lock' })}>Khóa</Button>
                     </>
                   )}

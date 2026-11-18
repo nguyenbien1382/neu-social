@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Autocomplete, Box, Button, Grid, Paper, Skeleton, Stack, Tab, Tabs, TextField } from '@mui/material';
-import { Plus, School } from 'lucide-react';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+import {
+  Autocomplete, Avatar, Badge, Box, Button, Grid, Link, Paper, Skeleton, Stack, Tab, Tabs, TextField, Typography,
+} from '@mui/material';
+import { MailOpen, Plus, School } from 'lucide-react';
 import PageHeader from '../components/ui/PageHeader';
 import { EmptyState, ErrorState } from '../components/ui/States';
-import { useDiscoverGroups, useMyGroups } from '../hooks/useGroups';
+import {
+  useDiscoverGroups, useGroupAction, useMyGroupInvites, useMyGroups, useSuggestedGroups,
+} from '../hooks/useGroups';
 import { useCourses } from '../hooks/usePosts';
 import { useMajors } from '../hooks/useProfile';
 import GroupCard from '../components/group/GroupCard';
@@ -14,6 +18,8 @@ export default function GroupsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get('tab') ?? 'discover';
   const [creating, setCreating] = useState(false);
+  const invites = useMyGroupInvites();
+  const inviteCount = invites.data?.pages[0]?.totalElements ?? 0;
 
   return (
     <Box sx={{ maxWidth: 1000, mx: 'auto' }}>
@@ -30,11 +36,15 @@ export default function GroupsPage() {
         <Tab value="discover" label="Khám phá" />
         <Tab value="joined" label="Nhóm của tôi" />
         <Tab value="pending" label="Đang chờ duyệt" />
+        <Tab value="invites" label={inviteCount > 0
+          ? <Badge color="error" badgeContent={inviteCount} sx={{ pr: 1.75 }}>Lời mời</Badge>
+          : 'Lời mời'} />
       </Tabs>
 
       {tab === 'discover' && <DiscoverTab />}
       {tab === 'joined' && <MyGroupsTab status="JOINED" empty="Bạn chưa tham gia nhóm nào." />}
       {tab === 'pending' && <MyGroupsTab status="PENDING" empty="Không có yêu cầu nào đang chờ duyệt." />}
+      {tab === 'invites' && <InvitesTab query={invites} />}
 
       <GroupFormDialog open={creating} onClose={() => setCreating(false)} />
     </Box>
@@ -63,9 +73,11 @@ function DiscoverTab() {
     cohort: cohort || undefined,
   };
   const query = useDiscoverGroups(filters);
+  const noFilter = !q && !courseId && !majorId && !cohort;
 
   return (
     <>
+      {noFilter && <SuggestedGroups />}
       <Paper sx={{ p: 2, mb: 2.5 }}>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
         <TextField fullWidth size="small" label="Tìm theo tên nhóm" value={text}
@@ -84,6 +96,72 @@ function DiscoverTab() {
       </Paper>
       <GroupGrid query={query} empty="Không tìm thấy nhóm phù hợp." />
     </>
+  );
+}
+
+/** A short row of groups the backend thinks fit you (same course, major, friends inside...) */
+function SuggestedGroups() {
+  const { data = [] } = useSuggestedGroups(3);
+  if (data.length === 0) return null;
+  return (
+    <Box sx={{ mb: 3 }}>
+      <Typography variant="subtitle1" component="h2" sx={{ mb: 1.25 }}>Gợi ý cho bạn</Typography>
+      <Grid container spacing={2}>
+        {data.map((g) => <Grid key={g.id} size={{ xs: 12, sm: 6, md: 4 }}><GroupCard group={g} /></Grid>)}
+      </Grid>
+      <Typography variant="subtitle1" component="h2" sx={{ mt: 3 }}>Tất cả nhóm</Typography>
+    </Box>
+  );
+}
+
+function InviteRow({ group, invitedAt }) {
+  const action = useGroupAction(group.id);
+  return (
+    <Paper sx={{ p: 1.5, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
+      <Avatar variant="rounded" src={group.avatarUrl ?? undefined} sx={{ width: 48, height: 48, borderRadius: 3 }}>
+        {group.name[0]}
+      </Avatar>
+      <Box sx={{ flex: '1 1 200px', minWidth: 0 }}>
+        <Link component={RouterLink} to={`/groups/${group.id}`} underline="hover"
+              sx={{ fontWeight: 600, color: 'secondary.main' }}>
+          {group.name}
+        </Link>
+        <Typography variant="body2" color="text.secondary">
+          {group.invitedBy ? `${group.invitedBy.fullName} đã mời bạn` : 'Bạn được mời tham gia'}
+          {invitedAt && ` · ${new Date(invitedAt).toLocaleDateString('vi-VN')}`} · {group.memberCount} thành viên
+        </Typography>
+      </Box>
+      <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
+        <Button size="small" variant="contained" disabled={action.isPending}
+                onClick={() => action.mutate({ action: 'acceptInvite' })}>
+          Tham gia
+        </Button>
+        <Button size="small" variant="outlined" disabled={action.isPending}
+                onClick={() => action.mutate({ action: 'declineInvite' })}>
+          Từ chối
+        </Button>
+      </Stack>
+    </Paper>
+  );
+}
+
+function InvitesTab({ query }) {
+  if (query.isLoading) return <Skeleton variant="rounded" height={80} />;
+  if (query.isError) return <Paper><ErrorState error={query.error} onRetry={() => query.refetch()} /></Paper>;
+  const items = query.data.pages.flatMap((p) => p.items);
+  if (items.length === 0) {
+    return <Paper><EmptyState icon={MailOpen} title="Không có lời mời nào"
+                              description="Khi bạn bè mời bạn vào một nhóm, lời mời sẽ xuất hiện ở đây." /></Paper>;
+  }
+  return (
+    <Stack spacing={1.5}>
+      {items.map(({ group, invitedAt }) => <InviteRow key={group.id} group={group} invitedAt={invitedAt} />)}
+      {query.hasNextPage && (
+        <Box sx={{ textAlign: 'center' }}>
+          <Button variant="outlined" onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>Xem thêm</Button>
+        </Box>
+      )}
+    </Stack>
   );
 }
 

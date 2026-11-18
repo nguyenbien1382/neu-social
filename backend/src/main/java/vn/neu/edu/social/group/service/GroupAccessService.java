@@ -46,6 +46,13 @@ public class GroupAccessService implements GroupAccessChecker {
                 .orElse(false);
     }
 
+    @Override
+    public boolean isModerator(Long accountId, Long groupId) {
+        return membership(accountId, groupId)
+                .map(m -> m.getStatus() == MemberStatus.JOINED && m.getRole().canModerate())
+                .orElse(false);
+    }
+
     public boolean isJoined(Long accountId, Long groupId) {
         return membership(accountId, groupId).map(m -> m.getStatus() == MemberStatus.JOINED).orElse(false);
     }

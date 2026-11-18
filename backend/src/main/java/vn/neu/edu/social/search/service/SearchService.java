@@ -120,7 +120,21 @@ public class SearchService {
 
         List<DocumentHit> hits = queries.searchDocuments(me.id(), t.contains(), orNone(courseId),
                 since(days), size, page * size);
+        return documentPage(hits, page, size);
+    }
 
+    /**
+     * The document library of one course: every file attached to a post about it that the viewer may
+     * see, optionally filtered by name (q may be empty).
+     */
+    public PageResponse<DocumentSearchItem> courseDocuments(AuthUser me, Long courseId, String q, int page, int size) {
+        SearchTerm t = SearchTerm.of(q == null ? "" : q);
+        String pattern = t.tooShort() ? "%" : t.contains();
+        List<DocumentHit> hits = queries.searchDocuments(me.id(), pattern, courseId, EPOCH, size, page * size);
+        return documentPage(hits, page, size);
+    }
+
+    private PageResponse<DocumentSearchItem> documentPage(List<DocumentHit> hits, int page, int size) {
         Map<Long, StoredFile> files = fileRepository
                 .findAllById(hits.stream().map(DocumentHit::getFileId).toList()).stream()
                 .collect(Collectors.toMap(StoredFile::getId, f -> f));

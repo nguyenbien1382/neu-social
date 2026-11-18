@@ -12,7 +12,14 @@ import vn.neu.edu.social.auth.entity.AccountRole;
 import vn.neu.edu.social.auth.entity.AccountStatus;
 import vn.neu.edu.social.auth.repository.AccountRepository;
 import vn.neu.edu.social.auth.security.AuthUser;
+import vn.neu.edu.social.chat.entity.Message;
+import vn.neu.edu.social.chat.repository.ConversationMemberRepository;
+import vn.neu.edu.social.chat.repository.MessageRepository;
 import vn.neu.edu.social.common.AppException;
+import vn.neu.edu.social.common.realtime.RealtimeEvent;
+import vn.neu.edu.social.common.realtime.RealtimePublisher;
+
+import java.time.LocalDateTime;
 import vn.neu.edu.social.group.entity.GroupStatus;
 import vn.neu.edu.social.group.entity.StudyGroup;
 import vn.neu.edu.social.group.repository.StudyGroupRepository;
@@ -39,6 +46,9 @@ public class ModerationService {
     private final ReportTargetResolver resolver;
     private final AdminLogRepository adminLogRepository;
     private final NotificationService notificationService;
+    private final MessageRepository messageRepository;
+    private final ConversationMemberRepository conversationMemberRepository;
+    private final RealtimePublisher publisher;
 
     // ---------- accounts ----------
 
@@ -47,7 +57,29 @@ public class ModerationService {
         Account a = requireUser(accountId);
         if (a.getStatus() != AccountStatus.ACTIVE) throw bad("Chỉ khóa được tài khoản đang hoạt động");
         a.setStatus(AccountStatus.LOCKED);
+        a.setLockedUntil(null);
         log(admin, AdminAction.LOCK_ACCOUNT, "USER", accountId, reportId, requireNote(note));
+    }
+
+    /**
+     * Temporary lock: the account cannot log in for `days` days, then SuspensionScheduler opens it again.
+     * Suspending an already suspended account changes the end date.
+     */
+    @Transactional
+    public void suspendAccount(AuthUser admin, Long accountId, String note, int days, Long reportId) {
+        Account a = requireUser(accountId);
+        boolean suspended = a.getStatus() == AccountStatus.LOCKED && a.getLockedUntil() != null;
+        if (a.getStatus() != AccountStatus.ACTIVE && !suspended) {
+            throw bad("Chỉ tạm khóa được tài khoản đang hoạt động");
+        }
+        if (days < 1 || days > 365) throw bad("Số ngày tạm khóa phải từ 1 đến 365");
+        String reason = requireNote(note);
+        a.setStatus(AccountStatus.LOCKED);
+        a.setLockedUntil(LocalDateTime.now().plusDays(days));
+        // Kept for when they come back (a locked account cannot read notifications in the meantime)
+        notificationService.notify(accountId, null, NotificationType.WARNING, "USER", accountId,
+                "Tài khoản của bạn đã bị tạm khóa " + days + " ngày. Lý do: " + reason);
+        log(admin, AdminAction.SUSPEND_ACCOUNT, "USER", accountId, reportId, days + " ngày: " + reason);
     }
 
     @Transactional
@@ -55,7 +87,37 @@ public class ModerationService {
         Account a = requireUser(accountId);
         if (a.getStatus() != AccountStatus.LOCKED) throw bad("Tài khoản không ở trạng thái bị khóa");
         a.setStatus(AccountStatus.ACTIVE);
+        a.setLockedUntil(null);
         log(admin, AdminAction.UNLOCK_ACCOUNT, "USER", accountId, null, note);
+    }
+
+    // ---------- chat messages ----------
+
+    /** Everyone in the conversation sees "Tin nhắn đã bị quản trị viên ẩn" instead of the message. */
+    @Transactional
+    public void hideMessage(AuthUser admin, Long messageId, String note, Long reportId) {
+        Message m = messageRepository.findById(messageId).orElseThrow(() -> notFound("Tin nhắn không tồn tại"));
+        if (m.isHidden()) throw bad("Tin nhắn đã bị ẩn");
+        if (m.isRecalled()) throw bad("Tin nhắn đã bị thu hồi");
+        String reason = requireNote(note);
+        m.setHiddenAt(LocalDateTime.now());
+        m.setPinnedAt(null);
+        m.setPinnedBy(null);
+        notificationService.notify(m.getSenderId(), null, NotificationType.WARNING, "CONVERSATION", m.getConversationId(),
+                "Tin nhắn của bạn đã bị ẩn do vi phạm quy định. Lý do: " + reason);
+        publisher.publish(conversationMemberRepository.findAccountIds(m.getConversationId()),
+                RealtimeEvent.message(m.getConversationId()));
+        log(admin, AdminAction.HIDE_MESSAGE, "MESSAGE", messageId, reportId, reason);
+    }
+
+    @Transactional
+    public void unhideMessage(AuthUser admin, Long messageId, String note) {
+        Message m = messageRepository.findById(messageId).orElseThrow(() -> notFound("Tin nhắn không tồn tại"));
+        if (!m.isHidden()) throw bad("Tin nhắn không ở trạng thái bị ẩn");
+        m.setHiddenAt(null);
+        publisher.publish(conversationMemberRepository.findAccountIds(m.getConversationId()),
+                RealtimeEvent.message(m.getConversationId()));
+        log(admin, AdminAction.UNHIDE_MESSAGE, "MESSAGE", messageId, null, note);
     }
 
     @Transactional

@@ -70,7 +70,7 @@ public class MessageActionService {
     @Transactional
     public void pin(AuthUser me, Long messageId) {
         Message m = chatAccess.requireMessage(messageId, me.id());
-        if (m.isRecalled()) throw bad("Không thể ghim tin nhắn đã bị thu hồi");
+        if (m.isGone()) throw bad("Không thể ghim tin nhắn đã bị thu hồi");
         if (m.isPinned()) return;
         m.setPinnedAt(LocalDateTime.now());
         m.setPinnedBy(me.id());
@@ -102,7 +102,7 @@ public class MessageActionService {
     public void react(AuthUser me, Long messageId, String emoji) {
         socialGuard.requireActive(me.id());
         Message m = chatAccess.requireMessage(messageId, me.id());
-        if (m.isRecalled()) throw bad("Không thể bày tỏ cảm xúc với tin nhắn đã bị thu hồi");
+        if (m.isGone()) throw bad("Không thể bày tỏ cảm xúc với tin nhắn đã bị thu hồi");
 
         String value = emoji.trim();
         reactionRepository.findById(new MessageReactionId(messageId, me.id())).ifPresentOrElse(

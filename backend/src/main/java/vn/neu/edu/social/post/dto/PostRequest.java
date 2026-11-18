@@ -1,5 +1,6 @@
 package vn.neu.edu.social.post.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import vn.neu.edu.social.post.entity.PostType;
@@ -14,4 +15,5 @@ public record PostRequest(
         Long courseId,
         @Size(max = 5) List<@NotNull Long> tagIds,
         @Size(max = 10) List<@NotNull Long> fileIds,
-        boolean anonymous) {}                    // group posts only; ignored when editing
+        boolean anonymous,                       // group posts only; ignored when editing
+        @Valid PollRequest poll) {}              // optional, only when creating; ignored when editing

@@ -1,17 +1,21 @@
-import { Suspense, useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link as RouterLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   AppBar, Avatar, Badge, BottomNavigation, BottomNavigationAction, Box, Button, ButtonBase, Divider, Fab,
   ListItemIcon, Menu, MenuItem, Paper, Toolbar, Tooltip, Typography,
 } from '@mui/material';
 import {
-  House, LogOut, MessagesSquare, School, Settings, ShieldCheck, SquarePen, UserRound, Users,
+  BookOpen, CircleHelp, House, LogOut, MessagesSquare, Pencil, School, Settings, ShieldCheck, SquarePen, UserRound,
+  Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useIncomingCount } from '../hooks/useSocial';
 import { useUnreadConversations } from '../hooks/useChat';
 import NotificationMenu from '../components/NotificationMenu';
-import PostComposerDialog from '../components/post/PostComposerDialog';
+import LoadOnOpen from '../components/ui/LoadOnOpen';
+import ErrorBoundary from '../components/ErrorBoundary';
+
+const PostComposerDialog = lazy(() => import('../components/post/PostComposerDialog'));
 import SearchBox from '../components/search/SearchBox';
 import BrandMark from '../components/ui/BrandMark';
 import { LoadingState } from '../components/ui/States';
@@ -77,12 +81,18 @@ export default function MainLayout() {
   const profilePath = `/users/${user?.id}`;
   const navItems = [
     { key: 'home', label: 'Bảng tin', icon: House, to: '/',
-      active: pathname === '/' || pathname.startsWith('/posts') || pathname.startsWith('/search') },
+      active: pathname === '/' || pathname.startsWith('/posts') || pathname.startsWith('/search')
+        || pathname.startsWith('/hashtags') },
     // With requests waiting, go straight to them (as the old toolbar button did)
     { key: 'friends', label: 'Bạn bè', icon: Users, to: incomingCount > 0 ? '/friends?tab=incoming' : '/friends',
       active: pathname.startsWith('/friends'), badge: incomingCount },
     { key: 'groups', label: 'Nhóm học tập', short: 'Nhóm', icon: School, to: '/groups',
       active: pathname.startsWith('/groups') },
+    // Desktop sidebar only; on phones these two live in the account menu (the bottom bar keeps 5 items)
+    { key: 'questions', label: 'Hỏi đáp', icon: CircleHelp, to: '/questions', desktopOnly: true,
+      active: pathname.startsWith('/questions') },
+    { key: 'courses', label: 'Học phần', icon: BookOpen, to: '/courses', desktopOnly: true,
+      active: pathname.startsWith('/courses') },
     { key: 'messages', label: 'Tin nhắn', icon: MessagesSquare, to: '/messages',
       active: pathname.startsWith('/messages'), badge: unreadChats },
     { key: 'profile', label: 'Trang cá nhân', short: 'Cá nhân', icon: UserRound, to: profilePath,
@@ -137,8 +147,21 @@ export default function MainLayout() {
               Trang cá nhân
             </MenuItem>
             <MenuItem onClick={go('/profile/edit')}>
-              <ListItemIcon><Settings size={18} /></ListItemIcon>
+              <ListItemIcon><Pencil size={18} /></ListItemIcon>
               Chỉnh sửa hồ sơ
+            </MenuItem>
+            <MenuItem onClick={go('/settings')}>
+              <ListItemIcon><Settings size={18} /></ListItemIcon>
+              Cài đặt
+            </MenuItem>
+            {/* Not in the phone's bottom bar, so reachable from here */}
+            <MenuItem onClick={go('/questions')} sx={{ display: { md: 'none' } }}>
+              <ListItemIcon><CircleHelp size={18} /></ListItemIcon>
+              Hỏi đáp
+            </MenuItem>
+            <MenuItem onClick={go('/courses')} sx={{ display: { md: 'none' } }}>
+              <ListItemIcon><BookOpen size={18} /></ListItemIcon>
+              Học phần
             </MenuItem>
             {user?.role === 'ADMIN' && (
               <MenuItem onClick={go('/admin')}>
@@ -177,9 +200,11 @@ export default function MainLayout() {
         </Box>
 
         <Box component="main" sx={{ flex: 1, minWidth: 0, py: { xs: 2, md: 3 } }}>
-          <Suspense fallback={<LoadingState />}>
-            <Outlet />
-          </Suspense>
+          <ErrorBoundary resetKey={pathname}>
+            <Suspense fallback={<LoadingState />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </Box>
       </Box>
 
@@ -191,7 +216,9 @@ export default function MainLayout() {
           <SquarePen size={22} />
         </Fab>
       )}
-      <PostComposerDialog open={composerOpen} onClose={() => setComposerOpen(false)} />
+      <LoadOnOpen open={composerOpen}>
+        <PostComposerDialog open={composerOpen} onClose={() => setComposerOpen(false)} />
+      </LoadOnOpen>
 
       {/* Mobile navigation */}
       <Paper component="nav" aria-label="Điều hướng chính" square elevation={0}
@@ -199,8 +226,8 @@ export default function MainLayout() {
                    zIndex: 'appBar', borderTop: 1, borderColor: 'divider',
                    bgcolor: 'surface.glass', backdropFilter: 'blur(12px)',
                    pb: 'env(safe-area-inset-bottom)' }}>
-        <BottomNavigation showLabels value={activeKey}>
-          {navItems.map(({ key, label, short, icon: Icon, to, badge }) => (
+        <BottomNavigation showLabels value={navItems.some((i) => i.key === activeKey && !i.desktopOnly) ? activeKey : false}>
+          {navItems.filter((i) => !i.desktopOnly).map(({ key, label, short, icon: Icon, to, badge }) => (
             <BottomNavigationAction
               key={key} value={key} component={RouterLink} to={to} label={short ?? label}
               icon={<Badge color="error" badgeContent={badge} max={99}><Icon size={22} /></Badge>}

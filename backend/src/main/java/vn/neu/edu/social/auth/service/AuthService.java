@@ -18,6 +18,9 @@ import vn.neu.edu.social.profile.repository.ProfileRepository;
 import vn.neu.edu.social.auth.security.JwtService;
 import vn.neu.edu.social.common.AppException;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+
 @Service
 @RequiredArgsConstructor
 public class AuthService {
@@ -28,6 +31,9 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final VerificationService verificationService;
+    private final RegistrationPolicy registrationPolicy;
+
+    private static final DateTimeFormatter UNTIL = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy");
 
     @Transactional
     public void register(RegisterRequest req) {
@@ -36,6 +42,7 @@ public class AuthService {
             throw new AppException(HttpStatus.CONFLICT, "Email đã được đăng ký");
         }
         String studentCode = blankToNull(req.studentCode());
+        registrationPolicy.check(email, studentCode);
         if (studentCode != null && profileRepository.existsByStudentCode(studentCode)) {
             throw new AppException(HttpStatus.CONFLICT, "Mã sinh viên đã được sử dụng");
         }
@@ -76,7 +83,7 @@ public class AuthService {
                 .ifPresent(a -> verificationService.createAndSend(a, VerificationType.ACTIVATION));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional        // not read-only: an expired suspension is lifted here
     public AuthResponse login(LoginRequest req) {
         Account account = accountRepository.findByEmail(normalize(req.email()))
                 .filter(a -> passwordEncoder.matches(req.password(), a.getPasswordHash()))
@@ -85,7 +92,7 @@ public class AuthService {
         return buildAuthResponse(account);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public AuthResponse refresh(String refreshToken) {
         Claims claims;
         try {
@@ -118,6 +125,20 @@ public class AuthService {
         account.setPasswordHash(passwordEncoder.encode(req.newPassword()));
     }
 
+    /** Changing the password while logged in: the current password must be given again. */
+    @Transactional
+    public void changePassword(Long accountId, ChangePasswordRequest req) {
+        Account account = accountRepository.findById(accountId)
+                .orElseThrow(() -> new AppException(HttpStatus.UNAUTHORIZED, "Unauthorized"));
+        if (!passwordEncoder.matches(req.currentPassword(), account.getPasswordHash())) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "Mật khẩu hiện tại không đúng");
+        }
+        if (req.currentPassword().equals(req.newPassword())) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "Mật khẩu mới phải khác mật khẩu hiện tại");
+        }
+        account.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+    }
+
     @Transactional(readOnly = true)
     public UserResponse getCurrentUser(Long accountId) {
         Account account = accountRepository.findById(accountId)
@@ -131,8 +152,20 @@ public class AuthService {
         if (account.getStatus() == AccountStatus.INACTIVE) {
             throw new AppException(HttpStatus.FORBIDDEN, "ACCOUNT_NOT_ACTIVATED");
         }
+        if (account.getStatus() == AccountStatus.DELETED) {
+            throw new AppException(HttpStatus.UNAUTHORIZED, "Email hoặc mật khẩu không đúng");
+        }
         if (account.getStatus() == AccountStatus.LOCKED) {
-            throw new AppException(HttpStatus.FORBIDDEN, "Tài khoản đã bị khóa");
+            LocalDateTime until = account.getLockedUntil();
+            if (until != null && !until.isAfter(LocalDateTime.now())) {
+                // The suspension is over (SuspensionScheduler would lift it within a minute anyway)
+                account.setStatus(AccountStatus.ACTIVE);
+                account.setLockedUntil(null);
+                return;
+            }
+            throw new AppException(HttpStatus.FORBIDDEN, until == null
+                    ? "Tài khoản đã bị khóa"
+                    : "Tài khoản bị tạm khóa đến " + until.format(UNTIL));
         }
     }
 

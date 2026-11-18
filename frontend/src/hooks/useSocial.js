@@ -21,6 +21,8 @@ export function useSocialAction(userId) {
       queryClient.invalidateQueries({ queryKey: ['friends'] });
       queryClient.invalidateQueries({ queryKey: ['friendRequests'] });
       queryClient.invalidateQueries({ queryKey: ['blocks'] });
+      queryClient.invalidateQueries({ queryKey: ['people'] });
+      queryClient.invalidateQueries({ queryKey: ['suggestions'] });
     },
   });
 }
@@ -42,6 +44,14 @@ export const useAllFriends = (enabled) =>
     select: (data) => data.map((item) => item.user),
     enabled,
   });
+
+/** Someone's friends / followers / following / mutual-friends, 20 at a time. */
+export const usePeopleList = (userId, kind, enabled = true) =>
+  useUserList(['people', Number(userId), kind], (page) => socialApi.userList(userId, kind, page), enabled);
+
+/** People you may know: [{ user, mutualFriends, reason }] */
+export const useSuggestions = (size = 5) =>
+  useQuery({ queryKey: ['suggestions', size], queryFn: () => socialApi.suggestions(size), staleTime: 60_000 });
 
 export const useIncomingCount = () =>
   useQuery({

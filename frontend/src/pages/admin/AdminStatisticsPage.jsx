@@ -21,6 +21,7 @@ const TABS = [
 const MEASURE_LABEL = {
   HIDE_CONTENT: 'Gỡ nội dung',
   WARN_USER: 'Cảnh cáo',
+  SUSPEND_ACCOUNT: 'Tạm khóa tài khoản',
   LOCK_ACCOUNT: 'Khóa tài khoản',
   LOCK_GROUP: 'Khóa nhóm',
 };
