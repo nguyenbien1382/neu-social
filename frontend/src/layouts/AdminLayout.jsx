@@ -35,10 +35,11 @@ function AdminNavItem({ icon: Icon, label, active, badge, ...props }) {
       <Icon size={19} />
       <Box component="span" sx={{ flex: { md: 1 }, textAlign: 'left' }}>{label}</Box>
       {badge > 0 && (
-        <Box component="span" aria-label={`${badge} báo cáo chờ xử lý`}
+        <Box component="span"
              sx={{ minWidth: 20, height: 20, px: 0.75, borderRadius: 10, display: 'grid', placeItems: 'center',
                    fontSize: '0.6875rem', fontWeight: 700, color: 'common.white', bgcolor: 'error.light' }}>
           {badge > 99 ? '99+' : badge}
+          <Box component="span" className="visually-hidden"> báo cáo chờ xử lý</Box>
         </Box>
       )}
     </ButtonBase>
@@ -54,6 +55,9 @@ export default function AdminLayout() {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, minHeight: '100dvh' }}>
+      <Box component="a" href="#admin-main-content" className="visually-hidden skip-link">
+        Chuyển đến nội dung chính
+      </Box>
       <Box component="nav" aria-label="Điều hướng quản trị"
            sx={{ width: { md: 256 }, flexShrink: 0, bgcolor: 'secondary.main', color: 'common.white',
                  display: 'flex', flexDirection: 'column', p: { xs: 1.5, md: 2 },
@@ -80,7 +84,8 @@ export default function AdminLayout() {
         </Box>
       </Box>
 
-      <Box component="main" sx={{ flex: 1, minWidth: 0, p: { xs: 2, md: 4 } }}>
+      <Box component="main" id="admin-main-content" tabIndex={-1}
+           sx={{ flex: 1, minWidth: 0, p: { xs: 2, md: 4 }, '&:focus': { outline: 'none' } }}>
         <Box sx={{ maxWidth: 1120, mx: 'auto' }}>
           <ErrorBoundary resetKey={pathname}>
             <Suspense fallback={<LoadingState />}>

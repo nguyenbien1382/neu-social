@@ -13,8 +13,8 @@ export default function ConfirmDialog({
       <DialogTitle>{title}</DialogTitle>
       {text && <DialogContent>{text}</DialogContent>}
       <DialogActions>
-        <Button onClick={onClose} disabled={busy}>{cancelLabel}</Button>
-        <Button variant="contained" color={danger ? 'error' : 'primary'} disabled={busy} onClick={onConfirm} autoFocus>
+        <Button onClick={onClose} disabled={busy} autoFocus={danger}>{cancelLabel}</Button>
+        <Button variant="contained" color={danger ? 'error' : 'primary'} disabled={busy} onClick={onConfirm} autoFocus={!danger}>
           {confirmLabel}
         </Button>
       </DialogActions>

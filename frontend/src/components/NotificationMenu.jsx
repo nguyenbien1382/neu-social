@@ -117,8 +117,11 @@ export default function NotificationMenu() {
               </Typography>
             </Box>
             {!n.read && (
-              <Box aria-label="Chưa đọc" sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: 'primary.main',
+              <>
+                <Box component="span" className="visually-hidden">Chưa đọc</Box>
+                <Box aria-hidden="true" sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: 'primary.main',
                                               flexShrink: 0, alignSelf: 'center' }} />
+              </>
             )}
           </MenuItem>
         ))}

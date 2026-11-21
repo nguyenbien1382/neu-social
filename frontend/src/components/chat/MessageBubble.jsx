@@ -3,7 +3,7 @@ import {
   Avatar, Box, ButtonBase, Dialog, IconButton, Link, Menu, MenuItem, Paper, Popover, Stack, Tooltip, Typography,
 } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
-import { Check, CheckCheck, EllipsisVertical, Forward, Pin, Plus, Reply, SmilePlus } from 'lucide-react';
+import { Check, CheckCheck, EllipsisVertical, Forward, Pin, Plus, Reply, SmilePlus, X } from 'lucide-react';
 import { stripMarkup } from '../../utils/richText';
 import { fileApi } from '../../api/fileApi';
 import { useMessageAction } from '../../hooks/useChat';
@@ -25,14 +25,15 @@ function SeenLine({ seen }) {
   const names = seen.map((u) => u.fullName).join(', ');
   return (
     <Tooltip title={`Đã xem: ${names}`}>
-      <Stack direction="row" spacing={-0.5} aria-label={`Đã xem bởi ${names}`} sx={{ mt: 0.25 }}>
+      <Stack direction="row" spacing={-0.5} sx={{ mt: 0.25 }}>
+        <Box component="span" className="visually-hidden">Đã xem bởi {names}</Box>
         {seen.slice(0, 5).map((u) => (
-          <Avatar key={u.id} src={u.avatarUrl || undefined}
+          <Avatar key={u.id} aria-hidden="true" src={u.avatarUrl || undefined}
                   sx={{ width: 16, height: 16, fontSize: 9, border: 1, borderColor: 'background.paper' }}>
             {u.fullName?.[0]}
           </Avatar>
         ))}
-        {seen.length > 5 && <Typography variant="caption" color="text.secondary" sx={{ pl: 1 }}>+{seen.length - 5}</Typography>}
+        {seen.length > 5 && <Typography variant="caption" color="text.secondary" aria-hidden="true" sx={{ pl: 1 }}>+{seen.length - 5}</Typography>}
       </Stack>
     </Tooltip>
   );
@@ -115,9 +116,12 @@ export default function MessageBubble({
       <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: mine ? 'flex-end' : 'flex-start', minWidth: 0 }}>
         {/* A picture is shown on its own, without a bubble; click to see it full size */}
         {isImage && (
-          <Box component="img" src={file.url} alt={file.originalName} loading="lazy" decoding="async"
-               onClick={() => setViewing(true)}
-               sx={{ display: 'block', maxWidth: '100%', maxHeight: 280, borderRadius: 2, cursor: 'zoom-in' }} />
+          <ButtonBase component="button" type="button" aria-label={`Xem ảnh ${file.originalName}`}
+                      onClick={() => setViewing(true)}
+                      sx={{ display: 'block', maxWidth: '100%', borderRadius: 2, overflow: 'hidden', cursor: 'zoom-in' }}>
+            <Box component="img" src={file.url} alt={file.originalName} loading="lazy" decoding="async"
+                 sx={{ display: 'block', maxWidth: '100%', maxHeight: 280 }} />
+          </ButtonBase>
         )}
 
         {type === 'FILE' && file && !isImage && (
@@ -312,9 +316,17 @@ export default function MessageBubble({
       )}
 
       {isImage && (
-        <Dialog open={viewing} onClose={() => setViewing(false)} maxWidth="lg">
-          <Box component="img" src={file.url} alt={file.originalName} onClick={() => setViewing(false)}
-               sx={{ display: 'block', maxWidth: '100%', maxHeight: '90vh', objectFit: 'contain' }} />
+        <Dialog open={viewing} onClose={() => setViewing(false)} maxWidth="lg"
+                aria-label={`Xem ảnh ${file.originalName}`}>
+          <Box sx={{ position: 'relative', bgcolor: 'common.black' }}>
+            <IconButton aria-label="Đóng" onClick={() => setViewing(false)}
+                        sx={{ position: 'absolute', top: 8, right: 8, zIndex: 1, color: 'common.white',
+                              bgcolor: 'overlay.main', '&:hover': { bgcolor: 'overlay.strong' } }}>
+              <X size={20} />
+            </IconButton>
+            <Box component="img" src={file.url} alt={file.originalName}
+                 sx={{ display: 'block', maxWidth: '100%', maxHeight: '90vh', objectFit: 'contain' }} />
+          </Box>
         </Dialog>
       )}
     </Box>

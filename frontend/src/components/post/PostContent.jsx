@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import {
-  Alert, Box, Button, Chip, Dialog, Divider, IconButton, Stack, Typography,
+  Alert, Box, Button, ButtonBase, Chip, Dialog, Divider, IconButton, Stack, Typography,
 } from '@mui/material';
 import {
   BookOpen, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, Download, FileText, Pin, X,
@@ -105,21 +105,25 @@ function PostImages({ images, post }) {
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: shown.length === 1 ? '1fr' : '1fr 1fr', gap: 0.5 }}>
       {shown.map((img, index) => (
-        <Box key={img.id} onClick={() => setViewIndex(index)}
-             sx={{ position: 'relative', display: 'block', cursor: 'pointer' }}>
+        <ButtonBase key={img.id} component="button" type="button" onClick={() => setViewIndex(index)}
+                    aria-label={extra > 0 && index === shown.length - 1
+                      ? `Xem tất cả ${images.length} ảnh`
+                      : `Xem ảnh ${index + 1} / ${images.length}`}
+                    sx={{ position: 'relative', display: 'block', width: '100%', p: 0, overflow: 'hidden' }}>
           <Box component="img" src={img.url} alt={img.originalName} loading="lazy" decoding="async"
                sx={{ display: 'block', width: '100%', objectFit: 'cover',
                      height: shown.length === 1 ? 'auto' : 240, maxHeight: 520 }} />
           {extra > 0 && index === shown.length - 1 && (
-            <Box sx={{ position: 'absolute', inset: 0, bgcolor: 'overlay.main', color: 'common.white',
+            <Box aria-hidden="true" sx={{ position: 'absolute', inset: 0, bgcolor: 'overlay.main', color: 'common.white',
                        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 32 }}>
               +{extra}
             </Box>
           )}
-        </Box>
+        </ButtonBase>
       ))}
 
-      <Dialog open={viewing !== null} onClose={() => setViewIndex(null)} fullWidth maxWidth="xl">
+      <Dialog open={viewing !== null} onClose={() => setViewIndex(null)} fullWidth maxWidth="xl"
+              aria-label="Xem ảnh bài viết">
         {viewing && (
           <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, height: { md: '90vh' } }}>
             <Box sx={{ flex: 1, position: 'relative', bgcolor: 'common.black', display: 'flex',

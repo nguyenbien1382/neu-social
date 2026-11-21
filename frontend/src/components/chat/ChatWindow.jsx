@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, IconButton, Menu, MenuItem, Stack, TextField, Tooltip, Typography, useMediaQuery,
+  Alert, Box, Button, ButtonBase, IconButton, Menu, MenuItem, Stack, TextField, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import {
   ArrowLeft, EllipsisVertical, Paperclip, Pencil, Pin, Search, SearchX, SendHorizontal, X,
@@ -225,9 +225,10 @@ export default function ChatWindow({ conversationId }) {
 
       {/* Pinned messages: the latest one, click to see them all */}
       {pins.length > 0 && (
-        <Box onClick={(e) => setPinsAnchor(e.currentTarget)}
-             sx={{ px: 2, py: 0.75, display: 'flex', alignItems: 'center', gap: 1, cursor: 'pointer',
-                   borderBottom: 1, borderColor: 'divider', '&:hover': { bgcolor: 'action.hover' } }}>
+        <ButtonBase component="button" type="button" aria-haspopup="menu" aria-expanded={Boolean(pinsAnchor)}
+                    onClick={(e) => setPinsAnchor(e.currentTarget)}
+                    sx={{ width: '100%', textAlign: 'left', px: 2, py: 0.75, display: 'flex', alignItems: 'center', gap: 1,
+                          borderBottom: 1, borderColor: 'divider', '&:hover': { bgcolor: 'action.hover' } }}>
           <Box component="span" sx={{ display: 'inline-flex', color: 'primary.dark' }}><Pin size={16} /></Box>
           <Typography variant="body2" noWrap sx={{ flex: 1, minWidth: 0 }}>
             <b>{pins[0].sender.fullName}:</b> {previewOf(pins[0])}
@@ -235,7 +236,7 @@ export default function ChatWindow({ conversationId }) {
           {pins.length > 1 && (
             <Typography variant="caption" color="text.secondary">+{pins.length - 1} tin đã ghim</Typography>
           )}
-        </Box>
+        </ButtonBase>
       )}
       <Menu anchorEl={pinsAnchor} open={Boolean(pinsAnchor)} onClose={() => setPinsAnchor(null)}
             slotProps={{ paper: { sx: { width: 360, maxHeight: 400 } } }}>

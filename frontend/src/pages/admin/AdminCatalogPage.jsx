@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import {
   Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Link, MenuItem, Pagination,
@@ -62,6 +62,7 @@ export default function AdminCatalogPage() {
 // ---------- faculties, majors, tags: short lists, filtered in the browser ----------
 
 function SimpleTable({ kind, onEdit, onDelete }) {
+  const captionId = useId();
   const query = useCatalog(kind);
   const { data: faculties = [] } = useCatalog('faculties');
   const [text, setText] = useState('');
@@ -89,8 +90,11 @@ function SimpleTable({ kind, onEdit, onDelete }) {
           </TextField>
         )}
       </Stack>
-      <Paper sx={{ overflowX: 'auto' }}>
+      <Paper tabIndex={0} role="region" aria-labelledby={captionId} sx={{ overflowX: 'auto' }}>
         <Table sx={{ minWidth: 560 }}>
+          <caption id={captionId} className="visually-hidden">
+            Danh sách {TABS.find(([k]) => k === kind)?.[1]?.toLowerCase() ?? 'danh mục'}
+          </caption>
           <TableHead>
             <TableRow>
               {kind !== 'tags' && <TableCell>Mã</TableCell>}
@@ -123,6 +127,7 @@ function SimpleTable({ kind, onEdit, onDelete }) {
 // ---------- courses: paged on the server, with their post and group counts ----------
 
 function CourseTable({ onEdit, onDelete }) {
+  const captionId = useId();
   const { data: faculties = [] } = useCatalog('faculties');
   const [text, setText] = useState('');
   const [facultyId, setFacultyId] = useState('');
@@ -144,8 +149,9 @@ function CourseTable({ onEdit, onDelete }) {
       </Stack>
       {isError && <Paper sx={{ mb: 2 }}><ErrorState compact error={error} onRetry={refetch} /></Paper>}
       {isLoading ? <LoadingState /> : (
-        <Paper sx={{ overflowX: 'auto' }}>
+        <Paper tabIndex={0} role="region" aria-labelledby={captionId} sx={{ overflowX: 'auto' }}>
           <Table sx={{ minWidth: 820 }}>
+            <caption id={captionId} className="visually-hidden">Danh sách học phần</caption>
             <TableHead>
               <TableRow>
                 <TableCell>Mã học phần</TableCell><TableCell>Tên học phần</TableCell>

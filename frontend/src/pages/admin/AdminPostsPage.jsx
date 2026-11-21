@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   Alert, Box, Button, Chip, Link, MenuItem, Pagination, Paper, Stack, Table, TableBody, TableCell,
   TableHead, TableRow, TextField, Typography,
@@ -20,6 +20,7 @@ const ACTIONS = {
 const REPORTED = [['', 'Tất cả'], ['true', 'Có báo cáo chờ xử lý'], ['false', 'Không có báo cáo']];
 
 export default function AdminPostsPage() {
+  const captionId = useId();
   const [text, setText] = useState('');
   const [authorText, setAuthorText] = useState('');
   const [status, setStatus] = useState('');
@@ -65,8 +66,9 @@ export default function AdminPostsPage() {
       {moderate.isError && <Alert severity="error" sx={{ mb: 2 }}>{getErrorMessage(moderate.error)}</Alert>}
       {isError && <Paper sx={{ mb: 2 }}><ErrorState error={error} onRetry={refetch} compact /></Paper>}
 
-      <Paper sx={{ overflowX: 'auto' }}>
+      <Paper tabIndex={0} role="region" aria-labelledby={captionId} sx={{ overflowX: 'auto' }}>
         <Table sx={{ minWidth: 880 }}>
+          <caption id={captionId} className="visually-hidden">Danh sách bài viết quản trị</caption>
           <TableHead>
             <TableRow>
               <TableCell>Nội dung</TableCell><TableCell>Người đăng</TableCell><TableCell>Nhóm</TableCell>

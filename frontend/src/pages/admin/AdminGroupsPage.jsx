@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   Alert, Box, Button, Chip, Link, MenuItem, Pagination, Paper, Stack, Table, TableBody, TableCell,
   TableHead, TableRow, TextField,
@@ -16,6 +16,7 @@ const ACTIONS = {
 };
 
 export default function AdminGroupsPage() {
+  const captionId = useId();
   const [text, setText] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(0);
@@ -46,8 +47,9 @@ export default function AdminGroupsPage() {
 
       {moderate.isError && <Alert severity="error" sx={{ mb: 2 }}>{getErrorMessage(moderate.error)}</Alert>}
 
-      <Paper sx={{ overflowX: 'auto' }}>
+      <Paper tabIndex={0} role="region" aria-labelledby={captionId} sx={{ overflowX: 'auto' }}>
         <Table sx={{ minWidth: 720 }}>
+          <caption id={captionId} className="visually-hidden">Danh sách nhóm học tập</caption>
           <TableHead>
             <TableRow>
               <TableCell>Tên nhóm</TableCell><TableCell>Quyền riêng tư</TableCell>

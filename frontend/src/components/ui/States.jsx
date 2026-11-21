@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Box, Button, CircularProgress, Typography } from '@mui/material';
 import { CircleAlert, Inbox } from 'lucide-react';
 import { getErrorMessage } from '../../utils/errors';
@@ -45,11 +46,16 @@ export function ErrorState({ error, message, onRetry, compact }) {
 
 /** Centered spinner with an optional line of text. */
 export function LoadingState({ label, compact = false, size }) {
+  const labelId = useId();
   return (
-    <Box role="status" aria-live="polite"
-         sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5, py: compact ? 3 : 6 }}>
-      <CircularProgress size={size ?? (compact ? 22 : 30)} thickness={4} />
-      {label && <Typography variant="body2" color="text.secondary">{label}</Typography>}
+    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5, py: compact ? 3 : 6 }}>
+      <CircularProgress
+        size={size ?? (compact ? 22 : 30)}
+        thickness={4}
+        aria-label={label ? undefined : 'Đang tải'}
+        aria-labelledby={label ? labelId : undefined}
+      />
+      {label && <Typography id={labelId} variant="body2" color="text.secondary">{label}</Typography>}
     </Box>
   );
 }

@@ -58,7 +58,7 @@ export default function AuthLayout({ title, subtitle, children, footer }) {
       </Box>
 
       {/* Form */}
-      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+      <Box component="main" sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
                  px: 2, py: { xs: 4, md: 6 } }}>
         <Box sx={{ display: { xs: 'block', md: 'none' }, mb: 3 }}>
           <BrandMark to={null} size={40} />

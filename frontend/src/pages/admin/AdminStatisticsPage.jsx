@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Box, MenuItem, Paper, Tab, Table, TableBody, TableCell, TableFooter, TableHead, TableRow, Tabs, TextField,
@@ -98,6 +98,7 @@ const cell = (row, names) => {
 };
 
 function CourseStats() {
+  const captionId = useId();
   const query = useAdminStats('courses', {});
 
   return (
@@ -116,8 +117,9 @@ function CourseStats() {
         const numCell = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
 
         return (
-          <Paper sx={{ overflowX: 'auto' }}>
+          <Paper tabIndex={0} role="region" aria-labelledby={captionId} sx={{ overflowX: 'auto' }}>
             <Table sx={{ minWidth: 860 }}>
+              <caption id={captionId} className="visually-hidden">Thống kê bài viết và tài liệu theo học phần</caption>
               <TableHead>
                 <TableRow>
                   <TableCell>Mã học phần</TableCell><TableCell>Tên học phần</TableCell>

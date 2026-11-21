@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
-import { Box, Paper, Stack, Tab, Tabs } from '@mui/material';
+import { Box, Paper, Stack, Tab, Tabs, Typography } from '@mui/material';
 import { Bookmark, Sparkles, ThumbsUp, UserRoundCheck } from 'lucide-react';
 import { useFeed } from '../hooks/usePosts';
 import ComposerTrigger from '../components/post/ComposerTrigger';
@@ -35,6 +35,9 @@ export default function HomePage() {
     <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center', gap: 3 }}>
       <Stack spacing={2} sx={{ flex: 1, minWidth: 0, maxWidth: 680 }}>
         <PageTitle>{kind === 'all' ? 'Bảng tin' : FEEDS[kind].label}</PageTitle>
+        <Typography component="h1" className="visually-hidden">
+          {kind === 'all' ? 'Bảng tin' : FEEDS[kind].label}
+        </Typography>
         {(kind === 'all' || kind === 'following') && <ComposerTrigger />}
         <Paper sx={{ px: 0.5 }}>
           <Tabs value={kind} onChange={changeFeed} variant="scrollable" allowScrollButtonsMobile

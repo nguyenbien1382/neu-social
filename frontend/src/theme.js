@@ -120,6 +120,31 @@ const theme = createTheme({
         // Lucide icons: one stroke weight everywhere, and never squashed inside flex rows
         '.lucide': { strokeWidth: 1.75, flexShrink: 0 },
         'a:focus-visible': { ...focusRing, borderRadius: 4 },
+        '.visually-hidden:where(:not(:focus-within, :active))': {
+          position: 'absolute !important',
+          clipPath: 'inset(50%) !important',
+          overflow: 'hidden !important',
+          width: '1px !important',
+          height: '1px !important',
+          margin: '-1px !important',
+          padding: '0 !important',
+          border: '0 !important',
+          whiteSpace: 'nowrap !important',
+        },
+        '.skip-link:focus-visible': {
+          position: 'fixed',
+          top: 12,
+          left: 12,
+          zIndex: 2000,
+          padding: '10px 16px',
+          borderRadius: 10,
+          backgroundColor: tokens.navy,
+          color: tokens.white,
+          fontWeight: 600,
+          fontSize: '0.875rem',
+          textDecoration: 'none',
+          ...focusRing,
+        },
         '*': { scrollbarWidth: 'thin', scrollbarColor: `${alpha(tokens.navy, 0.22)} transparent` },
         '@media (prefers-reduced-motion: reduce)': {
           '*, *::before, *::after': {

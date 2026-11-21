@@ -1,9 +1,9 @@
 import { lazy, useState } from 'react';
 import {
-  Box, Button, Dialog, DialogActions, DialogContent, DialogTitle,
-  Link, Stack, Typography,
+  Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle,
+  IconButton, Link, Stack, Typography,
 } from '@mui/material';
-import { CircleCheck, ThumbsUp } from 'lucide-react';
+import { CircleCheck, ThumbsUp, X } from 'lucide-react';
 import { useCommentMutations, useReplies, useToggleCommentLike } from '../../hooks/useInteractions';
 import { useAcceptAnswer } from '../../hooks/usePosts';
 import RelativeTime from '../ui/RelativeTime';
@@ -87,23 +87,26 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
                             variant="body2" sx={{ fontWeight: 600, color: 'secondary.main' }} />
                 <RichText text={comment.content} variant="body2" />
                 {comment.likeCount > 0 && (
-                  <Box aria-label={`${comment.likeCount} lượt thích`}
-                       sx={{ position: 'absolute', right: -8, bottom: -10, display: 'inline-flex', alignItems: 'center',
+                  <Box sx={{ position: 'absolute', right: -8, bottom: -10, display: 'inline-flex', alignItems: 'center',
                              gap: 0.5, px: 0.75, py: 0.125, borderRadius: 3, bgcolor: 'background.paper', boxShadow: 1,
                              fontSize: 12, color: 'text.secondary' }}>
-                    <Box component="span" sx={{ display: 'inline-flex', color: 'primary.dark' }}>
+                    <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'primary.dark' }}>
                       <ThumbsUp size={12} fill="currentColor" />
                     </Box>
-                    {comment.likeCount}
+                    <Box component="span" aria-hidden="true">{comment.likeCount}</Box>
+                    <Box component="span" className="visually-hidden">{comment.likeCount} lượt thích</Box>
                   </Box>
                 )}
               </Box>
               {comment.image && (
                 <Box sx={{ mt: 0.5 }}>
-                  <Box component="img" src={comment.image.url} alt={comment.image.originalName}
-                       loading="lazy" decoding="async" onClick={() => setViewingImage(true)}
-                       sx={{ display: 'block', maxWidth: 240, maxHeight: 280, borderRadius: 1.5,
-                             cursor: 'pointer', objectFit: 'cover' }} />
+                  <ButtonBase component="button" type="button" aria-label={`Xem ảnh ${comment.image.originalName}`}
+                              onClick={() => setViewingImage(true)}
+                              sx={{ display: 'block', borderRadius: 1.5, overflow: 'hidden', cursor: 'zoom-in' }}>
+                    <Box component="img" src={comment.image.url} alt={comment.image.originalName}
+                         loading="lazy" decoding="async"
+                         sx={{ display: 'block', maxWidth: 240, maxHeight: 280, objectFit: 'cover' }} />
+                  </ButtonBase>
                 </Box>
               )}
               <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', ml: 0.5, mt: 0.5 }}>
@@ -163,9 +166,17 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
       </Stack>
 
       {comment.image && (
-        <Dialog open={viewingImage} onClose={() => setViewingImage(false)} maxWidth="lg">
-          <Box component="img" src={comment.image.url} alt={comment.image.originalName}
-               sx={{ display: 'block', maxWidth: '100%', maxHeight: '90vh', objectFit: 'contain' }} />
+        <Dialog open={viewingImage} onClose={() => setViewingImage(false)} maxWidth="lg"
+                aria-label={`Xem ảnh ${comment.image.originalName}`}>
+          <Box sx={{ position: 'relative', bgcolor: 'common.black' }}>
+            <IconButton aria-label="Đóng" onClick={() => setViewingImage(false)}
+                        sx={{ position: 'absolute', top: 8, right: 8, zIndex: 1, color: 'common.white',
+                              bgcolor: 'overlay.main', '&:hover': { bgcolor: 'overlay.strong' } }}>
+              <X size={20} />
+            </IconButton>
+            <Box component="img" src={comment.image.url} alt={comment.image.originalName}
+                 sx={{ display: 'block', maxWidth: '100%', maxHeight: '90vh', objectFit: 'contain' }} />
+          </Box>
         </Dialog>
       )}
 

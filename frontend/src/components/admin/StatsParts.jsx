@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   Box, Button, Chip, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip,
   Typography,
@@ -56,6 +56,7 @@ export function StatTiles({ items }) {
  * tooltip per month (the whole column is the hover target), and a table view of the same numbers.
  */
 export function MonthlyBars({ title, rows, unit }) {
+  const captionId = useId();
   const [asTable, setAsTable] = useState(false);
   const max = Math.max(1, ...rows.map((r) => r.value));
   const total = rows.reduce((s, r) => s + r.value, 0);
@@ -79,17 +80,20 @@ export function MonthlyBars({ title, rows, unit }) {
           Không có dữ liệu trong kỳ này.
         </Typography>
       ) : asTable ? (
-        <Table size="small" sx={{ mt: 1 }}>
-          <TableHead><TableRow><TableCell>Tháng</TableCell><TableCell align="right">Số {unit}</TableCell></TableRow></TableHead>
-          <TableBody>
-            {rows.map((r) => (
-              <TableRow key={r.key}>
-                <TableCell>{r.label}</TableCell>
-                <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{num(r.value)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <Box tabIndex={0} role="region" aria-labelledby={captionId} sx={{ overflowX: 'auto', mt: 1 }}>
+          <Table size="small">
+            <caption id={captionId} className="visually-hidden">{title}</caption>
+            <TableHead><TableRow><TableCell>Tháng</TableCell><TableCell align="right">Số {unit}</TableCell></TableRow></TableHead>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.key}>
+                  <TableCell>{r.label}</TableCell>
+                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{num(r.value)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Box>
       ) : (
         <Box sx={{ display: 'flex', mt: 2 }}>
           {/* Recessive y-axis: just the top value and zero */}
@@ -145,7 +149,7 @@ export function BarList({ title, hint, rows, total, missing }) {
           {hint}
         </Typography>
       )}
-      <Stack spacing={1.25} component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+      <Stack spacing={1.25} component="ul" role="list" sx={{ listStyle: 'none', m: 0, p: 0 }}>
         {rows.map((r) => (
           <Box component="li" key={r.key}>
             <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1, mb: 0.5 }}>

@@ -48,10 +48,11 @@ function NavItem({ item, active }) {
       <Icon size={20} />
       <Box component="span" sx={{ flex: 1, textAlign: 'left' }}>{label}</Box>
       {badge > 0 && (
-        <Box component="span" aria-label={`${badge} mục mới`}
+        <Box component="span"
              sx={{ minWidth: 20, height: 20, px: 0.75, borderRadius: 10, display: 'grid', placeItems: 'center',
                    fontSize: '0.6875rem', fontWeight: 700, color: 'common.white', bgcolor: 'error.light' }}>
           {badge > 99 ? '99+' : badge}
+          <Box component="span" className="visually-hidden"> mục mới</Box>
         </Box>
       )}
     </ButtonBase>
@@ -102,6 +103,9 @@ export default function MainLayout() {
 
   return (
     <Box sx={{ minHeight: '100dvh', pb: { xs: 'calc(60px + env(safe-area-inset-bottom))', md: 0 } }}>
+      <Box component="a" href="#main-content" className="visually-hidden skip-link">
+        Chuyển đến nội dung chính
+      </Box>
       <AppBar position="sticky">
         <Toolbar disableGutters
                  sx={{ minHeight: `${BAR_HEIGHT}px !important`, width: '100%', maxWidth: PAGE_WIDTH, mx: 'auto',
@@ -199,7 +203,8 @@ export default function MainLayout() {
           </Typography>
         </Box>
 
-        <Box component="main" sx={{ flex: 1, minWidth: 0, py: { xs: 2, md: 3 } }}>
+        <Box component="main" id="main-content" tabIndex={-1}
+             sx={{ flex: 1, minWidth: 0, py: { xs: 2, md: 3 }, '&:focus': { outline: 'none' } }}>
           <ErrorBoundary resetKey={pathname}>
             <Suspense fallback={<LoadingState />}>
               <Outlet />
@@ -230,6 +235,7 @@ export default function MainLayout() {
           {navItems.filter((i) => !i.desktopOnly).map(({ key, label, short, icon: Icon, to, badge }) => (
             <BottomNavigationAction
               key={key} value={key} component={RouterLink} to={to} label={short ?? label}
+              aria-current={activeKey === key ? 'page' : undefined}
               icon={<Badge color="error" badgeContent={badge} max={99}><Icon size={22} /></Badge>}
             />
           ))}

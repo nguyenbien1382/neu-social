@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   Alert, Box, Button, Link, Pagination, Paper, Table, TableBody, TableCell, TableHead, TableRow,
 } from '@mui/material';
@@ -18,6 +18,7 @@ const UNDO = {
 };
 
 export default function AdminLogsPage() {
+  const captionId = useId();
   const [page, setPage] = useState(0);
   const { data } = useAdminList('logs', {}, page);
   const moderate = useModerate();
@@ -32,8 +33,9 @@ export default function AdminLogsPage() {
       <PageHeader title="Nhật ký quản trị" subtitle="Mọi thao tác của quản trị viên, mới nhất ở trên. Có thể hoàn tác thao tác khóa và ẩn." />
       {moderate.isError && <Alert severity="error" sx={{ mb: 2 }}>{getErrorMessage(moderate.error)}</Alert>}
 
-      <Paper sx={{ overflowX: 'auto' }}>
+      <Paper tabIndex={0} role="region" aria-labelledby={captionId} sx={{ overflowX: 'auto' }}>
         <Table sx={{ minWidth: 720 }}>
+          <caption id={captionId} className="visually-hidden">Nhật ký thao tác quản trị</caption>
           <TableHead>
             <TableRow>
               <TableCell>Thời gian</TableCell><TableCell>Quản trị viên</TableCell>

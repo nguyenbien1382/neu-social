@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Avatar, ClickAwayListener, MenuItem, Paper, Popper, TextField, Typography } from '@mui/material';
 import { useAllFriends } from '../../hooks/useSocial';
 import { fold } from '../../utils/richText';
@@ -12,7 +12,8 @@ const TRIGGER = /(?:^|\s)@([^\s@][^@\n]{0,29}|)$/u;
  * "@Full Name " and remembers who it was. `mention` comes from useMentionText. Arrow keys, Enter and
  * Tab work in the list; other keys go to the caller's onKeyDown as usual.
  */
-export default function MentionField({ mention, inputRef: outerRef, onKeyDown, ...props }) {
+export default function MentionField({ mention, inputRef: outerRef, onKeyDown, slotProps, ...props }) {
+  const listboxId = useId();
   const ownRef = useRef(null);
   const inputRef = outerRef ?? ownRef;
   const [anchorEl, setAnchorEl] = useState(null);     // the text box, to place the list under it
@@ -74,16 +75,26 @@ export default function MentionField({ mention, inputRef: outerRef, onKeyDown, .
         onKeyDown={handleKeyDown}
         onClick={(e) => detect(e.target.value, e.target.selectionStart)}
         onBlur={() => setQuery(null)}
+        slotProps={{
+          ...slotProps,
+          htmlInput: {
+            ...slotProps?.htmlInput,
+            'aria-haspopup': 'listbox',
+            'aria-expanded': open,
+            'aria-controls': open ? listboxId : undefined,
+            'aria-activedescendant': open && matches[active] ? `${listboxId}-opt-${matches[active].id}` : undefined,
+          },
+        }}
       />
       <Popper open={open && Boolean(anchorEl)} anchorEl={anchorEl} placement="bottom-start"
               sx={{ zIndex: 'modal', width: anchorEl?.offsetWidth, maxWidth: 360 }}>
         <ClickAwayListener onClickAway={() => setQuery(null)}>
-          <Paper elevation={6} role="listbox" aria-label="Gợi ý nhắc tên" sx={{ mt: 0.5, py: 0.5 }}>
+          <Paper id={listboxId} elevation={6} role="listbox" aria-label="Gợi ý nhắc tên" sx={{ mt: 0.5, py: 0.5 }}>
             <Typography variant="caption" color="text.secondary" sx={{ px: 1.5, display: 'block' }}>
               Nhắc đến bạn bè
             </Typography>
             {matches.map((u, i) => (
-              <MenuItem key={u.id} selected={i === active} role="option" aria-selected={i === active}
+              <MenuItem key={u.id} id={`${listboxId}-opt-${u.id}`} selected={i === active} role="option" aria-selected={i === active}
                         // mousedown, not click: a click would blur the text box first and close the list
                         onMouseDown={(e) => { e.preventDefault(); pick(u); }}
                         sx={{ gap: 1.25, py: 0.75 }}>

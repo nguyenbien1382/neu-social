@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   Alert, Box, Button, Chip, Link, MenuItem, Pagination, Paper, Stack, Table, TableBody, TableCell,
   TableHead, TableRow, TextField,
@@ -32,6 +32,7 @@ function StatusChip({ account }) {
 }
 
 export default function AdminAccountsPage() {
+  const captionId = useId();
   const [text, setText] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(0);
@@ -63,8 +64,9 @@ export default function AdminAccountsPage() {
 
       {moderate.isError && <Alert severity="error" sx={{ mb: 2 }}>{getErrorMessage(moderate.error)}</Alert>}
 
-      <Paper sx={{ overflowX: 'auto' }}>
+      <Paper tabIndex={0} role="region" aria-labelledby={captionId} sx={{ overflowX: 'auto' }}>
         <Table sx={{ minWidth: 720 }}>
+          <caption id={captionId} className="visually-hidden">Danh sách tài khoản người dùng</caption>
           <TableHead>
             <TableRow>
               <TableCell>Họ tên</TableCell><TableCell>Email</TableCell><TableCell>Mã SV</TableCell>
