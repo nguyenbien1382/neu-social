@@ -79,11 +79,12 @@ export default function VerifyPage() {
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
         <Box component="form" onSubmit={handleSubmit}>
-          <TextField label="Email" type="email" fullWidth margin="normal"
-                     value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <TextField label="Mã xác thực" fullWidth margin="normal"
+          <TextField name="email" label="Email" type="email" autoComplete="email" fullWidth margin="normal"
+                     value={email} onChange={(e) => setEmail(e.target.value)} required
+                     slotProps={{ htmlInput: { spellCheck: false, enterKeyHint: 'next' } }} />
+          <TextField name="code" label="Mã xác thực" autoComplete="one-time-code" fullWidth margin="normal"
                      value={code} onChange={handleCodeChange} required
-                     slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6 } }} />
+                     slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '\\d{6}', maxLength: 6, spellCheck: false, enterKeyHint: 'done' } }} />
           <Button type="submit" variant="contained" size="large" fullWidth sx={{ mt: 2 }} disabled={submitting}>
             {submitting ? 'Đang xác thực...' : 'Xác thực'}
           </Button>

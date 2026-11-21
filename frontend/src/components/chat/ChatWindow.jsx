@@ -298,14 +298,16 @@ export default function ChatWindow({ conversationId }) {
           </IconButton>
         </Box>
       )}
-      <Box sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, borderTop: 1, borderColor: 'divider' }}>
+      <Box component="form" onSubmit={(e) => { e.preventDefault(); sendText(); }}
+           sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, borderTop: 1, borderColor: 'divider' }}>
         <input ref={fileInput} type="file" hidden onChange={onFile} />
-        <IconButton aria-label="Đính kèm tệp" disabled={Boolean(editing)} onClick={() => fileInput.current?.click()}>
+        <IconButton type="button" aria-label="Đính kèm tệp" disabled={Boolean(editing)} onClick={() => fileInput.current?.click()}>
           <Paperclip size={20} />
         </IconButton>
         <TextField
           fullWidth multiline maxRows={4} size="small" inputRef={textInput}
           placeholder={editing ? 'Sửa tin nhắn...' : 'Nhập tin nhắn...'}
+          slotProps={{ htmlInput: { 'aria-label': editing ? 'Sửa tin nhắn' : 'Nhập tin nhắn', enterKeyHint: 'send' } }}
           sx={{ '& .MuiOutlinedInput-root': { borderRadius: 5 } }}
           value={text}
           onChange={(e) => {
@@ -313,15 +315,16 @@ export default function ChatWindow({ conversationId }) {
             if (e.target.value.trim() && !editing) notifyTyping();
           }}
           onKeyDown={(e) => {
-            // isComposing: don't send while a Vietnamese input method is still composing a letter
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            // isComposing + keyCode 229 (Safari WebKit bug 165004): don't send while IME is composing
+            if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               sendText();
             }
             if (e.key === 'Escape' && editing) cancelEdit();
           }}
         />
-        <IconButton aria-label={editing ? 'Lưu' : 'Gửi'} onClick={sendText}
+        <IconButton type="submit" aria-label={editing ? 'Lưu' : 'Gửi'}
                     disabled={!text.trim() || send.isPending || messageAction.isPending}
                     sx={{ bgcolor: 'primary.dark', color: 'common.white', '&:hover': { bgcolor: 'brand.tealDeep' },
                           '&.Mui-disabled': { bgcolor: 'action.disabledBackground' } }}>

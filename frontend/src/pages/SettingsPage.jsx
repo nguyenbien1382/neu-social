@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Paper, Stack, Switch,
-  Tab, Tabs, TextField, Typography,
+  Tab, Tabs, Typography,
 } from '@mui/material';
 import { useMutation } from '@tanstack/react-query';
 import { authApi } from '../api/authApi';
@@ -10,6 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import { useNotificationSettings, useUpdateNotificationSettings } from '../hooks/useNotifications';
 import { getErrorMessage } from '../utils/errors';
 import PageHeader from '../components/ui/PageHeader';
+import PasswordField from '../components/ui/PasswordField';
 import { ErrorState, LoadingState } from '../components/ui/States';
 
 const SECTIONS = [['password', 'Mật khẩu'], ['notifications', 'Thông báo'], ['account', 'Tài khoản']];
@@ -68,13 +69,16 @@ function PasswordSection() {
       <Typography variant="subtitle1" component="h2">Đổi mật khẩu</Typography>
       {done && <Alert severity="success" sx={{ mt: 1.5 }}>Đã đổi mật khẩu.</Alert>}
       {error && <Alert severity="error" sx={{ mt: 1.5 }}>{error}</Alert>}
-      <TextField name="currentPassword" label="Mật khẩu hiện tại" type="password" autoComplete="current-password"
-                 fullWidth margin="normal" required value={form.currentPassword} onChange={set} />
-      <TextField name="newPassword" label="Mật khẩu mới" type="password" autoComplete="new-password"
-                 fullWidth margin="normal" required value={form.newPassword} onChange={set}
-                 helperText="Từ 8 đến 72 ký tự" slotProps={{ htmlInput: { maxLength: 72 } }} />
-      <TextField name="confirm" label="Nhập lại mật khẩu mới" type="password" autoComplete="new-password"
-                 fullWidth margin="normal" required value={form.confirm} onChange={set} />
+      <PasswordField name="currentPassword" label="Mật khẩu hiện tại" autoComplete="current-password"
+                     fullWidth margin="normal" required value={form.currentPassword} onChange={set}
+                     slotProps={{ htmlInput: { enterKeyHint: 'next' } }} />
+      <PasswordField name="newPassword" label="Mật khẩu mới" autoComplete="new-password"
+                     fullWidth margin="normal" required value={form.newPassword} onChange={set}
+                     helperText="Từ 8 đến 72 ký tự"
+                     slotProps={{ htmlInput: { minLength: 8, maxLength: 72, enterKeyHint: 'next' } }} />
+      <PasswordField name="confirm" label="Nhập lại mật khẩu mới" autoComplete="new-password"
+                     fullWidth margin="normal" required value={form.confirm} onChange={set}
+                     slotProps={{ htmlInput: { minLength: 8, maxLength: 72, enterKeyHint: 'done' } }} />
       <Button type="submit" variant="contained" sx={{ mt: 1.5 }} disabled={change.isPending}>
         {change.isPending ? 'Đang lưu...' : 'Đổi mật khẩu'}
       </Button>
@@ -143,13 +147,16 @@ function DeleteAccountSection() {
 
   const close = () => { setOpen(false); setPassword(''); remove.reset(); };
 
-  const submit = () =>
+  const submit = (e) => {
+    e.preventDefault();
+    if (!password || remove.isPending) return;
     remove.mutate(password, {
       onSuccess: () => {
         logout();
         navigate('/login', { replace: true, state: { message: 'Tài khoản của bạn đã được xóa.' } });
       },
     });
+  };
 
   return (
     <>
@@ -160,19 +167,20 @@ function DeleteAccountSection() {
       </Typography>
       <Button variant="outlined" color="error" onClick={() => setOpen(true)}>Xóa tài khoản của tôi</Button>
 
-      <Dialog open={open} onClose={remove.isPending ? undefined : close} fullWidth maxWidth="xs">
+      <Dialog open={open} onClose={remove.isPending ? undefined : close} fullWidth maxWidth="xs"
+              slotProps={{ paper: { component: 'form', onSubmit: submit } }}>
         <DialogTitle>Xóa tài khoản?</DialogTitle>
         <DialogContent>
           <Typography variant="body2" sx={{ mb: 1 }}>Nhập mật khẩu để xác nhận. Không thể hoàn tác.</Typography>
           {/* 409 lists the groups that still need a new owner */}
           {remove.isError && <Alert severity="error" sx={{ mb: 1 }}>{getErrorMessage(remove.error)}</Alert>}
-          <TextField autoFocus fullWidth type="password" label="Mật khẩu" autoComplete="current-password"
-                     value={password} onChange={(e) => setPassword(e.target.value)}
-                     onKeyDown={(e) => { if (e.key === 'Enter' && password) submit(); }} />
+          <PasswordField autoFocus fullWidth name="password" label="Mật khẩu" autoComplete="current-password"
+                         required value={password} onChange={(e) => setPassword(e.target.value)}
+                         slotProps={{ htmlInput: { enterKeyHint: 'done' } }} />
         </DialogContent>
         <DialogActions>
-          <Button onClick={close} disabled={remove.isPending}>Hủy</Button>
-          <Button variant="contained" color="error" disabled={!password || remove.isPending} onClick={submit}>
+          <Button type="button" onClick={close} disabled={remove.isPending}>Hủy</Button>
+          <Button type="submit" variant="contained" color="error" disabled={!password || remove.isPending}>
             {remove.isPending ? 'Đang xóa...' : 'Xóa vĩnh viễn'}
           </Button>
         </DialogActions>

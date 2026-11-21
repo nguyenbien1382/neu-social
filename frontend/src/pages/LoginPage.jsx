@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { Alert, Box, Button, Link, TextField } from '@mui/material';
 import AuthLayout from '../layouts/AuthLayout';
+import PasswordField from '../components/ui/PasswordField';
 import { useAuth } from '../context/AuthContext';
 import { getErrorMessage } from '../utils/errors';
 
@@ -47,10 +48,12 @@ export default function LoginPage() {
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
         <Box component="form" onSubmit={handleSubmit}>
-          <TextField name="email" label="Email" type="email" fullWidth margin="normal"
-                     value={form.email} onChange={handleChange} required />
-          <TextField name="password" label="Mật khẩu" type="password" fullWidth margin="normal"
-                     value={form.password} onChange={handleChange} required />
+          <TextField name="email" label="Email" type="email" autoComplete="username" fullWidth margin="normal"
+                     value={form.email} onChange={handleChange} required
+                     slotProps={{ htmlInput: { spellCheck: false, enterKeyHint: 'next' } }} />
+          <PasswordField name="password" label="Mật khẩu" autoComplete="current-password" fullWidth margin="normal"
+                         value={form.password} onChange={handleChange} required
+                         slotProps={{ htmlInput: { enterKeyHint: 'done' } }} />
           <Box sx={{ textAlign: 'right', mt: 0.5 }}>
             <Link component={RouterLink} to="/forgot-password" variant="body2">Quên mật khẩu?</Link>
           </Box>

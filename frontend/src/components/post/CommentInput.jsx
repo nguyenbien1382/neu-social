@@ -97,9 +97,10 @@ export default function CommentInput({
   };
 
   const handleKeyDown = (e) => {
-    // isComposing: don't send while a Vietnamese input method is still composing a letter
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    // isComposing + keyCode 229 (Safari WebKit bug 165004): don't send while IME is composing
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
       submit();
     }
     if (e.key === 'Escape' && onCancel) {
@@ -109,24 +110,24 @@ export default function CommentInput({
   };
 
   return (
-    <Box>
+    <Box component="form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end' }}>
         <MentionField mention={mention} fullWidth size="small" multiline maxRows={6} autoFocus={autoFocus}
                       placeholder={placeholder} disabled={busy} inputRef={inputRef} onKeyDown={handleKeyDown}
-                      slotProps={{ htmlInput: { maxLength: 2000 } }}
+                      slotProps={{ htmlInput: { maxLength: 2000, 'aria-label': placeholder, enterKeyHint: 'send' } }}
                       onFocus={(e) => {   // put the cursor at the end (useful for "@Tên " and edits)
                         const len = e.target.value.length;
                         e.target.setSelectionRange(len, len);
                       }} />
-        <Button variant="contained" onClick={submit} disabled={!canSend}>{submitLabel}</Button>
-        {onCancel && <Button onClick={onCancel} disabled={busy}>Hủy</Button>}
+        <Button type="submit" variant="contained" disabled={!canSend}>{submitLabel}</Button>
+        {onCancel && <Button type="button" onClick={onCancel} disabled={busy}>Hủy</Button>}
       </Stack>
 
       {image && (
         <Box sx={{ position: 'relative', display: 'inline-block', mt: 1 }}>
           <Box component="img" src={image.preview} alt=""
                sx={{ display: 'block', maxHeight: 96, maxWidth: 160, borderRadius: 1.5 }} />
-          <IconButton size="small" aria-label="Bỏ ảnh" disabled={busy} onClick={clearImage}
+          <IconButton type="button" size="small" aria-label="Bỏ ảnh" disabled={busy} onClick={clearImage}
                       sx={{ position: 'absolute', top: 4, right: 4, p: 0.5, bgcolor: 'background.paper', boxShadow: 1,
                             '&:hover': { bgcolor: 'background.paper' } }}>
             <X size={16} />
@@ -137,7 +138,7 @@ export default function CommentInput({
       <Stack direction="row" sx={{ alignItems: 'center', mt: 0.5 }}>
         <Tooltip title="Biểu tượng cảm xúc">
           <span>
-            <IconButton size="small" aria-label="Biểu tượng cảm xúc" disabled={busy}
+            <IconButton type="button" size="small" aria-label="Biểu tượng cảm xúc" disabled={busy}
                         onClick={(e) => setEmojiAnchor(e.currentTarget)}>
               <Smile size={18} />
             </IconButton>

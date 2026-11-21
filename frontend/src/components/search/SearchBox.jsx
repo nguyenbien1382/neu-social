@@ -53,9 +53,9 @@ export default function SearchBox() {
 
   return (
     <ClickAwayListener onClickAway={() => setOpen(false)}>
-      <Box role="search" sx={{
+      <Box component="search" sx={{
         position: 'relative', display: 'flex', alignItems: 'center', flex: 1, minWidth: 0, maxWidth: 440,
-        height: 40, px: 1.5, borderRadius: 20, border: 1.5,
+        minHeight: 40, px: 1.5, borderRadius: 20, border: 1.5,
         color: 'text.secondary',
         // Resting: a quiet tinted pill. Open: white with the teal focus ring, like every other input
         bgcolor: open ? 'background.paper' : 'action.hover',
@@ -65,14 +65,25 @@ export default function SearchBox() {
       }}>
         <Search size={18} />
         <InputBase
+          type="search"
           placeholder="Tìm bạn bè, nhóm, bài viết..."
           value={text}
-          inputProps={{ 'aria-label': 'Tìm kiếm' }}
+          inputProps={{
+            'aria-label': 'Tìm kiếm',
+            enterKeyHint: 'search',
+            autoCorrect: 'off',
+            autoCapitalize: 'none',
+            spellCheck: false,
+          }}
           sx={{ color: 'text.primary', ml: 1, flex: 1, minWidth: 0, fontSize: '0.9375rem' }}
           onFocus={() => setOpen(true)}
           onChange={(e) => { setText(e.target.value); setOpen(true); }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit(text);
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              submit(text);
+            }
             if (e.key === 'Escape') setOpen(false);
           }}
         />

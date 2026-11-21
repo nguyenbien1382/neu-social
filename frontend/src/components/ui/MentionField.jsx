@@ -49,7 +49,8 @@ export default function MentionField({ mention, inputRef: outerRef, onKeyDown, .
     if (open) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => (i + 1) % matches.length); return; }
       if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => (i - 1 + matches.length) % matches.length); return; }
-      if ((e.key === 'Enter' || e.key === 'Tab') && !e.nativeEvent.isComposing) {
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
         e.preventDefault();
         pick(matches[active]);
         return;

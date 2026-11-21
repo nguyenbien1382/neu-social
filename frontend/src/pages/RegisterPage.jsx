@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { Alert, Box, Button, InputAdornment, Link, MenuItem, Stack, TextField } from '@mui/material';
 import AuthLayout from '../layouts/AuthLayout';
+import PasswordField from '../components/ui/PasswordField';
 import { authApi } from '../api/authApi';
 import { useFaculties, useMajors } from '../hooks/useProfile';
 import { getErrorMessage } from '../utils/errors';
@@ -100,14 +101,16 @@ export default function RegisterPage() {
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
         <Box component="form" onSubmit={handleSubmit}>
-          <TextField name="email" label="Email" type="email" fullWidth margin="normal"
+          <TextField name="email" label="Email" type="email" autoComplete="username" fullWidth margin="normal"
                      value={form.email} onChange={handleChange} required
+                     slotProps={{ htmlInput: { spellCheck: false, enterKeyHint: 'next' } }}
                      helperText="Dùng email trường: @st.neu.edu.vn (sinh viên) hoặc @neu.edu.vn (giảng viên, cán bộ)" />
-          <TextField name="fullName" label="Họ và tên" fullWidth margin="normal"
-                     value={form.fullName} onChange={handleChange} required />
+          <TextField name="fullName" label="Họ và tên" autoComplete="name" fullWidth margin="normal"
+                     value={form.fullName} onChange={handleChange} required
+                     slotProps={{ htmlInput: { enterKeyHint: 'next' } }} />
           <TextField name="studentCode" label="Mã sinh viên" fullWidth margin="normal"
                      value={form.studentCode} onChange={handleChange} required={isStudentEmail(form.email)}
-                     slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 8 } }}
+                     slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 8, spellCheck: false, enterKeyHint: 'next' } }}
                      helperText={isStudentEmail(form.email)
                        ? 'Phải trùng phần trước @ của email sinh viên'
                        : '8 chữ số, bỏ trống nếu bạn không phải sinh viên'} />
@@ -133,11 +136,13 @@ export default function RegisterPage() {
                          input: { startAdornment: <InputAdornment position="start">K</InputAdornment> },
                        }} />
           </Stack>
-          <TextField name="password" label="Mật khẩu" type="password" fullWidth margin="normal"
-                     value={form.password} onChange={handleChange} required
-                     helperText="Ít nhất 8 ký tự" />
-          <TextField name="confirmPassword" label="Xác nhận mật khẩu" type="password" fullWidth margin="normal"
-                     value={form.confirmPassword} onChange={handleChange} required />
+          <PasswordField name="password" label="Mật khẩu" autoComplete="new-password" fullWidth margin="normal"
+                         value={form.password} onChange={handleChange} required
+                         slotProps={{ htmlInput: { minLength: 8, maxLength: 72, enterKeyHint: 'next' } }}
+                         helperText="Ít nhất 8 ký tự" />
+          <PasswordField name="confirmPassword" label="Xác nhận mật khẩu" autoComplete="new-password" fullWidth margin="normal"
+                         value={form.confirmPassword} onChange={handleChange} required
+                         slotProps={{ htmlInput: { minLength: 8, maxLength: 72, enterKeyHint: 'done' } }} />
           <Button type="submit" variant="contained" size="large" fullWidth sx={{ mt: 2 }} disabled={submitting}>
             {submitting ? 'Đang đăng ký...' : 'Đăng ký'}
           </Button>

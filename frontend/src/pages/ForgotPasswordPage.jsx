@@ -37,8 +37,9 @@ export default function ForgotPasswordPage() {
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
         <Box component="form" onSubmit={handleSubmit}>
-          <TextField label="Email" type="email" fullWidth margin="normal"
-                     value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <TextField name="email" label="Email" type="email" autoComplete="username" fullWidth margin="normal"
+                     value={email} onChange={(e) => setEmail(e.target.value)} required
+                     slotProps={{ htmlInput: { spellCheck: false, enterKeyHint: 'send' } }} />
           <Button type="submit" variant="contained" size="large" fullWidth sx={{ mt: 2 }} disabled={submitting}>
             {submitting ? 'Đang gửi...' : 'Gửi mã'}
           </Button>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Box, Button, Link, TextField } from '@mui/material';
 import AuthLayout from '../layouts/AuthLayout';
+import PasswordField from '../components/ui/PasswordField';
 import { authApi } from '../api/authApi';
 import { getErrorMessage } from '../utils/errors';
 
@@ -74,16 +75,19 @@ export default function ResetPasswordPage() {
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
         <Box component="form" onSubmit={handleSubmit}>
-          <TextField name="email" label="Email" type="email" fullWidth margin="normal"
-                     value={form.email} onChange={handleChange} required />
-          <TextField name="code" label="Mã xác thực" fullWidth margin="normal"
+          <TextField name="email" label="Email" type="email" autoComplete="username" fullWidth margin="normal"
+                     value={form.email} onChange={handleChange} required
+                     slotProps={{ htmlInput: { spellCheck: false, enterKeyHint: 'next' } }} />
+          <TextField name="code" label="Mã xác thực" autoComplete="one-time-code" fullWidth margin="normal"
                      value={form.code} onChange={handleChange} required
-                     slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 6 } }} />
-          <TextField name="newPassword" label="Mật khẩu mới" type="password" fullWidth margin="normal"
-                     value={form.newPassword} onChange={handleChange} required
-                     helperText="Ít nhất 8 ký tự" />
-          <TextField name="confirmPassword" label="Xác nhận mật khẩu mới" type="password" fullWidth margin="normal"
-                     value={form.confirmPassword} onChange={handleChange} required />
+                     slotProps={{ htmlInput: { inputMode: 'numeric', pattern: '\\d{6}', maxLength: 6, spellCheck: false, enterKeyHint: 'next' } }} />
+          <PasswordField name="newPassword" label="Mật khẩu mới" autoComplete="new-password" fullWidth margin="normal"
+                         value={form.newPassword} onChange={handleChange} required
+                         slotProps={{ htmlInput: { minLength: 8, maxLength: 72, enterKeyHint: 'next' } }}
+                         helperText="Ít nhất 8 ký tự" />
+          <PasswordField name="confirmPassword" label="Xác nhận mật khẩu mới" autoComplete="new-password" fullWidth margin="normal"
+                         value={form.confirmPassword} onChange={handleChange} required
+                         slotProps={{ htmlInput: { minLength: 8, maxLength: 72, enterKeyHint: 'done' } }} />
           <Button type="submit" variant="contained" size="large" fullWidth sx={{ mt: 2 }} disabled={submitting}>
             {submitting ? 'Đang cập nhật...' : 'Đặt lại mật khẩu'}
           </Button>

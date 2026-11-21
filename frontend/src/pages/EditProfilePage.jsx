@@ -123,7 +123,7 @@ function EditProfileForm({ profile, faculties, majors }) {
           </Button>
         </Stack>
 
-        <TextField name="fullName" label="Họ và tên" fullWidth margin="normal" required
+        <TextField name="fullName" label="Họ và tên" autoComplete="name" fullWidth margin="normal" required
                    value={form.fullName} onChange={handleChange} inputProps={{ maxLength: 100 }} />
 
         <TextField name="bio" label="Giới thiệu" fullWidth margin="normal" multiline minRows={3}
