@@ -180,7 +180,9 @@ function ViolationStats() {
                 <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
                   <BarList title="Theo lý do báo cáo" total={total} missing={!reasons}
                            rows={countRows(reasons, REASON_LABEL)} />
-                  <BarList title="Theo biện pháp xử lý" missing={!measures}
+                  <BarList title="Theo biện pháp xử lý"
+                           hint="Số lượt áp dụng; một báo cáo có thể kèm nhiều biện pháp cùng lúc."
+                           missing={!measures}
                            rows={countRows(measures, MEASURE_LABEL, MEASURE_ALIASES)
                              .filter((r) => r.key !== 'LOCK_GROUP' || r.value > 0)} />
                 </Box>

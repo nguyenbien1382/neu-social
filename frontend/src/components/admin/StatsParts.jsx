@@ -131,14 +131,18 @@ export function MonthlyBars({ title, rows, unit }) {
 }
 
 /** Counts per category as horizontal bars, scaled to the largest, with the count and share beside each. */
-export function BarList({ title, rows, total, missing }) {
+export function BarList({ title, hint, rows, total, missing }) {
   const max = Math.max(1, ...rows.map((r) => r.value));
   return (
     <Paper sx={{ p: 2 }}>
-      <Typography variant="subtitle2" component="h3" sx={{ mb: missing ? 0.25 : 1.5 }}>{title}</Typography>
-      {missing && (
+      <Typography variant="subtitle2" component="h3" sx={{ mb: missing || hint ? 0.25 : 1.5 }}>{title}</Typography>
+      {missing ? (
         <Typography variant="caption" color="warning.main" component="p" sx={{ mb: 1.5 }}>
           Máy chủ không gửi số liệu này, các số bên dưới chưa phải số thật.
+        </Typography>
+      ) : hint && (
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 1.5 }}>
+          {hint}
         </Typography>
       )}
       <Stack spacing={1.25} component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
