@@ -69,8 +69,7 @@ export default function AdminLayout() {
         </Box>
 
         <Box sx={{ display: 'flex', flexDirection: { xs: 'row', md: 'column' }, gap: 0.5,
-                   overflowX: { xs: 'auto', md: 'visible' }, flex: { md: 1 }, pb: { xs: 0.5, md: 0 },
-                   scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
+                   overflowX: { xs: 'auto', md: 'visible' }, flex: { md: 1 }, pb: { xs: 0.5, md: 0 } }}>
           {NAV.map(([to, label, icon]) => (
             <AdminNavItem key={to} component={RouterLink} to={to} icon={icon} label={label}
                           active={pathname === to} badge={to === '/admin/reports' ? pending : 0} />

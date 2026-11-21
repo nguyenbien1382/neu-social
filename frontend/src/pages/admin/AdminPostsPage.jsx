@@ -83,7 +83,7 @@ export default function AdminPostsPage() {
                 <TableCell sx={{ maxWidth: 340 }}>
                   <Link href={`/posts/${p.id}`} target="_blank" rel="noreferrer" underline="hover"
                         sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
-                              overflow: 'hidden', wordBreak: 'break-word' }}>
+                              overflow: 'hidden', overflowWrap: 'break-word' }}>
                     {stripMarkup(p.excerpt)}
                   </Link>
                 </TableCell>

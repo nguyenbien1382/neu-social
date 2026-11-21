@@ -125,11 +125,11 @@ function PostImages({ images, post }) {
       <Dialog open={viewing !== null} onClose={() => setViewIndex(null)} fullWidth maxWidth="xl"
               aria-label="Xem ảnh bài viết">
         {viewing && (
-          <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, height: { md: '90vh' } }}>
+          <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, height: { md: '90dvh' } }}>
             <Box sx={{ flex: 1, position: 'relative', bgcolor: 'common.black', display: 'flex',
                        alignItems: 'center', justifyContent: 'center', minHeight: 0 }}>
               <Box component="img" src={viewing.url} alt={viewing.originalName}
-                   sx={{ display: 'block', maxWidth: '100%', maxHeight: { xs: '60vh', md: '90vh' },
+                   sx={{ display: 'block', maxWidth: '100%', maxHeight: { xs: '60dvh', md: '90dvh' },
                          objectFit: 'contain' }} />
 
               {viewIndex > 0 && (

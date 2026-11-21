@@ -66,7 +66,7 @@ export default function NotificationMenu() {
       <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}
             anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
             transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-            slotProps={{ paper: { sx: { width: 400, maxWidth: 'calc(100vw - 24px)', maxHeight: 520 } } }}>
+            slotProps={{ paper: { sx: { width: 400, maxWidth: 'calc(100dvw - 24px)', maxHeight: 520 } } }}>
         <Box sx={{ px: 1.5, pt: 0.75, pb: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <Typography variant="h6" component="h2">Thông báo</Typography>
           <Box sx={{ display: 'flex', alignItems: 'center' }}>

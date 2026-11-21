@@ -61,6 +61,7 @@ export default function SearchBox() {
         bgcolor: open ? 'background.paper' : 'action.hover',
         borderColor: open ? 'primary.main' : 'transparent',
         boxShadow: (theme) => (open ? `0 0 0 3px ${theme.palette.action.focus}` : 'none'),
+        '@media (forced-colors: active)': open ? { outline: '2px solid Highlight', outlineOffset: 2 } : {},
         transition: 'background-color 160ms, border-color 160ms, box-shadow 160ms',
       }}>
         <Search size={18} />
@@ -91,7 +92,7 @@ export default function SearchBox() {
         {open && (
           <Paper elevation={8} sx={{
             position: 'absolute', top: '100%', left: 0, right: 0, mt: 1, p: 0.75,
-            minWidth: { xs: 'min(calc(100vw - 24px), 320px)', sm: 0 },
+            minWidth: { xs: 'min(calc(100dvw - 24px), 320px)', sm: 0 },
             maxHeight: 440, overflowY: 'auto', zIndex: 1, borderRadius: 3, border: 1, borderColor: 'divider',
             color: 'text.primary',
             '& .MuiListItemButton-root': { borderRadius: 2 },

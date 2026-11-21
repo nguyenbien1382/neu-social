@@ -57,7 +57,7 @@ export default function AdminLogsPage() {
                     {link ? <Link href={link} target="_blank" rel="noreferrer">{label}</Link> : label}
                   </TableCell>
                   <TableCell>{log.reportId ? `#${log.reportId}` : ''}</TableCell>
-                  <TableCell sx={{ maxWidth: 260, wordBreak: 'break-word' }}>{log.note ?? ''}</TableCell>
+                  <TableCell sx={{ maxWidth: 260, overflowWrap: 'break-word' }}>{log.note ?? ''}</TableCell>
                   <TableCell align="right">
                     {UNDO[log.action] && (
                       <Button size="small" disabled={moderate.isPending} onClick={() => undo(log)}>Hoàn tác</Button>

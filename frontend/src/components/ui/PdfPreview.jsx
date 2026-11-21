@@ -46,7 +46,7 @@ function PdfPreviewDialog({ fileId, name, onClose }) {
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="lg" fullScreen={fullScreen}
-            slotProps={{ paper: { sx: { height: { sm: '90vh' } } } }}>
+            slotProps={{ paper: { sx: { height: { sm: '90dvh' } } } }}>
       <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: 1 }}>
         <Typography variant="h6" component="span" noWrap sx={{ flex: 1, minWidth: 0 }}>{name}</Typography>
         <IconButton aria-label="Đóng" onClick={onClose}><X size={20} /></IconButton>

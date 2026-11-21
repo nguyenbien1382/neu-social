@@ -83,7 +83,7 @@ export default function HandleReportDialog({ report, onClose }) {
             Nội dung bị báo cáo · {STATE_LABEL[report.targetState]}
             {report.pendingOnTarget > 1 && ` · ${report.pendingOnTarget} báo cáo đang chờ`}
           </Typography>
-          <Typography sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{stripMarkup(report.preview)}</Typography>
+          <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'break-word' }}>{stripMarkup(report.preview)}</Typography>
           {link && <Link href={link} target="_blank" rel="noreferrer">Mở trong trang mới</Link>}
         </Paper>
 

@@ -42,7 +42,7 @@ export default function HomeRail() {
     // Scrolls on its own when it is taller than the screen, so the lower cards stay reachable
     <Stack component="aside" spacing={2} aria-label="Lối tắt"
            sx={{ display: { xs: 'none', lg: 'flex' }, width: 300, flexShrink: 0, position: 'sticky', top: 88,
-                 maxHeight: 'calc(100dvh - 104px)', overflowY: 'auto', scrollbarWidth: 'thin', pb: 1 }}>
+                 maxHeight: 'calc(100dvh - 104px)', overflowY: 'auto', pb: 1 }}>
       {/* Welcome */}
       <Paper sx={{ p: 2, bgcolor: 'secondary.main', color: 'common.white', border: 'none', position: 'relative',
                    overflow: 'hidden' }}>

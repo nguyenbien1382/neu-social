@@ -11,7 +11,7 @@ const LINK_SX = { fontWeight: 600, color: 'primary.dark', overflowWrap: 'anywher
 export default function RichText({ text, sx, ...props }) {
   if (!text) return null;
   return (
-    <Typography sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', ...sx }} {...props}>
+    <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'break-word', ...sx }} {...props}>
       {parseRich(text).map((part, i) => {
         if (part.type === 'mention') {
           return (

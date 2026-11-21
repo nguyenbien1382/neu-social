@@ -96,16 +96,16 @@ const theme = createTheme({
   typography: {
     fontFamily: FONT,
     // Scale: 28 / 22 / 18 for titles, 15 body, 14 secondary, 13 metadata. Nothing smaller than 12.
-    h1: { fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, letterSpacing: '-0.02em', color: tokens.navy },
-    h2: { fontSize: '1.875rem', fontWeight: 800, lineHeight: 1.25, letterSpacing: '-0.02em', color: tokens.navy },
-    h3: { fontSize: '1.625rem', fontWeight: 700, lineHeight: 1.3, letterSpacing: '-0.015em', color: tokens.navy },
-    h4: { fontSize: '1.75rem', fontWeight: 700, lineHeight: 1.25, letterSpacing: '-0.015em', color: tokens.navy },
-    h5: { fontSize: '1.375rem', fontWeight: 700, lineHeight: 1.3, letterSpacing: '-0.01em', color: tokens.navy },
-    h6: { fontSize: '1.125rem', fontWeight: 700, lineHeight: 1.4, letterSpacing: '-0.005em', color: tokens.navy },
+    h1: { fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, letterSpacing: '-0.02em', color: tokens.navy, textWrap: 'balance' },
+    h2: { fontSize: '1.875rem', fontWeight: 800, lineHeight: 1.25, letterSpacing: '-0.02em', color: tokens.navy, textWrap: 'balance' },
+    h3: { fontSize: '1.625rem', fontWeight: 700, lineHeight: 1.3, letterSpacing: '-0.015em', color: tokens.navy, textWrap: 'balance' },
+    h4: { fontSize: '1.75rem', fontWeight: 700, lineHeight: 1.25, letterSpacing: '-0.015em', color: tokens.navy, textWrap: 'balance' },
+    h5: { fontSize: '1.375rem', fontWeight: 700, lineHeight: 1.3, letterSpacing: '-0.01em', color: tokens.navy, textWrap: 'balance' },
+    h6: { fontSize: '1.125rem', fontWeight: 700, lineHeight: 1.4, letterSpacing: '-0.005em', color: tokens.navy, textWrap: 'balance' },
     subtitle1: { fontSize: '1rem', fontWeight: 600, lineHeight: 1.45, color: tokens.navy },
     subtitle2: { fontSize: '0.875rem', fontWeight: 600, lineHeight: 1.45, color: tokens.navy },
-    body1: { fontSize: '0.9375rem', lineHeight: 1.6 },
-    body2: { fontSize: '0.875rem', lineHeight: 1.55 },
+    body1: { fontSize: '0.9375rem', lineHeight: 1.6, textWrap: 'pretty' },
+    body2: { fontSize: '0.875rem', lineHeight: 1.55, textWrap: 'pretty' },
     caption: { fontSize: '0.8125rem', lineHeight: 1.45 },
     overline: { fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.08em', lineHeight: 1.6 },
     button: { fontSize: '0.875rem', fontWeight: 600, textTransform: 'none', letterSpacing: 0 },
@@ -114,8 +114,20 @@ const theme = createTheme({
   components: {
     MuiCssBaseline: {
       styleOverrides: {
-        html: { WebkitFontSmoothing: 'antialiased', MozOsxFontSmoothing: 'grayscale', scrollbarGutter: 'stable' },
-        body: { backgroundColor: tokens.cream, overflowX: 'hidden' },
+        ':root': {
+          // ≥ 4.5:1 against both cream (#FAF8F3) and white (#FFFFFF) for WCAG 1.4.11 non-text contrast
+          '--scrollbar-thumb': tokens.gray,
+          '--scrollbar-track': 'transparent',
+        },
+        html: {
+          colorScheme: 'light',
+          accentColor: tokens.tealDark,
+          WebkitFontSmoothing: 'antialiased',
+          MozOsxFontSmoothing: 'grayscale',
+          scrollbarGutter: 'stable',
+          scrollbarColor: 'var(--scrollbar-thumb) var(--scrollbar-track)',
+        },
+        body: { backgroundColor: tokens.cream, overflowX: 'clip' },
         '::selection': { backgroundColor: alpha(tokens.teal, 0.22) },
         // Lucide icons: one stroke weight everywhere, and never squashed inside flex rows
         '.lucide': { strokeWidth: 1.75, flexShrink: 0 },
@@ -145,13 +157,16 @@ const theme = createTheme({
           textDecoration: 'none',
           ...focusRing,
         },
-        '*': { scrollbarWidth: 'thin', scrollbarColor: `${alpha(tokens.navy, 0.22)} transparent` },
-        '@media (prefers-reduced-motion: reduce)': {
-          '*, *::before, *::after': {
-            animationDuration: '0.01ms !important',
-            animationIterationCount: '1 !important',
-            transitionDuration: '0.01ms !important',
+        '@media (prefers-contrast: more)': {
+          ':root': {
+            '--scrollbar-thumb': '#0F172A',
+            '--scrollbar-track': tokens.white,
           },
+        },
+        '@supports not (scrollbar-color: auto)': {
+          'html::-webkit-scrollbar': { width: 12, height: 12 },
+          'html::-webkit-scrollbar-thumb': { background: 'var(--scrollbar-thumb)', borderRadius: 6 },
+          'html::-webkit-scrollbar-track': { background: 'var(--scrollbar-track)' },
         },
       },
     },
@@ -200,7 +215,9 @@ const theme = createTheme({
           padding: '8px 16px',
           lineHeight: 1.5,
           transition: `background-color ${EASE}, border-color ${EASE}, color ${EASE}, transform ${EASE}`,
-          '&:active': { transform: 'translateY(0.5px)' },
+          '@media (prefers-reduced-motion: no-preference)': {
+            '&:active': { transform: 'translateY(0.5px)' },
+          },
           variants: [
             {
               props: { variant: 'contained', color: 'primary' },
@@ -257,7 +274,10 @@ const theme = createTheme({
           transition: `box-shadow ${EASE}`,
           '& .MuiOutlinedInput-notchedOutline': { borderColor: tokens.border, transition: `border-color ${EASE}` },
           '&:hover:not(.Mui-disabled):not(.Mui-error) .MuiOutlinedInput-notchedOutline': { borderColor: '#B8C4D2' },
-          '&.Mui-focused:not(.Mui-error)': { boxShadow: `0 0 0 3px ${alpha(tokens.teal, 0.16)}` },
+          '&.Mui-focused:not(.Mui-error)': {
+            boxShadow: `0 0 0 3px ${alpha(tokens.teal, 0.16)}`,
+            '@media (forced-colors: active)': { outline: '2px solid Highlight', outlineOffset: 2 },
+          },
           '&.Mui-focused:not(.Mui-error) .MuiOutlinedInput-notchedOutline': { borderColor: tokens.teal, borderWidth: 1.5 },
           '&.Mui-disabled': { backgroundColor: '#F8FAFC' },
         },
@@ -308,7 +328,7 @@ const theme = createTheme({
         },
       },
     },
-    MuiBottomNavigation: { styleOverrides: { root: { height: 60, backgroundColor: 'transparent' } } },
+    MuiBottomNavigation: { styleOverrides: { root: { minHeight: 60, height: 'auto', backgroundColor: 'transparent' } } },
     MuiBottomNavigationAction: {
       styleOverrides: {
         root: {
@@ -355,7 +375,7 @@ const theme = createTheme({
     },
     MuiDialog: {
       styleOverrides: {
-        paper: { borderRadius: 20, boxShadow: SHADOW.lg, border: 'none' },
+        paper: { borderRadius: 20, boxShadow: SHADOW.lg, border: 'none', overscrollBehavior: 'contain' },
         // Phones: dialogs use nearly the whole width instead of leaving 32px margins
         paperFullWidth: { '@media (max-width: 599.95px)': { margin: 12, width: 'calc(100% - 24px)' } },
       },
@@ -389,8 +409,12 @@ const theme = createTheme({
     },
     MuiBadge: {
       styleOverrides: {
-        badge: { fontWeight: 700, fontSize: '0.6875rem', minWidth: 18, height: 18, padding: '0 5px' },
-        colorError: { backgroundColor: BADGE_RED, boxShadow: `0 0 0 2px ${tokens.white}` },
+        badge: { fontWeight: 700, fontSize: '0.6875rem', minWidth: 18, minHeight: 18, height: 'auto', padding: '0 5px' },
+        colorError: {
+          backgroundColor: BADGE_RED,
+          boxShadow: `0 0 0 2px ${tokens.white}`,
+          '@media (forced-colors: active)': { border: '1px solid CanvasText' },
+        },
       },
     },
     MuiChip: {
@@ -407,7 +431,7 @@ const theme = createTheme({
             { props: { variant: 'filled', color: 'success' }, style: { backgroundColor: '#E0F2E8', color: '#1F6B42' } },
           ],
         },
-        sizeSmall: { height: 24 },
+        sizeSmall: { minHeight: 24, height: 'auto' },
         labelSmall: { paddingLeft: 8, paddingRight: 8 },
       },
     },
@@ -429,17 +453,29 @@ const theme = createTheme({
         root: { borderColor: tokens.border, fontSize: '0.875rem' },
         head: {
           fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase',
-          color: tokens.gray, backgroundColor: '#F8FAFC', whiteSpace: 'nowrap',
+          color: tokens.gray, backgroundColor: '#F8FAFC', whiteSpace: 'nowrap', textWrap: 'balance',
         },
       },
     },
     MuiTableRow: {
       styleOverrides: { root: { '&:last-child td': { borderBottom: 0 }, '&.MuiTableRow-hover:hover': { backgroundColor: alpha(tokens.navy, 0.03) } } },
     },
+    MuiCircularProgress: {
+      styleOverrides: {
+        root: { '@media (prefers-reduced-motion: reduce)': { animationDuration: '6s' } },
+        circle: { '@media (prefers-reduced-motion: reduce)': { animation: 'none', strokeDasharray: '60px, 200px' } },
+      },
+    },
     MuiLinearProgress: { styleOverrides: { root: { borderRadius: 4, height: 6, backgroundColor: tokens.sage } } },
     MuiSkeleton: {
       defaultProps: { animation: 'wave' },
-      styleOverrides: { root: { backgroundColor: alpha(tokens.navy, 0.07) }, rounded: { borderRadius: 10 } },
+      styleOverrides: {
+        root: {
+          backgroundColor: alpha(tokens.navy, 0.07),
+          '@media (prefers-reduced-motion: reduce)': { '&::after': { animation: 'none' } },
+        },
+        rounded: { borderRadius: 10 },
+      },
     },
     MuiPaginationItem: {
       styleOverrides: { root: { fontWeight: 600, '&.Mui-selected': { backgroundColor: tokens.sage, color: tokens.navy } } },

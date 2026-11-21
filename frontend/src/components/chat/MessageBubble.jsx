@@ -152,7 +152,7 @@ export default function MessageBubble({
 
         {content && (
           <Paper elevation={0} sx={{ px: 1.5, py: 0.75, borderRadius: 4, mt: type === 'TEXT' ? 0 : 0.5, ...bubbleColors }}>
-            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'break-word' }}>
               {content}
             </Typography>
           </Paper>
@@ -325,7 +325,7 @@ export default function MessageBubble({
               <X size={20} />
             </IconButton>
             <Box component="img" src={file.url} alt={file.originalName}
-                 sx={{ display: 'block', maxWidth: '100%', maxHeight: '90vh', objectFit: 'contain' }} />
+                 sx={{ display: 'block', maxWidth: '100%', maxHeight: '90dvh', objectFit: 'contain' }} />
           </Box>
         </Dialog>
       )}

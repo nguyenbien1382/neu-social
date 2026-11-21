@@ -108,7 +108,10 @@ export function PhotosSection({ userId }) {
                         aria-label={`Ảnh${postedAt ? ` đăng ngày ${new Date(postedAt).toLocaleDateString('vi-VN')}` : ''}, mở bài viết`}
                         title={postedAt ? new Date(postedAt).toLocaleDateString('vi-VN') : undefined}
                         sx={{ borderRadius: 2, overflow: 'hidden', aspectRatio: '1', bgcolor: 'surface.muted',
-                              '& img': { transition: 'transform 200ms' }, '&:hover img': { transform: 'scale(1.04)' } }}>
+                              '@media (prefers-reduced-motion: no-preference)': {
+                                '& img': { transition: 'transform 200ms' },
+                                '&:hover img': { transform: 'scale(1.04)' },
+                              } }}>
               <Box component="img" src={image.url} alt={image.originalName} loading="lazy" decoding="async"
                    sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
             </ButtonBase>

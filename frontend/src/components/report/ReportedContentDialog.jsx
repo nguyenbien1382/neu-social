@@ -53,7 +53,7 @@ export default function ReportedContentDialog({ reportId, onClose }) {
               </Typography>
             </Stack>
             <Box sx={{ p: 1.5, bgcolor: 'surface.muted', borderRadius: 3, border: 1, borderColor: 'divider' }}>
-              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'break-word' }}>
                 {stripMarkup(data.preview) || '(Không có nội dung văn bản)'}
               </Typography>
             </Box>

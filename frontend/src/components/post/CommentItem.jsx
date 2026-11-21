@@ -175,7 +175,7 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
               <X size={20} />
             </IconButton>
             <Box component="img" src={comment.image.url} alt={comment.image.originalName}
-                 sx={{ display: 'block', maxWidth: '100%', maxHeight: '90vh', objectFit: 'contain' }} />
+                 sx={{ display: 'block', maxWidth: '100%', maxHeight: '90dvh', objectFit: 'contain' }} />
           </Box>
         </Dialog>
       )}
