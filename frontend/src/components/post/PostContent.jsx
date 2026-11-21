@@ -43,7 +43,7 @@ export function PostBadges({ post, sx }) {
   );
 }
 
-export default function PostContent({ post, full = false }) {
+export default function PostContent({ post, full = false, priority = false }) {
   const [expanded, setExpanded] = useState(full);
   const images = post.attachments.filter((a) => a.fileType === 'IMAGE');
   const documents = post.attachments.filter((a) => a.fileType === 'DOCUMENT');
@@ -68,13 +68,13 @@ export default function PostContent({ post, full = false }) {
         )}
       </Box>
       {post.poll && <PostPoll post={post} />}
-      <PostImages images={images} post={post} />
+      <PostImages images={images} post={post} priority={priority} />
       <PostDocuments documents={documents} />
     </>
   );
 }
 
-function PostImages({ images, post }) {
+function PostImages({ images, post, priority = false }) {
   const [viewIndex, setViewIndex] = useState(null);   // index into all images, not just the 4 shown
   const viewing = viewIndex === null ? null : images[viewIndex];
 
@@ -110,7 +110,10 @@ function PostImages({ images, post }) {
                       ? `Xem tất cả ${images.length} ảnh`
                       : `Xem ảnh ${index + 1} / ${images.length}`}
                     sx={{ position: 'relative', display: 'block', width: '100%', p: 0, overflow: 'hidden' }}>
-          <Box component="img" src={img.url} alt={img.originalName} loading="lazy" decoding="async"
+          <Box component="img" src={img.url} alt={img.originalName}
+               loading={priority && index === 0 ? 'eager' : 'lazy'}
+               fetchPriority={priority && index === 0 ? 'high' : undefined}
+               decoding="async"
                sx={{ display: 'block', width: '100%', objectFit: 'cover',
                      height: shown.length === 1 ? 'auto' : 240, maxHeight: 520 }} />
           {extra > 0 && index === shown.length - 1 && (

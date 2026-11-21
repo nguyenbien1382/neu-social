@@ -122,6 +122,7 @@ const theme = createTheme({
         html: {
           colorScheme: 'light',
           accentColor: tokens.tealDark,
+          fontSizeAdjust: 'from-font',
           WebkitFontSmoothing: 'antialiased',
           MozOsxFontSmoothing: 'grayscale',
           scrollbarGutter: 'stable',

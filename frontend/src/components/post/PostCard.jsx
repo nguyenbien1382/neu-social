@@ -20,7 +20,7 @@ const PostComposerDialog = lazy(() => import('./PostComposerDialog'));
 const ShareDialog = lazy(() => import('./ShareDialog'));
 const ReportDialog = lazy(() => import('../report/ReportDialog'));
 
-export default function PostCard({ post, detail = false, onDeleted, hideGroup = false }) {
+export default function PostCard({ post, detail = false, onDeleted, hideGroup = false, priority = false, deferRender = false }) {
   const isShare = post.postType === 'SHARE';
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -40,7 +40,16 @@ export default function PostCard({ post, detail = false, onDeleted, hideGroup = 
     });
 
   return (
-    <Card component="article" sx={{ overflow: 'hidden' }}>
+    <Card
+      component="article"
+      sx={{
+        overflow: 'hidden',
+        ...(deferRender && {
+          contentVisibility: 'auto',
+          containIntrinsicSize: 'auto none auto 360px',
+        }),
+      }}
+    >
       <PostHeader
         post={post}
         hideGroup={hideGroup}
@@ -68,7 +77,7 @@ export default function PostCard({ post, detail = false, onDeleted, hideGroup = 
           <SharedPostEmbed original={post.originalPost} />
         </>
       ) : (
-        <PostContent post={post} full={detail} />
+        <PostContent post={post} full={detail} priority={priority} />
       )}
 
       <PostActions post={post} onCommentClick={() => setShowComments(true)} />

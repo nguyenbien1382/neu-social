@@ -10,11 +10,59 @@ export function messageSnippet(m) {
   return m.content ?? '';
 }
 
-/** Scrolls to a message if it is loaded, and flashes it so the eye finds it. */
+let currentJumpId = 0;
+
+function scrollIntoViewAsync(element, options, scroller) {
+  const result = element.scrollIntoView(options);
+
+  // Feature detect: in supporting browsers, scrollIntoView() returns a Promise
+  if (result instanceof Promise) {
+    return result;
+  }
+
+  // Fallback for browsers where scrollIntoView() returns undefined
+  return new Promise((resolve) => {
+    const target = scroller ?? window;
+    let timeoutId;
+
+    const finish = () => {
+      clearTimeout(timeoutId);
+      target.removeEventListener('scrollend', finish);
+      target.removeEventListener('scroll', onScroll);
+      resolve();
+    };
+
+    const onScroll = () => {
+      clearTimeout(timeoutId);
+      timeoutId = setTimeout(finish, 100);
+    };
+
+    target.addEventListener('scrollend', finish, { once: true });
+    target.addEventListener('scroll', onScroll, { passive: true });
+    timeoutId = setTimeout(finish, 100);
+  });
+}
+
+async function scrollAndHighlight(el) {
+  const jumpId = ++currentJumpId;
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  await scrollIntoViewAsync(
+    el,
+    { behavior: reducedMotion ? 'instant' : 'smooth', block: 'center' },
+    el.parentElement,
+  );
+  if (jumpId !== currentJumpId) return;
+
+  el.animate(
+    [{ backgroundColor: 'rgba(42, 157, 143, 0.22)' }, { backgroundColor: 'transparent' }],
+    { duration: reducedMotion ? 600 : 1500 },
+  );
+}
+
+/** Scrolls to a message if it is loaded, and flashes it once scrolling settles. */
 export function jumpToMessage(id) {
   const el = document.getElementById(`msg-${id}`);
   if (!el) return false;
-  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  el.animate([{ backgroundColor: 'rgba(25,118,210,0.18)' }, { backgroundColor: 'transparent' }], { duration: 1500 });
+  void scrollAndHighlight(el);
   return true;
 }

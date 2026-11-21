@@ -33,7 +33,7 @@ export default function PostDetailPage() {
         </Paper>
       )}
       {!isLoading && !isError && post && (
-        <PostCard post={post} detail onDeleted={() => navigate('/', { replace: true })} />
+        <PostCard post={post} detail priority onDeleted={() => navigate('/', { replace: true })} />
       )}
     </Box>
   );

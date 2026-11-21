@@ -46,7 +46,15 @@ export default function PostList({ query, emptyText, hideGroup = false, exclude 
 
   return (
     <Stack spacing={2}>
-      {posts.map((post) => <PostCard key={post.id} post={post} hideGroup={hideGroup} />)}
+      {posts.map((post, index) => (
+        <PostCard
+          key={post.id}
+          post={post}
+          hideGroup={hideGroup}
+          priority={index === 0}
+          deferRender={index >= 2}
+        />
+      ))}
       <Box ref={sentinelRef} sx={{ height: 1 }} />
       {query.isFetchingNextPage && <LoadingState compact label="Đang tải thêm bài viết..." />}
       {!query.hasNextPage && (
