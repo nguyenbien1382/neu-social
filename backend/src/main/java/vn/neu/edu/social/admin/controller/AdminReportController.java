@@ -33,7 +33,7 @@ public class AdminReportController {
                                                            @RequestParam(required = false) ReportTargetType targetType,
                                                            @RequestParam(defaultValue = "0") int page,
                                                            @RequestParam(defaultValue = "15") int size) {
-        return ApiResponse.ok(queries.reports(status, targetType, Math.max(page, 0), Math.min(size, 50)));
+        return ApiResponse.ok(queries.reports(status, targetType, Math.max(page, 0), Math.max(1, Math.min(size, 50))));
     }
 
     @PostMapping("/{id}/handle")

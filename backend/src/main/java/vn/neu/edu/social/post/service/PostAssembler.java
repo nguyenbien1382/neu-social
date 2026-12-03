@@ -2,6 +2,7 @@ package vn.neu.edu.social.post.service;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import vn.neu.edu.social.auth.entity.AccountRole;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.IdCount;
 import vn.neu.edu.social.file.service.FileStorageService;
@@ -68,12 +69,20 @@ public class PostAssembler {
         if (posts.isEmpty()) return List.of();
         List<Long> ids = posts.stream().map(Post::getId).toList();
 
-        // Originals of SHARE posts, kept only if this viewer may still see them (decision 8)
+        // Originals of SHARE posts, batch-checked in one SQL query instead of N*canView queries
         Set<Long> originalIds = posts.stream().map(Post::getOriginalPostId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<Long, Post> originals = postRepository.findAllById(originalIds).stream()
-                .filter(o -> accessPolicy.canView(viewer, o))
-                .collect(Collectors.toMap(Post::getId, o -> o));
+        Map<Long, Post> originals;
+        if (originalIds.isEmpty()) {
+            originals = Map.of();
+        } else if (viewer.role() == AccountRole.ADMIN) {
+            originals = postRepository.findAllById(originalIds).stream()
+                    .filter(o -> o.getStatus() != PostStatus.DELETED)
+                    .collect(Collectors.toMap(Post::getId, o -> o));
+        } else {
+            originals = postRepository.findViewableByIds(viewer.id(), originalIds).stream()
+                    .collect(Collectors.toMap(Post::getId, o -> o));
+        }
 
         List<Post> all = new java.util.ArrayList<>(posts);
         all.addAll(originals.values());
@@ -82,24 +91,25 @@ public class PostAssembler {
 
         // Groups of the posts (and of the originals), for the "in group X" label, and the ones the viewer moderates
         Set<Long> groupIds = all.stream().map(Post::getGroupId).filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<Long, GroupRef> groups = groupIds.isEmpty() ? Map.of()
+        Map<Long, StudyGroup> groupEntities = groupIds.isEmpty() ? Map.of()
                 : groupRepository.findAllById(groupIds).stream()
-                        .collect(Collectors.toMap(StudyGroup::getId,
-                                g -> new GroupRef(g.getId(), g.getName(), g.getPrivacy().name(),
-                                        g.getAvatarUrl())));
+                        .collect(Collectors.toMap(StudyGroup::getId, g -> g));
+        Map<Long, GroupRef> groups = groupEntities.values().stream()
+                .collect(Collectors.toMap(StudyGroup::getId,
+                        g -> new GroupRef(g.getId(), g.getName(), g.getPrivacy().name(), g.getAvatarUrl())));
         Set<Long> moderated = groupIds.isEmpty() ? Set.of()
                 : memberRepository.findByIdAccountIdAndIdGroupIdIn(viewer.id(), groupIds).stream()
                         .filter(m -> m.getStatus() == MemberStatus.JOINED && m.getRole().canModerate())
                         .map(m -> m.getId().getGroupId())
+                        .filter(gid -> groupEntities.containsKey(gid)
+                                && groupEntities.get(gid).getStatus() == vn.neu.edu.social.group.entity.GroupStatus.ACTIVE)
                         .collect(Collectors.toSet());
 
-        // Chosen answers count only while the comment is still visible
+        // Chosen answers count only while the comment is VISIBLE and authored by an ACTIVE account
         Set<Long> answerIds = all.stream().map(Post::getAcceptedCommentId).filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         Set<Long> visibleAnswers = answerIds.isEmpty() ? Set.of()
-                : commentRepository.findAllById(answerIds).stream()
-                        .filter(c -> c.getStatus() == CommentStatus.VISIBLE)
-                        .map(Comment::getId).collect(Collectors.toSet());
+                : new HashSet<>(commentRepository.findActiveVisibleIds(answerIds, CommentStatus.VISIBLE));
 
         Context ctx = new Context(viewer, authors, groups, moderated, visibleAnswers,
                 polls(all.stream().map(Post::getId).toList(), viewer));

@@ -10,7 +10,7 @@ import { STATE_LABEL } from '../../utils/adminLabels';
 import { stripMarkup } from '../../utils/richText';
 import NoteDialog from '../../components/admin/NoteDialog';
 import PageHeader from '../../components/ui/PageHeader';
-import { ErrorState } from '../../components/ui/States';
+import { ErrorState, LoadingState } from '../../components/ui/States';
 
 const ACTIONS = {
   hide: { title: 'Ẩn bài viết', required: true },
@@ -32,12 +32,22 @@ export default function AdminPostsPage() {
 
   const params = { ...(q && { q }), ...(author && { author }), ...(status && { status }),
                    ...(reported && { reported }) };
-  const { data, isError, error, refetch } = useAdminList('posts', params, page);
+  const { data, isLoading, isError, error, refetch } = useAdminList('posts', params, page);
   const moderate = useModerate();
+  const totalPages = data ? Math.max(1, Math.ceil(data.totalElements / data.size)) : 1;
 
   const run = (note) => {
-    moderate.mutate({ target: 'posts', id: pending.id, action: pending.action, note });
-    setPending(null);
+    const req = pending;
+    moderate.mutate(
+      { target: 'posts', id: req.id, action: req.action, note },
+      {
+        onSuccess: () => {
+          setPending(null);
+          if ((data?.items.length ?? 0) <= 1 && page > 0 && status) setPage((p) => Math.max(0, p - 1));
+        },
+        onError: () => setPending(null),
+      },
+    );
   };
 
   // Every filter change goes back to the first page
@@ -66,6 +76,7 @@ export default function AdminPostsPage() {
       {moderate.isError && <Alert severity="error" sx={{ mb: 2 }}>{getErrorMessage(moderate.error)}</Alert>}
       {isError && <Paper sx={{ mb: 2 }}><ErrorState error={error} onRetry={refetch} compact /></Paper>}
 
+      {isLoading ? <LoadingState /> : (
       <Paper tabIndex={0} role="region" aria-labelledby={captionId} sx={{ overflowX: 'auto' }}>
         <Table sx={{ minWidth: 880 }}>
           <caption id={captionId} className="visually-hidden">Danh sách bài viết quản trị</caption>
@@ -112,10 +123,10 @@ export default function AdminPostsPage() {
                 </TableCell>
                 <TableCell align="right">
                   {p.status === 'VISIBLE' && (
-                    <Button size="small" color="error" onClick={() => setPending({ id: p.id, action: 'hide' })}>Ẩn</Button>
+                    <Button size="small" color="error" disabled={moderate.isPending} onClick={() => setPending({ id: p.id, action: 'hide' })}>Ẩn</Button>
                   )}
                   {p.status === 'HIDDEN' && (
-                    <Button size="small" onClick={() => setPending({ id: p.id, action: 'unhide' })}>Bỏ ẩn</Button>
+                    <Button size="small" disabled={moderate.isPending} onClick={() => setPending({ id: p.id, action: 'unhide' })}>Bỏ ẩn</Button>
                   )}
                 </TableCell>
               </TableRow>
@@ -130,10 +141,11 @@ export default function AdminPostsPage() {
           </TableBody>
         </Table>
       </Paper>
+      )}
 
-      {data && data.totalElements > data.size && (
+      {data && (data.totalElements > data.size || page > 0) && (
         <Box display="flex" justifyContent="center" mt={2}>
-          <Pagination page={page + 1} count={Math.ceil(data.totalElements / data.size)}
+          <Pagination page={Math.min(page + 1, totalPages)} count={totalPages}
                       onChange={(_, value) => setPage(value - 1)} />
         </Box>
       )}

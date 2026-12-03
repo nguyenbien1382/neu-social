@@ -1,13 +1,17 @@
 package vn.neu.edu.social.file.service;
 
+import io.jsonwebtoken.io.Decoders;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 import vn.neu.edu.social.auth.repository.AccountRepository;
@@ -16,12 +20,18 @@ import vn.neu.edu.social.file.entity.FileType;
 import vn.neu.edu.social.file.entity.StoredFile;
 import vn.neu.edu.social.file.repository.StoredFileRepository;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,10 +41,12 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class FileStorageService {
 
     private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
     private static final long MAX_DOCUMENT_BYTES = 50L * 1024 * 1024;
+    private static final long SIGNED_IMAGE_TTL_SECONDS = 3600L;
     private static final Set<String> IMAGE_EXT = Set.of("jpg", "jpeg", "png", "gif", "webp");
     private static final Set<String> DOCUMENT_EXT =
             Set.of("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "zip");
@@ -44,12 +56,16 @@ public class FileStorageService {
 
     @Value("${app.upload-dir}")
     private String uploadDir;
+    @Value("${app.jwt.secret}")
+    private String signingSecret;
     private Path root;
+    private byte[] signingKeyBytes;
 
     @PostConstruct
     void init() throws IOException {
         root = Paths.get(uploadDir).toAbsolutePath().normalize();
         Files.createDirectories(root);
+        signingKeyBytes = Decoders.BASE64.decode(signingSecret);
     }
 
     @Transactional
@@ -59,6 +75,9 @@ public class FileStorageService {
         }
         String original = StringUtils.getFilename(StringUtils.cleanPath(
                 Objects.requireNonNullElse(file.getOriginalFilename(), "file")));
+        if (original == null || original.isBlank()) {
+            throw bad("Tên tệp không hợp lệ");
+        }
         String ext = Objects.requireNonNullElse(StringUtils.getFilenameExtension(original), "").toLowerCase();
 
         FileType type;
@@ -73,12 +92,14 @@ public class FileStorageService {
         if (type == FileType.IMAGE && !looksLikeImage(file)) {
             throw bad("Tệp không phải là ảnh hợp lệ");
         }
+        if ("pdf".equals(ext) && !looksLikePdf(file)) {
+            throw bad("Tệp không phải là PDF hợp lệ");
+        }
 
         LocalDate today = LocalDate.now();
         String folder = (type == FileType.IMAGE) ? "images" : "documents";
         String relative = "%s/%d/%02d/%s.%s".formatted(
                 folder, today.getYear(), today.getMonthValue(), UUID.randomUUID(), ext);
-        // old: String relative = "%d/%02d/%s.%s".formatted(today.getYear(), today.getMonthValue(), UUID.randomUUID(), ext);
         Path target = root.resolve(relative).normalize();
 
         try {
@@ -88,6 +109,22 @@ public class FileStorageService {
             }
         } catch (IOException e) {
             throw new AppException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể lưu tệp");
+        }
+
+        // Remove the written file if the DB transaction rolls back so disk does not leak orphans
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != STATUS_COMMITTED) {
+                        try {
+                            Files.deleteIfExists(target);
+                        } catch (IOException ex) {
+                            log.warn("Failed to clean up rolled-back file {}", target, ex);
+                        }
+                    }
+                }
+            });
         }
 
         StoredFile stored = new StoredFile();
@@ -110,11 +147,33 @@ public class FileStorageService {
         return f;
     }
 
+    /** Marks an owned image as a public avatar and returns its permanent unsigned URL. */
+    @Transactional
+    public String publishAvatar(Long fileId, Long accountId) {
+        StoredFile f = getOwnedImage(fileId, accountId);
+        f.setPublicAsset(true);
+        return "/uploads/" + f.getStoragePath();
+    }
+
     public String publicUrl(StoredFile f) {
-        // old: return "/uploads/" + f.getStoragePath();
-        return (f.getFileType() == FileType.IMAGE)
-                ? "/uploads/" + f.getStoragePath()                 // /uploads/images/2026/11/....png
-                : "/api/files/" + f.getId() + "/download";
+        if (f.getFileType() != FileType.IMAGE) {
+            return "/api/files/" + f.getId() + "/download";
+        }
+        if (f.isPublicAsset()) {
+            return "/uploads/" + f.getStoragePath();
+        }
+        long exp = Instant.now().getEpochSecond() + SIGNED_IMAGE_TTL_SECONDS;
+        String sig = sign(f.getStoragePath() + "|" + exp);
+        return "/uploads/" + f.getStoragePath() + "?exp=" + exp + "&sig=" + sig;
+    }
+
+    public boolean verifyImageSignature(String storagePath, Long exp, String sig) {
+        if (storagePath == null || exp == null || sig == null || sig.isBlank()) return false;
+        if (exp < Instant.now().getEpochSecond()) return false;
+        String expected = sign(storagePath + "|" + exp);
+        return MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8),
+                sig.getBytes(StandardCharsets.UTF_8));
     }
 
     /** Files for a post: all must exist and belong to the user. Returned in the requested order. */
@@ -138,6 +197,17 @@ public class FileStorageService {
         return new FileSystemResource(path);
     }
 
+    private String sign(String payload) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(signingKeyBytes, "HmacSHA256"));
+            return Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(mac.doFinal(payload.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to sign image URL", e);
+        }
+    }
+
     // Checks the first bytes (the "magic number") of JPG, PNG, GIF and WEBP
     private boolean looksLikeImage(MultipartFile file) {
         try (InputStream in = file.getInputStream()) {
@@ -149,6 +219,15 @@ public class FileStorageService {
             boolean webp = h[0] == 'R' && h[1] == 'I' && h[2] == 'F' && h[3] == 'F'
                     && h[8] == 'W' && h[9] == 'E' && h[10] == 'B' && h[11] == 'P';
             return jpg || png || gif || webp;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private boolean looksLikePdf(MultipartFile file) {
+        try (InputStream in = file.getInputStream()) {
+            byte[] h = in.readNBytes(5);
+            return h.length >= 5 && h[0] == '%' && h[1] == 'P' && h[2] == 'D' && h[3] == 'F' && h[4] == '-';
         } catch (IOException e) {
             return false;
         }

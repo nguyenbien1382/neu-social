@@ -5,7 +5,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.neu.edu.social.notification.entity.NotificationType;
 import vn.neu.edu.social.notification.service.NotificationService;
-import vn.neu.edu.social.social.entity.Follow;
 import vn.neu.edu.social.social.entity.FollowId;
 import vn.neu.edu.social.social.repository.FollowRepository;
 
@@ -20,11 +19,9 @@ public class FollowService {
     @Transactional
     public void follow(Long me, Long targetId) {
         socialGuard.requireReachable(me, targetId);
-        FollowId id = new FollowId(me, targetId);
-        if (followRepository.existsById(id)) {
+        if (followRepository.insertIgnore(me, targetId) == 0) {
             return;                                  // already following: nothing to do
         }
-        followRepository.save(new Follow(id));
         notificationService.notify(targetId, me, NotificationType.FOLLOW,
                 "USER", me, "đã bắt đầu theo dõi bạn");
     }

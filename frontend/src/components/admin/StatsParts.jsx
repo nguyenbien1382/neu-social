@@ -67,7 +67,7 @@ export function MonthlyBars({ title, rows, unit }) {
     <Paper sx={{ p: 2 }}>
       <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 1 }}>
         <Box>
-          <Typography variant="subtitle2" component="h3">{title}</Typography>
+          <Typography variant="subtitle2" component="h2">{title}</Typography>
           <Typography variant="caption" color="text.secondary">Tổng trong kỳ: {num(total)} {unit}</Typography>
         </Box>
         {rows.length > 0 && (
@@ -139,7 +139,7 @@ export function BarList({ title, hint, rows, total, missing }) {
   const max = Math.max(1, ...rows.map((r) => r.value));
   return (
     <Paper sx={{ p: 2 }}>
-      <Typography variant="subtitle2" component="h3" sx={{ mb: missing || hint ? 0.25 : 1.5 }}>{title}</Typography>
+      <Typography variant="subtitle2" component="h2" sx={{ mb: missing || hint ? 0.25 : 1.5 }}>{title}</Typography>
       {missing ? (
         <Typography variant="caption" color="warning.main" component="p" sx={{ mb: 1.5 }}>
           Máy chủ không gửi số liệu này, các số bên dưới chưa phải số thật.

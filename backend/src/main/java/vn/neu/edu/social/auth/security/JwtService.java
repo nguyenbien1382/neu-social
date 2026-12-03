@@ -44,6 +44,7 @@ public class JwtService {
                 .subject(account.getId().toString())
                 .claim("email", account.getEmail())
                 .claim("role", account.getRole().name())
+                .claim("ver", account.getTokenVersion())
                 .claim("type", type)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(ttl)))

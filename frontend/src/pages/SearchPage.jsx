@@ -3,10 +3,12 @@ import { useSearchParams } from 'react-router-dom';
 import { Box, Button, MenuItem, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { Search, SearchX } from 'lucide-react';
 import PageHeader from '../components/ui/PageHeader';
+import PageTitle from '../components/ui/PageTitle';
 import { EmptyState, ErrorState, LoadingState } from '../components/ui/States';
 import {
   MIN_LENGTH, useSearchAll, useSearchDocuments, useSearchGroups, useSearchPosts, useSearchUsers,
 } from '../hooks/useSearch';
+import { useDebounce } from '../hooks/useDebounce';
 import { useMajors } from '../hooks/useProfile';
 import { useCourses, useTags } from '../hooks/usePosts';
 import PostCard from '../components/post/PostCard';
@@ -42,6 +44,7 @@ function SelectFilter({ label, value, onChange, options }) {
 function CohortFilter({ value, onChange }) {
   return (
     <TextField size="small" label="Khóa" type="number" value={value} sx={{ width: 110 }}
+               slotProps={{ htmlInput: { min: 1, max: 99 } }}
                onChange={(e) => onChange(e.target.value)} />
   );
 }
@@ -55,6 +58,7 @@ export default function SearchPage() {
   if (q.length < MIN_LENGTH) {
     return (
       <Paper sx={{ maxWidth: 800, mx: 'auto' }}>
+        <PageTitle>Tìm kiếm</PageTitle>
         <EmptyState icon={Search} title="Bạn muốn tìm gì?"
                     description={`Nhập ít nhất ${MIN_LENGTH} ký tự vào ô tìm kiếm phía trên để tìm bạn bè, nhóm, bài viết và tài liệu.`} />
       </Paper>
@@ -65,6 +69,7 @@ export default function SearchPage() {
     <Box sx={{ maxWidth: 800, mx: 'auto' }}>
       <PageHeader title={<>Kết quả cho “{q}”</>} documentTitle={`Tìm kiếm: ${q}`} sx={{ mb: 1 }} />
       <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="scrollable" allowScrollButtonsMobile
+            aria-label="Loại kết quả tìm kiếm"
             sx={{ mb: 2.5, borderBottom: 1, borderColor: 'divider' }}>
         {TABS.map(([value, label]) => <Tab key={value} value={value} label={label} />)}
       </Tabs>
@@ -97,10 +102,10 @@ function Section({ title, page, tab, onMore, render }) {
 }
 
 function AllTab({ q, onMore }) {
-  const { data, isLoading, isError, error } = useSearchAll(q);
+  const { data, isLoading, isError, error, refetch } = useSearchAll(q);
 
   if (isLoading) return <LoadingState label="Đang tìm kiếm..." />;
-  if (isError) return <Paper><ErrorState error={error} /></Paper>;
+  if (isError) return <Paper><ErrorState error={error} onRetry={refetch} /></Paper>;
 
   const empty = [data.users, data.posts, data.documents, data.groups].every((p) => p.items.length === 0);
   if (empty) {
@@ -132,7 +137,8 @@ function UsersTab({ q }) {
   const { data: majors = [] } = useMajors();
   const [majorId, setMajorId] = useState('');
   const [cohort, setCohort] = useState('');
-  const query = useSearchUsers(q, clean({ majorId, cohort }));
+  const debouncedCohort = useDebounce(cohort.trim(), 300);
+  const query = useSearchUsers(q, clean({ majorId, cohort: debouncedCohort }));
 
   return (
     <>
@@ -193,7 +199,8 @@ function GroupsTab({ q }) {
   const [courseId, setCourseId] = useState('');
   const [majorId, setMajorId] = useState('');
   const [cohort, setCohort] = useState('');
-  const query = useSearchGroups(q, clean({ courseId, majorId, cohort }));
+  const debouncedCohort = useDebounce(cohort.trim(), 300);
+  const query = useSearchGroups(q, clean({ courseId, majorId, cohort: debouncedCohort }));
 
   return (
     <>

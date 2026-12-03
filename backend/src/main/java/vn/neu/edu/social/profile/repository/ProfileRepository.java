@@ -32,11 +32,23 @@ public interface ProfileRepository extends JpaRepository<Profile, Long> {
                                      @Param("status") AccountStatus status);
 
     @Query("""
-           select p from Profile p join p.account a
+       select p from Profile p join fetch p.account a
+       where p.accountId in :ids
+       """)
+    List<Profile> findAllWithAccountByIds(@Param("ids") Collection<Long> ids);
+
+    @Query(value = """
+           select p from Profile p join fetch p.account a
            where a.role = :role and a.status in :statuses
              and (lower(p.fullName) like :pattern escape '\\' or lower(a.email) like :pattern escape '\\'
                   or lower(p.studentCode) like :pattern escape '\\')
            order by p.accountId desc
+           """,
+           countQuery = """
+           select count(p) from Profile p join p.account a
+           where a.role = :role and a.status in :statuses
+             and (lower(p.fullName) like :pattern escape '\\' or lower(a.email) like :pattern escape '\\'
+                  or lower(p.studentCode) like :pattern escape '\\')
            """)
     Page<Profile> searchForAdmin(@Param("role") AccountRole role,
                                  @Param("statuses") Collection<AccountStatus> statuses,

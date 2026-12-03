@@ -1,0 +1,8 @@
+.gradle
+build
+.idea
+uploads
+postman
+scripts
+.git
+*.iml

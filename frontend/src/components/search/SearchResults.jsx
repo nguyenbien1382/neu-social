@@ -23,10 +23,19 @@ export function UserResult({ item }) {
 
 export function DocumentResult({ item }) {
   const [error, setError] = useState('');
+  const [downloading, setDownloading] = useState(false);
   // The download endpoint needs the Bearer token, so it goes through the Phase 4 helper
-  const download = () => {
+  const download = async () => {
+    if (downloading) return;
     setError('');
-    fileApi.download(item.fileId, item.originalName).catch(() => setError('Không thể tải tệp, vui lòng thử lại'));
+    setDownloading(true);
+    try {
+      await fileApi.download(item.fileId, item.originalName);
+    } catch {
+      setError('Không thể tải tệp, vui lòng thử lại');
+    } finally {
+      setDownloading(false);
+    }
   };
 
   return (
@@ -47,8 +56,9 @@ export function DocumentResult({ item }) {
         </Box>
         <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
           <PdfPreviewButton fileId={item.fileId} name={item.originalName} />
-          <Button size="small" variant="outlined" startIcon={<Download size={15} />} onClick={download}>
-            Tải xuống
+          <Button size="small" variant="outlined" startIcon={<Download size={15} />}
+                  disabled={downloading} onClick={download}>
+            {downloading ? 'Đang tải...' : 'Tải xuống'}
           </Button>
         </Stack>
       </Box>

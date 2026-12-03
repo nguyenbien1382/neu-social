@@ -60,6 +60,9 @@ public interface AccountCleanupRepository extends Repository<Account, Long> {
            nativeQuery = true)
     int deletePosts(@Param("id") Long id);
 
+    @Query(value = "SELECT id FROM comments WHERE author_id = :id AND status <> 'DELETED'", nativeQuery = true)
+    List<Long> findLiveCommentIds(@Param("id") Long id);
+
     @Modifying
     @Query(value = "UPDATE comments SET status = 'DELETED' WHERE author_id = :id AND status <> 'DELETED'",
            nativeQuery = true)
@@ -87,15 +90,46 @@ public interface AccountCleanupRepository extends Repository<Account, Long> {
     @Query(value = "DELETE FROM group_invites WHERE invitee_id = :id OR inviter_id = :id", nativeQuery = true)
     int deleteGroupInvites(@Param("id") Long id);
 
+    @Modifying
+    @Query(value = "DELETE FROM group_bans WHERE account_id = :id", nativeQuery = true)
+    int deleteGroupBans(@Param("id") Long id);
+
     // ---------- notifications, search, settings ----------
 
     @Modifying
-    @Query(value = "DELETE FROM notifications WHERE recipient_id = :id OR actor_id = :id", nativeQuery = true)
-    int deleteNotifications(@Param("id") Long id);
+    @Query(value = "DELETE FROM notifications WHERE recipient_id = :id", nativeQuery = true)
+    int deleteReceivedNotifications(@Param("id") Long id);
 
     @Modifying
     @Query(value = "DELETE FROM notification_actors WHERE actor_id = :id", nativeQuery = true)
     int deleteNotificationActors(@Param("id") Long id);
+
+    /** For grouped notifications whose latest actor was deleted, promote the newest remaining actor. */
+    @Modifying
+    @Query(value = """
+           UPDATE notifications n
+           SET actor_id = sub.latest_actor,
+               actor_count = sub.cnt
+           FROM (
+               SELECT na.notification_id,
+                      COUNT(*)::int AS cnt,
+                      (ARRAY_AGG(na.actor_id ORDER BY na.created_at DESC, na.actor_id DESC))[1] AS latest_actor
+               FROM notification_actors na
+               GROUP BY na.notification_id
+           ) sub
+           WHERE n.id = sub.notification_id
+             AND (n.actor_id = :id OR n.actor_count <> sub.cnt)
+           """, nativeQuery = true)
+    int reconcileGroupedNotifications(@Param("id") Long id);
+
+    /** Delete notifications whose sole actor was :id (no remaining actors in notification_actors). */
+    @Modifying
+    @Query(value = """
+           DELETE FROM notifications n
+           WHERE n.actor_id = :id
+             AND NOT EXISTS (SELECT 1 FROM notification_actors na WHERE na.notification_id = n.id)
+           """, nativeQuery = true)
+    int deleteOrphanedActorNotifications(@Param("id") Long id);
 
     @Modifying
     @Query(value = "DELETE FROM notification_preferences WHERE account_id = :id", nativeQuery = true)

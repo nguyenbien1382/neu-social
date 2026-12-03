@@ -20,8 +20,10 @@ import vn.neu.edu.social.notification.repository.NotificationActorRepository;
 import vn.neu.edu.social.notification.repository.NotificationPreferenceRepository;
 import vn.neu.edu.social.notification.repository.NotificationRepository;
 import vn.neu.edu.social.social.dto.UserCard;
+import vn.neu.edu.social.social.repository.BlockRepository;
 import vn.neu.edu.social.social.service.UserCardMapper;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
@@ -35,6 +37,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class NotificationService {
+
+    private static final int TARGET_CHUNK_SIZE = 5000;
 
     /** Warnings and report results are a record the user should keep, even when what they point at is gone. */
     private static final EnumSet<NotificationType> SYSTEM = EnumSet.of(NotificationType.WARNING, NotificationType.REPORT_RESULT);
@@ -56,6 +60,7 @@ public class NotificationService {
     private final NotificationActorRepository actorRepository;
     private final NotificationPreferenceRepository preferenceRepository;
     private final CommentRepository commentRepository;
+    private final BlockRepository blockRepository;
     private final RealtimePublisher publisher;
     private final UserCardMapper userCards;
 
@@ -64,6 +69,7 @@ public class NotificationService {
      * lời mời kết bạn": the client puts the actor's current name in front of it, so a renamed user
      * shows up with their new name. Notifications without an actor carry a full sentence instead.
      */
+    @Transactional
     public void notify(Long recipientId, Long actorId, NotificationType type,
                        String targetType, Long targetId, String action) {
         notify(recipientId, actorId, type, targetType, targetId, action, action);
@@ -73,6 +79,7 @@ public class NotificationService {
      * groupedAction is the text once several people are behind the notification (a comment's preview
      * belongs to one comment, so "đã bình luận về bài viết của bạn" is used instead).
      */
+    @Transactional
     public void notify(Long recipientId, Long actorId, NotificationType type,
                        String targetType, Long targetId, String action, String groupedAction) {
         if (actorId != null && actorId.equals(recipientId)) {
@@ -82,23 +89,39 @@ public class NotificationService {
             return;                               // turned off in the settings
         }
 
-        boolean groupable = actorId != null && targetType != null && GROUPABLE.contains(type);
-        List<Long> actors = new ArrayList<>();
-        String content = action;
+        boolean groupable = actorId != null && GROUPABLE.contains(type)
+                && (type == NotificationType.FOLLOW || targetType != null);
         if (groupable) {
-            Optional<Notification> existing = notificationRepository
-                    .findFirstByRecipientIdAndTypeAndTargetTypeAndTargetIdAndReadFalseAndActorIdIsNotNullOrderByIdDesc(
-                            recipientId, type, targetType, targetId);
+            String lockKey = (type == NotificationType.FOLLOW)
+                    ? recipientId + ":" + type.name()
+                    : recipientId + ":" + type.name() + ":" + targetType + ":" + targetId;
+            notificationRepository.lockGroupKey(lockKey);
+
+            Optional<Notification> existing = (type == NotificationType.FOLLOW)
+                    ? notificationRepository.findFirstByRecipientIdAndTypeAndReadFalseAndActorIdIsNotNullOrderByIdDesc(
+                            recipientId, type)
+                    : notificationRepository
+                            .findFirstByRecipientIdAndTypeAndTargetTypeAndTargetIdAndReadFalseAndActorIdIsNotNullOrderByIdDesc(
+                                    recipientId, type, targetType, targetId);
             if (existing.isPresent()) {
-                Notification old = existing.get();
-                actors.addAll(actorsOf(old));
-                if (actors.contains(actorId)) return;     // already counted in this notification
-                // Replace the old row with a new one, so the grouped notification moves to the top of the list
-                notificationRepository.delete(old);
-                notificationRepository.flush();
-                content = groupedAction;
+                Notification current = existing.get();
+                // Backfill legacy pre-grouping row's sole actor if needed
+                if (current.getActorId() != null) {
+                    actorRepository.insertIgnore(current.getId(), current.getActorId());
+                }
+                if (actorRepository.insertIgnore(current.getId(), actorId) == 0) {
+                    return;                       // already counted in this notification
+                }
+                current.setActorId(actorId);
+                current.setTargetType(targetType);
+                current.setTargetId(targetId);
+                current.setActorCount(current.getActorCount() + 1);
+                String text = groupedAction == null ? action : groupedAction;
+                current.setContent(text.length() > 500 ? text.substring(0, 500) : text);
+                current.setCreatedAt(LocalDateTime.now());
+                publisher.publish(List.of(recipientId), RealtimeEvent.notification());
+                return;
             }
-            actors.add(actorId);
         }
 
         Notification n = new Notification();
@@ -107,21 +130,24 @@ public class NotificationService {
         n.setType(type);
         n.setTargetType(targetType);
         n.setTargetId(targetId);
-        n.setContent(content.length() > 500 ? content.substring(0, 500) : content);
-        n.setActorCount(Math.max(1, actors.size()));
+        n.setContent(action.length() > 500 ? action.substring(0, 500) : action);
+        n.setActorCount(1);
         notificationRepository.save(n);
-        for (Long a : actors) {
-            actorRepository.save(new NotificationActor(n.getId(), a));
+        if (groupable) {
+            actorRepository.insertIgnore(n.getId(), actorId);
         }
         publisher.publish(List.of(recipientId), RealtimeEvent.notification());
     }
 
     /** Undo a notification, e.g. when a like is removed. In a grouped one only this actor is taken out. */
+    @Transactional
     public void remove(Long recipientId, Long actorId, NotificationType type, String targetType, Long targetId) {
+        boolean changed = false;
         for (Notification n : notificationRepository.findByRecipientIdAndTypeAndTargetTypeAndTargetId(
                 recipientId, type, targetType, targetId)) {
             List<Long> actors = actorsOf(n);
             if (!actors.contains(actorId)) continue;
+            changed = true;
             if (actors.size() <= 1) {
                 notificationRepository.delete(n);
                 continue;
@@ -133,6 +159,9 @@ public class NotificationService {
                 n.setActorId(actors.get(actors.size() - 1));     // the latest one left
             }
         }
+        if (changed) {
+            publisher.publish(List.of(recipientId), RealtimeEvent.notification());
+        }
     }
 
     /** Rows created before grouping existed have no actor rows: their only actor is actorId. */
@@ -142,9 +171,19 @@ public class NotificationService {
         return actors;
     }
 
+    @Transactional
     public void removeFriendRequest(Long recipientId, Long actorId) {
         notificationRepository.deleteByRecipientIdAndActorIdAndType(
                 recipientId, actorId, NotificationType.FRIEND_REQUEST);
+        publisher.publish(List.of(recipientId), RealtimeEvent.notification());
+    }
+
+    /** Removes only the pending join-request notification for this group (leaves deadline/invite notifications alone). */
+    @Transactional
+    public void removeGroupJoinRequest(Long recipientId, Long actorId, Long groupId) {
+        if (notificationRepository.deleteGroupJoinRequest(recipientId, actorId, NotificationType.GROUP, groupId) > 0) {
+            publisher.publish(List.of(recipientId), RealtimeEvent.notification());
+        }
     }
 
     /**
@@ -152,10 +191,15 @@ public class NotificationService {
      * give "not found". Likes, comments, requests... about it are deleted; warnings and report results
      * stay but lose their link (with no target and no actor the client opens nothing).
      */
+    @Transactional
     public void forgetTargets(String targetType, Collection<Long> targetIds) {
-        if (targetIds.isEmpty()) return;
-        notificationRepository.deleteByTargets(targetType, targetIds, EnumSet.complementOf(SYSTEM));
-        notificationRepository.unlinkTargets(targetType, targetIds, SYSTEM);
+        if (targetIds == null || targetIds.isEmpty()) return;
+        List<Long> all = List.copyOf(targetIds);
+        for (int i = 0; i < all.size(); i += TARGET_CHUNK_SIZE) {
+            List<Long> chunk = all.subList(i, Math.min(i + TARGET_CHUNK_SIZE, all.size()));
+            notificationRepository.deleteByTargets(targetType, chunk, EnumSet.complementOf(SYSTEM));
+            notificationRepository.unlinkTargets(targetType, chunk, SYSTEM);
+        }
     }
 
     // ---------- settings ----------
@@ -176,12 +220,14 @@ public class NotificationService {
 
     @Transactional
     public List<NotificationSetting> updateSettings(Long me, List<NotificationSetting> changes) {
-        for (NotificationSetting s : changes) {
-            if (!CONFIGURABLE.contains(s.type())) continue;      // warnings etc. cannot be switched off
-            NotificationPreference.Id id = new NotificationPreference.Id(me, s.type().name());
-            preferenceRepository.findById(id).ifPresentOrElse(
-                    p -> p.setEnabled(s.enabled()),
-                    () -> preferenceRepository.save(new NotificationPreference(me, s.type(), s.enabled())));
+        if (changes != null) {
+            for (NotificationSetting s : changes) {
+                if (s == null || s.type() == null || !CONFIGURABLE.contains(s.type())) continue;
+                NotificationPreference.Id id = new NotificationPreference.Id(me, s.type().name());
+                preferenceRepository.findById(id).ifPresentOrElse(
+                        p -> p.setEnabled(s.enabled()),
+                        () -> preferenceRepository.save(new NotificationPreference(me, s.type(), s.enabled())));
+            }
         }
         return settings(me);
     }
@@ -190,10 +236,11 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public CursorPage<NotificationResponse> list(Long me, Long before, int size) {
+        List<Long> excluded = excludedActors(me);
         Pageable limit = PageRequest.of(0, size + 1);
         List<Notification> rows = (before == null)
-                ? notificationRepository.findByRecipientIdOrderByIdDesc(me, limit)
-                : notificationRepository.findByRecipientIdAndIdLessThanOrderByIdDesc(me, before, limit);
+                ? notificationRepository.findVisibleByIdDesc(me, excluded, limit)
+                : notificationRepository.findVisibleBefore(me, before, excluded, limit);
         boolean more = rows.size() > size;
         if (more) rows = rows.subList(0, size);
 
@@ -223,16 +270,28 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public long unreadCount(Long me) {
-        return notificationRepository.countByRecipientIdAndReadFalse(me);
+        return notificationRepository.countVisibleUnread(me, excludedActors(me));
     }
 
     @Transactional
     public void markRead(Long me, Long id) {
-        notificationRepository.findByIdAndRecipientId(id, me).ifPresent(n -> n.setRead(true));
+        notificationRepository.findByIdAndRecipientId(id, me).ifPresent(n -> {
+            if (!n.isRead()) {
+                n.setRead(true);
+                publisher.publish(List.of(me), RealtimeEvent.notification());
+            }
+        });
     }
 
     @Transactional
     public void markAllRead(Long me) {
-        notificationRepository.markAllRead(me);
+        if (notificationRepository.markAllRead(me) > 0) {
+            publisher.publish(List.of(me), RealtimeEvent.notification());
+        }
+    }
+
+    private List<Long> excludedActors(Long me) {
+        List<Long> blocked = blockRepository.findIdsBlockedWith(me);
+        return blocked.isEmpty() ? List.of(-1L) : blocked;
     }
 }

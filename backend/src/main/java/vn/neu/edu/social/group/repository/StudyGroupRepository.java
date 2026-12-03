@@ -58,10 +58,14 @@ public interface StudyGroupRepository extends JpaRepository<StudyGroup, Long> {
                    + CASE WHEN me.major_id IS NOT NULL AND g.major_id = me.major_id THEN 2 ELSE 0 END
                    + CASE WHEN me.cohort IS NOT NULL AND g.cohort = me.cohort THEN 1 ELSE 0 END
                    + (SELECT count(*) FROM group_members fm
+                      JOIN accounts fa ON fa.id = fm.account_id AND fa.status = 'ACTIVE'
                       WHERE fm.group_id = g.id AND fm.status = 'JOINED'
                         AND fm.account_id IN (SELECT CASE WHEN f.sender_id = :me THEN f.receiver_id ELSE f.sender_id END
                                               FROM friendships f
-                                              WHERE f.status = 'ACCEPTED' AND (f.sender_id = :me OR f.receiver_id = :me)))
+                                              WHERE f.status = 'ACCEPTED' AND (f.sender_id = :me OR f.receiver_id = :me)
+                                                AND NOT EXISTS (SELECT 1 FROM blocks b
+                                                                WHERE (b.blocker_id = f.sender_id AND b.blocked_id = f.receiver_id)
+                                                                   OR (b.blocker_id = f.receiver_id AND b.blocked_id = f.sender_id))))
                     ) DESC,
                     (SELECT count(*) FROM group_members c WHERE c.group_id = g.id AND c.status = 'JOINED') DESC,
                     g.id DESC

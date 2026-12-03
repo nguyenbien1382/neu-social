@@ -2,8 +2,10 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { catalogApi, profileApi } from '../api/profileApi';
 import { useAuth } from '../context/AuthContext';
 
+const isValidId = (id) => Number.isInteger(Number(id)) && Number(id) > 0;
+
 export const useProfile = (id) =>
-  useQuery({ queryKey: ['profile', Number(id)], queryFn: () => profileApi.get(id) });
+  useQuery({ queryKey: ['profile', Number(id)], queryFn: () => profileApi.get(id), enabled: isValidId(id) });
 
 export const useMyProfile = () =>
   useQuery({ queryKey: ['profile', 'me'], queryFn: profileApi.getMine });
@@ -15,7 +17,7 @@ export const useUserPhotos = (id, enabled = true) =>
     queryFn: ({ pageParam }) => profileApi.photos(id, pageParam),
     initialPageParam: 0,
     getNextPageParam: (last) => (last.hasNext ? last.page + 1 : undefined),
-    enabled,
+    enabled: isValidId(id) && enabled,
   });
 
 export const useFaculties = () =>

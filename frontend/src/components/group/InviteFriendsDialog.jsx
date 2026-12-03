@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import {
-  Alert, Avatar, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, DialogTitle, TextField,
+  Alert, Avatar, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, TextField,
 } from '@mui/material';
-import { Users } from 'lucide-react';
+import { Check, Users } from 'lucide-react';
 import { useGroupAction, useInviteCandidates } from '../../hooks/useGroups';
 import { getErrorMessage } from '../../utils/errors';
 import { fold } from '../../utils/richText';
@@ -58,7 +58,15 @@ function InviteBody({ group, onClose }) {
                      onClick={canInvite ? () => toggle(user.id) : undefined}
                      avatar={<Avatar src={user.avatarUrl ?? undefined} sx={{ width: 36, height: 36 }}>{user.fullName?.[0]}</Avatar>}
                      action={canInvite
-                       ? <Checkbox checked={selected} tabIndex={-1} disableRipple size="small" />
+                       ? (
+                         <Box aria-hidden sx={{ width: 20, height: 20, borderRadius: 1, border: 2,
+                                                display: 'grid', placeItems: 'center',
+                                                borderColor: selected ? 'primary.main' : 'text.disabled',
+                                                bgcolor: selected ? 'primary.main' : 'transparent',
+                                                color: 'common.white' }}>
+                           {selected && <Check size={14} strokeWidth={2.5} />}
+                         </Box>
+                       )
                        : <Chip size="small" label={STATUS_LABEL[status] ?? status} />} />
           );
         })}

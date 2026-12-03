@@ -6,6 +6,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.neu.edu.social.auth.entity.AccountStatus;
+import vn.neu.edu.social.auth.repository.AccountRepository;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.chat.dto.AddMembersRequest;
 import vn.neu.edu.social.chat.dto.ChatAvatarRequest;
@@ -27,6 +29,7 @@ import vn.neu.edu.social.file.service.FileStorageService;
 import vn.neu.edu.social.common.realtime.RealtimeEvent;
 import vn.neu.edu.social.common.realtime.RealtimePublisher;
 import vn.neu.edu.social.social.dto.UserCard;
+import vn.neu.edu.social.social.repository.FriendshipRepository;
 import vn.neu.edu.social.social.service.SocialGuard;
 import vn.neu.edu.social.social.service.UserCardMapper;
 
@@ -53,6 +56,8 @@ public class ConversationService {
     private final UserCardMapper userCards;
     private final RealtimePublisher publisher;
     private final FileStorageService fileStorageService;
+    private final FriendshipRepository friendshipRepository;
+    private final AccountRepository accountRepository;
 
     // ---------- reading ----------
 
@@ -66,7 +71,7 @@ public class ConversationService {
 
     @Transactional(readOnly = true)
     public long unreadCount(AuthUser me) {
-        return messageRepository.countUnreadConversations(me.id());
+        return messageRepository.countUnreadConversations(me.id(), ConversationType.GROUP);
     }
 
     @Transactional(readOnly = true)
@@ -81,7 +86,7 @@ public class ConversationService {
         ConversationMember mine = chatAccess.requireMember(id, me.id());
         if (mine.isRequestPending()) {
             mine.setRequestPending(false);
-            publisher.publish(List.of(me.id()), RealtimeEvent.conversation(id));
+            notifyMembers(id);
         }
         return assembler.toResponse(load(id), me.id());
     }
@@ -103,7 +108,9 @@ public class ConversationService {
     public List<ReadReceipt> readReceipts(AuthUser me, Long id) {
         chatAccess.requireMember(id, me.id());
         List<ConversationMember> others = memberRepository.findByIdConversationIdOrderByJoinedAtAsc(id).stream()
-                .filter(m -> !m.getId().getAccountId().equals(me.id()) && m.getLastReadAt() != null)
+                .filter(m -> !m.getId().getAccountId().equals(me.id())
+                        && !m.isRequestPending()
+                        && m.getLastReadAt() != null)
                 .toList();
         Map<Long, UserCard> cards = userCards.load(others.stream().map(m -> m.getId().getAccountId()).toList());
         return others.stream()
@@ -116,6 +123,7 @@ public class ConversationService {
     @Transactional(readOnly = true)
     public void typing(AuthUser me, Long id) {
         chatAccess.requireMember(id, me.id());
+        chatAccess.requireNotBlockedInDirect(id, me.id());
         String name = userCards.load(List.of(me.id())).getOrDefault(me.id(), new UserCard(me.id(), "Ai đó", null)).fullName();
         List<Long> others = memberRepository.findAccountIds(id).stream().filter(a -> !a.equals(me.id())).toList();
         publisher.publish(others, RealtimeEvent.typing(id, me.id(), name));
@@ -150,6 +158,7 @@ public class ConversationService {
         socialGuard.requireReachable(me.id(), otherId);
 
         String key = Math.min(me.id(), otherId) + "_" + Math.max(me.id(), otherId);
+        conversationRepository.lockDirectKey(key);
         boolean friends = socialGuard.areFriends(me.id(), otherId);
         Conversation c = conversationRepository.findByDirectKey(key).orElseGet(() -> {
             Conversation n = new Conversation();
@@ -192,8 +201,8 @@ public class ConversationService {
 
     @Transactional
     public ConversationResponse rename(AuthUser me, Long id, RenameChatRequest req) {
-        Conversation c = requireGroup(id);
         chatAccess.requireAdmin(id, me.id());
+        Conversation c = requireGroup(id);
         c.setName(req.name().trim());
         notifyMembers(id);
         return assembler.toResponse(c, me.id());
@@ -201,18 +210,18 @@ public class ConversationService {
 
     @Transactional
     public ConversationResponse changeAvatar(AuthUser me, Long id, ChatAvatarRequest req) {
-        Conversation c = requireGroup(id);
         chatAccess.requireAdmin(id, me.id());
+        Conversation c = requireGroup(id);
         c.setAvatarUrl(req.avatarFileId() == null ? null
-                : fileStorageService.publicUrl(fileStorageService.getOwnedImage(req.avatarFileId(), me.id())));
+                : fileStorageService.publishAvatar(req.avatarFileId(), me.id()));
         notifyMembers(id);
         return assembler.toResponse(c, me.id());
     }
 
     @Transactional
     public void addMembers(AuthUser me, Long id, AddMembersRequest req) {
-        requireGroup(id);
         chatAccess.requireAdmin(id, me.id());
+        requireGroupForUpdate(id);
 
         Set<Long> current = new HashSet<>(memberRepository.findAccountIds(id));
         Set<Long> added = new LinkedHashSet<>(req.memberIds());
@@ -228,8 +237,8 @@ public class ConversationService {
 
     @Transactional
     public void removeMember(AuthUser me, Long id, Long accountId) {
-        requireGroup(id);
         chatAccess.requireAdmin(id, me.id());
+        requireGroupForUpdate(id);
         if (accountId.equals(me.id())) throw bad("Hãy dùng chức năng rời nhóm");
         ConversationMember target = chatAccess.requireMember(id, accountId);
 
@@ -240,8 +249,8 @@ public class ConversationService {
 
     @Transactional
     public void leave(AuthUser me, Long id) {
-        Conversation c = requireGroup(id);
         ConversationMember mine = chatAccess.requireMember(id, me.id());
+        Conversation c = requireGroupForUpdate(id);
         memberRepository.delete(mine);
         memberRepository.flush();
 
@@ -251,7 +260,13 @@ public class ConversationService {
             return;
         }
         if (rest.stream().noneMatch(m -> m.getRole() == ConversationRole.ADMIN)) {
-            rest.get(0).setRole(ConversationRole.ADMIN);
+            Set<Long> active = new HashSet<>(accountRepository.findIdsByIdInAndStatus(
+                    rest.stream().map(m -> m.getId().getAccountId()).toList(), AccountStatus.ACTIVE));
+            ConversationMember nextAdmin = rest.stream()
+                    .filter(m -> active.contains(m.getId().getAccountId()))
+                    .findFirst()
+                    .orElse(rest.get(0));
+            nextAdmin.setRole(ConversationRole.ADMIN);
         }
         notifyMembers(id);
     }
@@ -268,11 +283,15 @@ public class ConversationService {
     public void markRead(AuthUser me, Long id) {
         ConversationMember mine = chatAccess.requireMember(id, me.id());
         messageRepository.findFirstByConversationIdOrderByIdDesc(id).ifPresent(last -> {
-            if (mine.getLastReadAt() == null || last.getCreatedAt().isAfter(mine.getLastReadAt())) {
+            boolean advanced = mine.getLastReadMessageId() == null
+                    ? (mine.getLastReadAt() == null || last.getCreatedAt().isAfter(mine.getLastReadAt()))
+                    : last.getId() > mine.getLastReadMessageId();
+            if (advanced) {
                 mine.setLastReadAt(last.getCreatedAt());                 // decision 6
+                mine.setLastReadMessageId(last.getId());
                 publisher.publish(List.of(me.id()), RealtimeEvent.conversation(id));  // other tabs
-                // The others' "Đã xem" marks move (message requests stay unread-looking to the sender)
-                if (!mine.isRequestPending()) {
+                // The others' "Đã xem" marks move (suppressed for unaccepted message requests and blocked direct chats)
+                if (!mine.isRequestPending() && !chatAccess.isBlockedInDirect(id, me.id())) {
                     publisher.publish(memberRepository.findAccountIds(id).stream()
                             .filter(a -> !a.equals(me.id())).toList(), RealtimeEvent.read(id));
                 }
@@ -293,8 +312,17 @@ public class ConversationService {
         return c;
     }
 
+    private Conversation requireGroupForUpdate(Long id) {
+        Conversation c = conversationRepository.findByIdForUpdate(id).orElseThrow(() ->
+                new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy cuộc trò chuyện"));
+        if (c.getType() != ConversationType.GROUP) throw bad("Thao tác chỉ áp dụng cho nhóm chat");
+        return c;
+    }
+
     private void requireFriends(Long me, Collection<Long> ids) {
-        if (ids.stream().anyMatch(id -> !socialGuard.areFriends(me, id))) {
+        if (ids.isEmpty()) return;
+        Set<Long> valid = new HashSet<>(friendshipRepository.findActiveFriendIdsIn(me, ids));
+        if (!valid.containsAll(ids)) {
             throw bad("Chỉ có thể thêm bạn bè vào nhóm chat");
         }
     }

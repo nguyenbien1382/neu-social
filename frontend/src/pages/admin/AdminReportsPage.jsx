@@ -8,7 +8,7 @@ import { stripMarkup } from '../../utils/richText';
 import { REASON_LABEL, REPORT_STATUS_LABEL, TARGET_LABEL } from '../../utils/adminLabels';
 import HandleReportDialog from '../../components/admin/HandleReportDialog';
 import PageHeader from '../../components/ui/PageHeader';
-import { EmptyState } from '../../components/ui/States';
+import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States';
 
 export default function AdminReportsPage() {
   const [status, setStatus] = useState('PENDING');
@@ -17,8 +17,9 @@ export default function AdminReportsPage() {
   const [selected, setSelected] = useState(null);
 
   const params = { status, ...(targetType && { targetType }) };
-  const { data, isLoading } = useAdminList('reports', params, page);
+  const { data, isLoading, isError, error, refetch } = useAdminList('reports', params, page);
   const items = data?.items ?? [];
+  const totalPages = data ? Math.max(1, Math.ceil(data.totalElements / data.size)) : 1;
 
   return (
     <>
@@ -26,7 +27,7 @@ export default function AdminReportsPage() {
       <Stack direction="row" useFlexGap
              sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
         <Tabs value={status} onChange={(_, v) => { setStatus(v); setPage(0); }} variant="scrollable"
-              allowScrollButtonsMobile sx={{ minWidth: 0 }}>
+              allowScrollButtonsMobile aria-label="Trạng thái báo cáo" sx={{ minWidth: 0 }}>
           {Object.entries(REPORT_STATUS_LABEL).map(([value, label]) => (
             <Tab key={value} value={value} label={label} />
           ))}
@@ -40,8 +41,14 @@ export default function AdminReportsPage() {
         </TextField>
       </Stack>
 
-      {!isLoading && items.length === 0 && (
-        <Paper><EmptyState icon={ShieldCheck} title="Không có báo cáo nào" description="Không có báo cáo nào khớp với bộ lọc này." /></Paper>
+      {isLoading && <LoadingState />}
+      {isError && <Paper><ErrorState error={error} onRetry={refetch} /></Paper>}
+      {!isLoading && !isError && items.length === 0 && (
+        <Paper>
+          <EmptyState icon={ShieldCheck} title="Không có báo cáo nào"
+                      description={page > 0 ? 'Trang này không còn báo cáo nào.' : 'Không có báo cáo nào khớp với bộ lọc này.'}
+                      action={page > 0 ? <Button variant="outlined" onClick={() => setPage(Math.max(0, totalPages - 1))}>Về trang {totalPages}</Button> : undefined} />
+        </Paper>
       )}
 
       <Stack spacing={1.5}>
@@ -69,9 +76,9 @@ export default function AdminReportsPage() {
         ))}
       </Stack>
 
-      {data && data.totalElements > data.size && (
+      {data && (data.totalElements > data.size || page > 0) && (
         <Box display="flex" justifyContent="center" mt={2}>
-          <Pagination page={page + 1} count={Math.ceil(data.totalElements / data.size)}
+          <Pagination page={Math.min(page + 1, totalPages)} count={totalPages}
                       onChange={(_, value) => setPage(value - 1)} />
         </Box>
       )}

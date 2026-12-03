@@ -3,8 +3,11 @@ import { groupApi } from '../api/groupApi';
 import { searchApi } from '../api/searchApi';
 import { useUserList } from './useSocial';
 
+const isValidId = (id) => Number.isInteger(Number(id)) && Number(id) > 0;
+const selectItems = (data) => data.items;
+
 export const useGroup = (id) =>
-  useQuery({ queryKey: ['group', Number(id)], queryFn: () => groupApi.get(id), retry: false });
+  useQuery({ queryKey: ['group', Number(id)], queryFn: () => groupApi.get(id), enabled: isValidId(id), retry: false });
 
 // With a keyword, go through the search endpoint so "toan" also finds "Toán" (same page of GroupResponse)
 export const useDiscoverGroups = (filters) =>
@@ -19,7 +22,7 @@ export const useAllMyGroups = (enabled) =>
   useQuery({
     queryKey: ['groups', 'mine', 'JOINED', 'all'],
     queryFn: () => groupApi.mine('JOINED', 0, 100),
-    select: (data) => data.items,
+    select: selectItems,
     enabled,
   });
 
@@ -29,24 +32,28 @@ export const useGroupPosts = (groupId, enabled) =>
     queryFn: ({ pageParam }) => groupApi.posts(groupId, pageParam),
     initialPageParam: null,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    enabled,
+    enabled: isValidId(groupId) && enabled,
   });
 
 export const useGroupMembers = (groupId) =>
-  useUserList(['groupMembers', Number(groupId)], (page) => groupApi.members(groupId, page));
+  useUserList(['groupMembers', Number(groupId)], (page) => groupApi.members(groupId, page), isValidId(groupId));
 
 export const useGroupRequests = (groupId) =>
-  useUserList(['groupRequests', Number(groupId)], (page) => groupApi.requests(groupId, page));
+  useUserList(['groupRequests', Number(groupId)], (page) => groupApi.requests(groupId, page), isValidId(groupId));
 
 export const useGroupDocuments = (groupId) =>
-  useUserList(['groupDocuments', Number(groupId)], (page) => groupApi.documents(groupId, page));
+  useUserList(['groupDocuments', Number(groupId)], (page) => groupApi.documents(groupId, page), isValidId(groupId));
 
 export const useGroupBans = (groupId, enabled = true) =>
-  useUserList(['groupBans', Number(groupId)], (page) => groupApi.bans(groupId, page), enabled);
+  useUserList(['groupBans', Number(groupId)], (page) => groupApi.bans(groupId, page), isValidId(groupId) && enabled);
 
 /** Friends with their status for this group: CAN_INVITE, MEMBER, PENDING, INVITED, BANNED, NOT_FRIEND */
 export const useInviteCandidates = (groupId, enabled) =>
-  useQuery({ queryKey: ['groupInviteCandidates', Number(groupId)], queryFn: () => groupApi.inviteCandidates(groupId), enabled });
+  useQuery({
+    queryKey: ['groupInviteCandidates', Number(groupId)],
+    queryFn: () => groupApi.inviteCandidates(groupId),
+    enabled: isValidId(groupId) && enabled,
+  });
 
 /** Groups I was invited to: pages of [{ group, invitedAt }] */
 export const useMyGroupInvites = () =>
@@ -56,10 +63,18 @@ export const useSuggestedGroups = (size = 6) =>
   useQuery({ queryKey: ['groups', 'suggested', size], queryFn: () => groupApi.suggested(size), staleTime: 60_000 });
 
 export const useGroupPinned = (groupId, enabled) =>
-  useQuery({ queryKey: ['groupPinned', Number(groupId)], queryFn: () => groupApi.pinned(groupId), enabled });
+  useQuery({
+    queryKey: ['groupPinned', Number(groupId)],
+    queryFn: () => groupApi.pinned(groupId),
+    enabled: isValidId(groupId) && enabled,
+  });
 
 export const useGroupDeadlines = (groupId, past = false) =>
-  useQuery({ queryKey: ['groupDeadlines', Number(groupId), past], queryFn: () => groupApi.deadlines(groupId, past) });
+  useQuery({
+    queryKey: ['groupDeadlines', Number(groupId), past],
+    queryFn: () => groupApi.deadlines(groupId, past),
+    enabled: isValidId(groupId),
+  });
 
 /** My deadlines across all my groups, next 30 days */
 export const useUpcomingDeadlines = () =>
@@ -95,11 +110,24 @@ export function useGroupAction(groupId) {
   const id = Number(groupId);
   return useMutation({
     mutationFn: ({ action, ...args }) => ACTIONS[action](id, args),
-    onSettled: () => {
-      GROUP_KEYS.forEach((key) => queryClient.invalidateQueries({ queryKey: [key, id] }));
+    onSettled: (_, error, { action }) => {
+      if (action === 'createDeadline' || action === 'deleteDeadline') {
+        queryClient.invalidateQueries({ queryKey: ['groupDeadlines', id] });
+        queryClient.invalidateQueries({ queryKey: ['groupDeadlines', 'upcoming'] });
+        return;
+      }
+      if (action === 'remove' && !error) {
+        GROUP_KEYS.forEach((key) => queryClient.removeQueries({ queryKey: [key, id] }));
+      } else {
+        GROUP_KEYS.forEach((key) => queryClient.invalidateQueries({ queryKey: [key, id] }));
+      }
       queryClient.invalidateQueries({ queryKey: ['groupDeadlines', 'upcoming'] });
       queryClient.invalidateQueries({ queryKey: ['groups'] });
       queryClient.invalidateQueries({ queryKey: ['feed'] });
+      queryClient.invalidateQueries({ queryKey: ['search', 'groups'] });
+      queryClient.invalidateQueries({ queryKey: ['search', 'all'] });
+      queryClient.invalidateQueries({ queryKey: ['course'] });
+      queryClient.invalidateQueries({ queryKey: ['courseList'] });
     },
   });
 }
@@ -113,6 +141,12 @@ export function useSaveGroup() {
       queryClient.invalidateQueries({ queryKey: ['groups'] });
       queryClient.invalidateQueries({ queryKey: ['groupMembers', group.id] });
       queryClient.invalidateQueries({ queryKey: ['groupRequests', group.id] });
+      queryClient.invalidateQueries({ queryKey: ['groupPosts', group.id] });
+      queryClient.invalidateQueries({ queryKey: ['feed'] });
+      queryClient.invalidateQueries({ queryKey: ['search', 'groups'] });
+      queryClient.invalidateQueries({ queryKey: ['search', 'all'] });
+      queryClient.invalidateQueries({ queryKey: ['course'] });
+      queryClient.invalidateQueries({ queryKey: ['courseList'] });
     },
   });
 }

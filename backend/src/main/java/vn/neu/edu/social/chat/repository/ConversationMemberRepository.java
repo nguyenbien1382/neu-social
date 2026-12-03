@@ -23,7 +23,7 @@ public interface ConversationMemberRepository
     List<Long> findAccountIds(@Param("id") Long conversationId);
 
     /** Two people became friends: a message request between them is accepted automatically. */
-    @Modifying
+    @Modifying(clearAutomatically = true)
     @Query(value = """
            UPDATE conversation_members SET request_pending = FALSE
            WHERE request_pending AND conversation_id IN (SELECT id FROM conversations WHERE direct_key = :directKey)

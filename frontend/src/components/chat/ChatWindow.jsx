@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, ButtonBase, IconButton, Menu, MenuItem, Stack, TextField, Tooltip, Typography, useMediaQuery,
+  Alert, Box, Button, ButtonBase, CircularProgress, Divider, IconButton, Menu, MenuItem, Popover, Stack,
+  TextField, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import {
-  ArrowLeft, EllipsisVertical, Paperclip, Pencil, Pin, Search, SearchX, SendHorizontal, X,
+  ArrowLeft, BellOff, EllipsisVertical, Paperclip, Pencil, Pin, Search, SearchX, SendHorizontal, X,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { fileApi } from '../../api/fileApi';
@@ -54,6 +55,7 @@ export default function ChatWindow({ conversationId }) {
 
   const [text, setText] = useState('');
   const [error, setError] = useState('');
+  const [uploading, setUploading] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [membersOpen, setMembersOpen] = useState(false);
   const [replyingTo, setReplyingTo] = useState(null);       // the message being answered
@@ -130,12 +132,16 @@ export default function ChatWindow({ conversationId }) {
   const onFile = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (!file || uploading) return;
+    setError('');
+    setUploading(true);
     try {
       const uploaded = await fileApi.upload(file);          // upload first, then send (as in Phase 4)
       submit({ type: 'FILE', fileId: uploaded.id });
     } catch (err) {
       setError(messageOf(err, 'Không tải được tệp lên'));
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -167,7 +173,17 @@ export default function ChatWindow({ conversationId }) {
         </IconButton>
         <ChatAvatar conversation={conversation} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography variant="subtitle1" noWrap>{conversation.name}</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+            <Typography variant="subtitle1" noWrap>{conversation.name}</Typography>
+            {conversation.muted && (
+              <Tooltip title="Đã tắt thông báo">
+                <Box component="span" aria-label="Đã tắt thông báo"
+                     sx={{ display: 'inline-flex', color: 'text.secondary', flexShrink: 0 }}>
+                  <BellOff size={15} aria-hidden="true" />
+                </Box>
+              </Tooltip>
+            )}
+          </Box>
           {isGroup && (
             <Typography variant="caption" color="text.secondary">
               {conversation.memberCount} thành viên
@@ -225,7 +241,7 @@ export default function ChatWindow({ conversationId }) {
 
       {/* Pinned messages: the latest one, click to see them all */}
       {pins.length > 0 && (
-        <ButtonBase component="button" type="button" aria-haspopup="menu" aria-expanded={Boolean(pinsAnchor)}
+        <ButtonBase component="button" type="button" aria-haspopup="dialog" aria-expanded={Boolean(pinsAnchor)}
                     onClick={(e) => setPinsAnchor(e.currentTarget)}
                     sx={{ width: '100%', textAlign: 'left', px: 2, py: 0.75, display: 'flex', alignItems: 'center', gap: 1,
                           borderBottom: 1, borderColor: 'divider', '&:hover': { bgcolor: 'action.hover' } }}>
@@ -238,19 +254,28 @@ export default function ChatWindow({ conversationId }) {
           )}
         </ButtonBase>
       )}
-      <Menu anchorEl={pinsAnchor} open={Boolean(pinsAnchor)} onClose={() => setPinsAnchor(null)}
-            slotProps={{ paper: { sx: { width: 360, maxHeight: 400 } } }}>
-        {pins.map((p) => (
-          <MenuItem key={p.id} disableRipple sx={{ gap: 1, whiteSpace: 'normal', cursor: 'default' }}>
-            <Typography variant="body2" sx={{ flex: 1, minWidth: 0 }}>
-              <b>{p.sender.fullName}:</b> {previewOf(p)}
-            </Typography>
-            <Button size="small" onClick={() => messageAction.mutate({ action: 'unpin', messageId: p.id })}>
-              Bỏ ghim
-            </Button>
-          </MenuItem>
-        ))}
-      </Menu>
+      <Popover anchorEl={pinsAnchor} open={Boolean(pinsAnchor) && pins.length > 0} onClose={() => setPinsAnchor(null)}
+               anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+               slotProps={{ paper: { sx: { width: 360, maxWidth: 'calc(100vw - 32px)', maxHeight: 400, overflowY: 'auto' } } }}>
+        <Stack divider={<Divider />}>
+          {pins.map((p) => (
+            <Stack key={p.id} direction="row" spacing={1} sx={{ px: 2, py: 1.25, alignItems: 'center' }}>
+              <Typography variant="body2" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                <b>{p.sender.fullName}:</b> {previewOf(p)}
+              </Typography>
+              <Button size="small" disabled={messageAction.isPending}
+                      onClick={() => {
+                        if (pins.length <= 1) setPinsAnchor(null);
+                        messageAction.mutate({ action: 'unpin', messageId: p.id }, {
+                          onError: (e) => setError(messageOf(e, 'Không thể bỏ ghim tin nhắn')),
+                        });
+                      }}>
+                Bỏ ghim
+              </Button>
+            </Stack>
+          ))}
+        </Stack>
+      </Popover>
 
       {/* Messages: column-reverse keeps the view pinned to the newest message */}
       <Box sx={{ flex: 1, overflowY: 'auto', p: 2, display: 'flex', flexDirection: 'column-reverse',
@@ -302,8 +327,9 @@ export default function ChatWindow({ conversationId }) {
       <Box component="form" onSubmit={(e) => { e.preventDefault(); sendText(); }}
            sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, borderTop: 1, borderColor: 'divider' }}>
         <input ref={fileInput} type="file" hidden onChange={onFile} />
-        <IconButton type="button" aria-label="Đính kèm tệp" disabled={Boolean(editing)} onClick={() => fileInput.current?.click()}>
-          <Paperclip size={20} />
+        <IconButton type="button" aria-label="Đính kèm tệp" disabled={Boolean(editing) || uploading}
+                    onClick={() => fileInput.current?.click()}>
+          {uploading ? <CircularProgress size={18} /> : <Paperclip size={20} />}
         </IconButton>
         <TextField
           fullWidth multiline maxRows={4} size="small" inputRef={textInput}

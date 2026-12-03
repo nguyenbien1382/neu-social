@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import {
-  Autocomplete, Avatar, Badge, Box, Button, Grid, Link, Paper, Skeleton, Stack, Tab, Tabs, TextField, Typography,
+  Alert, Autocomplete, Avatar, Badge, Box, Button, Grid, Link, Paper, Skeleton, Stack, Tab, Tabs, TextField, Typography,
 } from '@mui/material';
 import { MailOpen, Plus, School } from 'lucide-react';
 import PageHeader from '../components/ui/PageHeader';
@@ -9,14 +9,19 @@ import { EmptyState, ErrorState } from '../components/ui/States';
 import {
   useDiscoverGroups, useGroupAction, useMyGroupInvites, useMyGroups, useSuggestedGroups,
 } from '../hooks/useGroups';
+import { useDebounce } from '../hooks/useDebounce';
 import { useCourses } from '../hooks/usePosts';
 import { useMajors } from '../hooks/useProfile';
+import { getErrorMessage } from '../utils/errors';
 import GroupCard from '../components/group/GroupCard';
 import GroupFormDialog from '../components/group/GroupFormDialog';
 
+const TABS = ['discover', 'joined', 'pending', 'invites'];
+
 export default function GroupsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = searchParams.get('tab') ?? 'discover';
+  const rawTab = searchParams.get('tab');
+  const tab = TABS.includes(rawTab) ? rawTab : 'discover';
   const [creating, setCreating] = useState(false);
   const invites = useMyGroupInvites();
   const inviteCount = invites.data?.pages[0]?.totalElements ?? 0;
@@ -32,7 +37,8 @@ export default function GroupsPage() {
                   )} />
 
       <Tabs value={tab} onChange={(_, v) => setSearchParams({ tab: v })} variant="scrollable"
-            allowScrollButtonsMobile sx={{ mb: 2.5, borderBottom: 1, borderColor: 'divider' }}>
+            allowScrollButtonsMobile aria-label="Danh mục nhóm học tập"
+            sx={{ mb: 2.5, borderBottom: 1, borderColor: 'divider' }}>
         <Tab value="discover" label="Khám phá" />
         <Tab value="joined" label="Nhóm của tôi" />
         <Tab value="pending" label="Đang chờ duyệt" />
@@ -55,25 +61,20 @@ function DiscoverTab() {
   const { data: courses = [] } = useCourses();
   const { data: majors = [] } = useMajors();
   const [text, setText] = useState('');
-  const [q, setQ] = useState('');
   const [courseId, setCourseId] = useState(null);
   const [majorId, setMajorId] = useState(null);
   const [cohort, setCohort] = useState('');
-
-  // Wait 300 ms after typing before searching
-  useEffect(() => {
-    const t = setTimeout(() => setQ(text.trim()), 300);
-    return () => clearTimeout(t);
-  }, [text]);
+  const q = useDebounce(text.trim(), 300);
+  const debouncedCohort = useDebounce(cohort.trim(), 300);
 
   const filters = {
     q: q || undefined,
     courseId: courseId ?? undefined,
     majorId: majorId ?? undefined,
-    cohort: cohort || undefined,
+    cohort: debouncedCohort || undefined,
   };
   const query = useDiscoverGroups(filters);
-  const noFilter = !q && !courseId && !majorId && !cohort;
+  const noFilter = !q && !courseId && !majorId && !debouncedCohort;
 
   return (
     <>
@@ -91,6 +92,7 @@ function DiscoverTab() {
                       onChange={(_, m) => setMajorId(m?.id ?? null)}
                       renderInput={(params) => <TextField {...params} label="Chuyên ngành" />} />
         <TextField size="small" label="Khóa" type="number" sx={{ minWidth: 100 }}
+                   slotProps={{ htmlInput: { min: 1, max: 99 } }}
                    value={cohort} onChange={(e) => setCohort(e.target.value)} />
       </Stack>
       </Paper>
@@ -117,30 +119,33 @@ function SuggestedGroups() {
 function InviteRow({ group, invitedAt }) {
   const action = useGroupAction(group.id);
   return (
-    <Paper sx={{ p: 1.5, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
-      <Avatar variant="rounded" src={group.avatarUrl ?? undefined} sx={{ width: 48, height: 48, borderRadius: 3 }}>
-        {group.name[0]}
-      </Avatar>
-      <Box sx={{ flex: '1 1 200px', minWidth: 0 }}>
-        <Link component={RouterLink} to={`/groups/${group.id}`} underline="hover"
-              sx={{ fontWeight: 600, color: 'secondary.main' }}>
-          {group.name}
-        </Link>
-        <Typography variant="body2" color="text.secondary">
-          {group.invitedBy ? `${group.invitedBy.fullName} đã mời bạn` : 'Bạn được mời tham gia'}
-          {invitedAt && ` · ${new Date(invitedAt).toLocaleDateString('vi-VN')}`} · {group.memberCount} thành viên
-        </Typography>
+    <Paper sx={{ p: 1.5 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
+        <Avatar variant="rounded" src={group.avatarUrl ?? undefined} sx={{ width: 48, height: 48, borderRadius: 3 }}>
+          {group.name[0]}
+        </Avatar>
+        <Box sx={{ flex: '1 1 200px', minWidth: 0 }}>
+          <Link component={RouterLink} to={`/groups/${group.id}`} underline="hover"
+                sx={{ fontWeight: 600, color: 'secondary.main' }}>
+            {group.name}
+          </Link>
+          <Typography variant="body2" color="text.secondary">
+            {group.invitedBy ? `${group.invitedBy.fullName} đã mời bạn` : 'Bạn được mời tham gia'}
+            {invitedAt && ` · ${new Date(invitedAt).toLocaleDateString('vi-VN')}`} · {group.memberCount} thành viên
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
+          <Button size="small" variant="contained" disabled={action.isPending}
+                  onClick={() => action.mutate({ action: 'acceptInvite' })}>
+            Tham gia
+          </Button>
+          <Button size="small" variant="outlined" disabled={action.isPending}
+                  onClick={() => action.mutate({ action: 'declineInvite' })}>
+            Từ chối
+          </Button>
+        </Stack>
       </Box>
-      <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
-        <Button size="small" variant="contained" disabled={action.isPending}
-                onClick={() => action.mutate({ action: 'acceptInvite' })}>
-          Tham gia
-        </Button>
-        <Button size="small" variant="outlined" disabled={action.isPending}
-                onClick={() => action.mutate({ action: 'declineInvite' })}>
-          Từ chối
-        </Button>
-      </Stack>
+      {action.isError && <Alert severity="error" sx={{ mt: 1 }}>{getErrorMessage(action.error)}</Alert>}
     </Paper>
   );
 }

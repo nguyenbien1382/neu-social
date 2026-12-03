@@ -78,7 +78,10 @@ public class CommentService {
     @Transactional
     public CommentResponse create(AuthUser me, Long postId, CommentRequest req) {
         socialGuard.requireActive(me.id());
-        Post post = postLookup.requireViewable(me, postId);
+        Post post = postLookup.requireInteractable(me, postId);
+        if (post.getGroupId() != null && !groupAccessChecker.canPostInGroup(me.id(), post.getGroupId())) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Bạn cần là thành viên của nhóm để bình luận");
+        }
         if (req.anonymous() && post.getGroupId() == null) {
             throw bad("Chỉ có thể bình luận ẩn danh trong nhóm");
         }
@@ -94,6 +97,7 @@ public class CommentService {
         if (req.parentId() != null) {
             parent = commentRepository.findById(req.parentId())
                     .filter(c -> c.getPostId().equals(postId) && c.getStatus() == CommentStatus.VISIBLE)
+                    .filter(c -> socialGuard.isActive(c.getAuthorId()))
                     // not for anonymous comments: "no longer exists" after a block would reveal the author
                     .filter(c -> c.isAnonymous() || !socialGuard.isBlocked(me.id(), c.getAuthorId()))
                     .orElseThrow(() -> bad("Bình luận bạn trả lời không còn tồn tại"));
@@ -135,7 +139,7 @@ public class CommentService {
      */
     private void notifyComment(AuthUser me, boolean anonymous, NotificationType type, Long recipientId,
                                Long postId, String action, String groupedAction) {
-        if (recipientId.equals(me.id())) return;
+        if (recipientId.equals(me.id()) || socialGuard.isBlocked(me.id(), recipientId)) return;
         if (anonymous) {
             notificationService.notify(recipientId, null, type, "POST", postId,
                     "Một thành viên ẩn danh " + action);
@@ -151,13 +155,16 @@ public class CommentService {
     public CommentLikeResponse like(AuthUser me, Long commentId) {
         socialGuard.requireActive(me.id());
         Comment c = requireVisible(commentId);
-        postLookup.requireViewable(me, c.getPostId());
-        if (!c.isAnonymous() && socialGuard.isBlocked(me.id(), c.getAuthorId())) {
+        Post post = postLookup.requireInteractable(me, c.getPostId());
+        if (post.getGroupId() != null && !groupAccessChecker.canPostInGroup(me.id(), post.getGroupId())) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Bạn cần là thành viên của nhóm để thích bình luận");
+        }
+        if (!socialGuard.isActive(c.getAuthorId())
+                || (!c.isAnonymous() && socialGuard.isBlocked(me.id(), c.getAuthorId()))) {
             throw notFound();
         }
-        CommentLike.Id id = new CommentLike.Id(commentId, me.id());
-        if (!commentLikeRepository.existsById(id)) {
-            commentLikeRepository.save(new CommentLike(commentId, me.id()));
+        if (commentLikeRepository.insertIgnore(commentId, me.id()) > 0
+                && !socialGuard.isBlocked(me.id(), c.getAuthorId())) {
             notificationService.notify(c.getAuthorId(), me.id(), NotificationType.LIKE, "COMMENT", commentId,
                     "đã thích bình luận của bạn: " + preview(c.getContent()), "đã thích bình luận của bạn");
         }
@@ -166,7 +173,12 @@ public class CommentService {
 
     @Transactional
     public CommentLikeResponse unlike(AuthUser me, Long commentId) {
-        Comment c = commentRepository.findById(commentId).orElseThrow(this::notFound);
+        Comment c = requireVisible(commentId);
+        postLookup.requireViewable(me, c.getPostId());
+        if (!socialGuard.isActive(c.getAuthorId())
+                || (!c.isAnonymous() && socialGuard.isBlocked(me.id(), c.getAuthorId()))) {
+            throw notFound();
+        }
         CommentLike.Id id = new CommentLike.Id(commentId, me.id());
         if (commentLikeRepository.existsById(id)) {
             commentLikeRepository.deleteById(id);
@@ -190,6 +202,8 @@ public class CommentService {
     public CursorPage<CommentResponse> replies(AuthUser me, Long commentId, Long after, int size) {
         Comment parent = commentRepository.findById(commentId)
                 .filter(c -> c.getStatus() == CommentStatus.VISIBLE)
+                .filter(c -> me.role() == AccountRole.ADMIN || socialGuard.isActive(c.getAuthorId()))
+                .filter(c -> me.role() == AccountRole.ADMIN || c.isAnonymous() || !socialGuard.isBlocked(me.id(), c.getAuthorId()))
                 .orElseThrow(this::notFound);
         Post post = postLookup.requireViewable(me, parent.getPostId());
         if (levelOf(parent) >= MAX_DEPTH) {
@@ -209,7 +223,10 @@ public class CommentService {
         if (!c.getAuthorId().equals(me.id())) {
             throw forbidden();
         }
-        Post post = postLookup.requireViewable(me, c.getPostId());
+        Post post = postLookup.requireInteractable(me, c.getPostId());
+        if (post.getGroupId() != null && !groupAccessChecker.canPostInGroup(me.id(), post.getGroupId())) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Bạn cần là thành viên của nhóm để sửa bình luận");
+        }
         String content = blankToNull(req.content());
         if (content == null && c.getImageFileId() == null) {
             throw bad("Bình luận cần có nội dung hoặc hình ảnh");
@@ -219,7 +236,8 @@ public class CommentService {
         c.setUpdatedAt(LocalDateTime.now());
         textService.afterCommentSaved(me, post, content, oldContent, c.isAnonymous(), List.of());
 
-        long replies = commentRepository.countByParentIdAndStatus(c.getId(), CommentStatus.VISIBLE);
+        long replies = commentRepository.countReplies(List.of(c.getId()), CommentStatus.VISIBLE, excludedAuthors(me))
+                .stream().findFirst().map(IdCount::getTotal).orElse(0L);
         return toResponses(List.of(c), me, post, Map.of(c.getId(), replies)).get(0);
     }
 
@@ -235,11 +253,14 @@ public class CommentService {
         if (!allowed) {
             throw forbidden();
         }
+        List<Long> toForget = new ArrayList<>();
+        toForget.add(c.getId());
+        toForget.addAll(commentRepository.findDescendantIds(c.getId()));
         c.setStatus(CommentStatus.DELETED);
         // Replies and replies-of-replies go with it. Post commentCount is counted from VISIBLE rows,
         // so it drops by the whole subtree automatically.
-        // Bulk JPQL update: Hibernate auto-flushes the change above first, same transaction
         commentRepository.updateStatusOfDescendants(c.getId(), CommentStatus.DELETED);
+        notificationService.forgetTargets("COMMENT", toForget);
     }
 
     // ---------- helpers ----------
@@ -280,11 +301,12 @@ public class CommentService {
         Set<Long> liked = ids.isEmpty() ? Set.of() : new HashSet<>(commentLikeRepository.findLikedCommentIds(me.id(), ids));
 
         return comments.stream()
-                .filter(c -> c.isAnonymous() || authors.containsKey(c.getAuthorId()))   // hides locked authors
+                .filter(c -> admin || c.isAnonymous() || authors.containsKey(c.getAuthorId()))
                 .map(c -> {
                     boolean mine = c.getAuthorId().equals(me.id());
                     // Anonymous: never put the real author (or their id) in the response
-                    UserCard author = c.isAnonymous() ? UserCard.ANONYMOUS : authors.get(c.getAuthorId());
+                    UserCard author = c.isAnonymous() ? UserCard.ANONYMOUS
+                            : authors.getOrDefault(c.getAuthorId(), new UserCard(c.getAuthorId(), "Người dùng", null));
                     StoredFile img = c.getImageFileId() == null ? null : images.get(c.getImageFileId());
                     AttachmentItem image = img == null ? null
                             : new AttachmentItem(img.getId(), img.getFileType().name(), img.getOriginalName(),

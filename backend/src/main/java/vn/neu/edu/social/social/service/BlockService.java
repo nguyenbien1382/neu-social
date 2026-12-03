@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.neu.edu.social.auth.repository.AccountRepository;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.common.PageResponse;
+import vn.neu.edu.social.group.repository.GroupInviteRepository;
 import vn.neu.edu.social.notification.service.NotificationService;
 import vn.neu.edu.social.social.dto.UserListItem;
 import vn.neu.edu.social.social.entity.Block;
@@ -25,6 +26,7 @@ public class BlockService {
     private final BlockRepository blockRepository;
     private final FollowRepository followRepository;
     private final FriendshipRepository friendshipRepository;
+    private final GroupInviteRepository groupInviteRepository;
     private final NotificationService notificationService;
     private final AccountRepository accountRepository;
     private final UserCardMapper userCards;
@@ -37,15 +39,13 @@ public class BlockService {
         if (!accountRepository.existsById(targetId)) {
             throw new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng");
         }
-        BlockId id = new BlockId(me, targetId);
-        if (blockRepository.existsById(id)) {
+        if (blockRepository.insertIgnore(me, targetId) == 0) {
             return;
         }
-        blockRepository.save(new Block(id));
 
-        // Blocking drops follows but keeps the friendship row: while the block exists SocialGuard and the
-        // friend queries treat the pair as non-friends, and unblocking restores the friendship.
+        // Blocking drops follows and group invites, while keeping ACCEPTED friendships hidden
         followRepository.deleteBetween(me, targetId);
+        groupInviteRepository.deleteBetween(me, targetId);
         // A pending request in either direction is dropped (with its notification): otherwise it would
         // stay in the incoming list and could still be accepted. Unblocking does not bring it back.
         friendshipRepository.findBetween(me, targetId)
@@ -64,6 +64,6 @@ public class BlockService {
     @Transactional(readOnly = true)
     public PageResponse<UserListItem> blockedUsers(Long me, int page, int size) {
         Page<Block> p = blockRepository.findByIdBlockerIdOrderByCreatedAtDesc(me, PageRequest.of(page, size));
-        return userCards.toPage(p, b -> b.getId().getBlockedId(), Block::getCreatedAt);
+        return userCards.toPageIncludingLocked(p, b -> b.getId().getBlockedId(), Block::getCreatedAt);
     }
 }

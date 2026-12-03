@@ -37,7 +37,7 @@ public class ShareService {
     @Transactional
     public PostResponse share(AuthUser me, Long postId, ShareRequest req) {
         socialGuard.requireActive(me.id());
-        Post target = postLookup.requireViewable(me, postId);
+        Post target = postLookup.requireInteractable(me, postId);
 
         // Sharing a share shares the original (decision 7)
         Post original = (target.getPostType() == PostType.SHARE)
@@ -67,9 +67,11 @@ public class ShareService {
         textService.afterPostSaved(me, share, null);          // hashtags and @mentions in the message
 
         // UC08 step 8. Links to the original, which its author can always see
-        // (the share itself may be FRIENDS-only for someone who isn't their friend).
-        notificationService.notify(original.getAuthorId(), me.id(), NotificationType.SHARE,
-                "POST", original.getId(), "đã chia sẻ bài viết của bạn");
+        // (never notify across a block, possible if the original was anonymous in a group)
+        if (!socialGuard.isBlocked(me.id(), original.getAuthorId())) {
+            notificationService.notify(original.getAuthorId(), me.id(), NotificationType.SHARE,
+                    "POST", original.getId(), "đã chia sẻ bài viết của bạn");
+        }
 
         return assembler.toResponse(share, me);
     }

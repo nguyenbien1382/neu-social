@@ -11,14 +11,17 @@ export const useUnreadNotifications = () => {
   });
 };
 
-export const useNotifications = (enabled) =>
-  useInfiniteQuery({
+export const useNotifications = (enabled) => {
+  const { connected } = useRealtime();
+  return useInfiniteQuery({
     queryKey: ['notifications', 'list'],
     queryFn: ({ pageParam }) => notificationApi.list(pageParam),
     initialPageParam: null,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled,
+    refetchInterval: enabled && !connected ? 5000 : false,
   });
+};
 
 /** [{ type, enabled }] for every notification type the user can turn off */
 export const useNotificationSettings = () =>
@@ -27,16 +30,27 @@ export const useNotificationSettings = () =>
 /** update.mutate([{ type, enabled }]) — only the changed types; the server returns the full list */
 export function useUpdateNotificationSettings() {
   const queryClient = useQueryClient();
+  const mutationKey = ['notificationSettings', 'update'];
   return useMutation({
+    mutationKey,
     mutationFn: notificationApi.updateSettings,
-    onMutate: (changes) => {
+    onMutate: async (changes) => {
+      await queryClient.cancelQueries({ queryKey: ['notificationSettings'] });
       const previous = queryClient.getQueryData(['notificationSettings']);
       queryClient.setQueryData(['notificationSettings'], (list) =>
         list?.map((s) => changes.find((c) => c.type === s.type) ?? s));
       return { previous };
     },
-    onError: (_, __, context) => queryClient.setQueryData(['notificationSettings'], context?.previous),
-    onSuccess: (list) => queryClient.setQueryData(['notificationSettings'], list),
+    onError: (_, __, context) => {
+      if (queryClient.isMutating({ mutationKey }) <= 1 && context?.previous) {
+        queryClient.setQueryData(['notificationSettings'], context.previous);
+      }
+    },
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey }) <= 1) {
+        queryClient.invalidateQueries({ queryKey: ['notificationSettings'] });
+      }
+    },
   });
 }
 

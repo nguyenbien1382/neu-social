@@ -1,6 +1,8 @@
 package vn.neu.edu.social.notification.controller;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import vn.neu.edu.social.notification.dto.NotificationSetting;
 
@@ -50,8 +52,9 @@ public class NotificationController {
     }
 
     @PutMapping("/settings")
-    public ApiResponse<List<NotificationSetting>> updateSettings(@AuthenticationPrincipal AuthUser me,
-                                                                 @RequestBody List<@Valid NotificationSetting> changes) {
+    public ApiResponse<List<NotificationSetting>> updateSettings(
+            @AuthenticationPrincipal AuthUser me,
+            @RequestBody @Size(max = 20) List<@NotNull @Valid NotificationSetting> changes) {
         return ApiResponse.ok(notificationService.updateSettings(me.id(), changes));
     }
 }

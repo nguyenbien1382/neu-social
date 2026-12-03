@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Alert, Autocomplete, Avatar, Button, Dialog, DialogActions, DialogContent, DialogTitle,
@@ -46,7 +46,7 @@ function FormBody({ onClose, group }) {
     description: group?.description ?? '',
     courseId: group?.course?.id ?? null,
     majorId: group?.major?.id ?? null,
-    cohort: group?.cohort ?? '',
+    cohort: group?.cohort != null ? String(group.cohort) : '',
     privacy: group?.privacy ?? 'PUBLIC',
     requiresApproval: group?.requiresApproval ?? false,
   }), [group]);
@@ -57,11 +57,16 @@ function FormBody({ onClose, group }) {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
+  const mountedRef = useRef(true);
+  const pickSeqRef = useRef(0);
 
+  useEffect(() => () => { mountedRef.current = false; }, []);
   useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
 
   const isDirty = avatarFile !== null || JSON.stringify(form) !== JSON.stringify(initial);
   const nameOk = form.name.trim().length >= 3;
+  const cohortNum = Number(form.cohort);
+  const cohortOk = form.cohort === '' || (Number.isInteger(cohortNum) && cohortNum >= 1 && cohortNum <= 99);
   const set = (name, value) => setForm((f) => ({ ...f, [name]: value }));
 
   const pickAvatar = async (e) => {
@@ -69,13 +74,17 @@ function FormBody({ onClose, group }) {
     e.target.value = '';
     if (!file) return;
     if (!IMAGE_TYPES.includes(file.type)) return setError('Chỉ chấp nhận ảnh JPG, PNG, GIF hoặc WEBP');
+    const seq = ++pickSeqRef.current;
     try {
       const small = await shrinkImage(file, 512);
+      if (!mountedRef.current || pickSeqRef.current !== seq) return;
       setError('');
       setAvatarFile(small);
       setPreview(URL.createObjectURL(small));
     } catch {
-      setError('Không đọc được ảnh này, hãy thử ảnh khác');
+      if (mountedRef.current && pickSeqRef.current === seq) {
+        setError('Không đọc được ảnh này, hãy thử ảnh khác');
+      }
     }
   };
 
@@ -149,6 +158,7 @@ function FormBody({ onClose, group }) {
                           renderInput={(params) => <TextField {...params} label="Chuyên ngành" />} />
             <TextField label="Khóa" type="number" sx={{ width: { xs: '100%', sm: 120 }, flexShrink: 0 }}
                        value={form.cohort} onChange={(e) => set('cohort', e.target.value)}
+                       error={!cohortOk} helperText={!cohortOk ? 'Từ 1 đến 99' : undefined}
                        slotProps={{ htmlInput: { min: 1, max: 99 } }} />
           </Stack>
 
@@ -187,7 +197,7 @@ function FormBody({ onClose, group }) {
         <DialogActions>
           <Button onClick={requestClose} disabled={submitting}>Hủy</Button>
           <Button variant="contained" onClick={handleSubmit}
-                  disabled={submitting || !nameOk || (isEdit && !isDirty)}>
+                  disabled={submitting || !nameOk || !cohortOk || (isEdit && !isDirty)}>
             {submitting ? 'Đang lưu...' : isEdit ? 'Lưu thay đổi' : 'Tạo nhóm'}
           </Button>
         </DialogActions>

@@ -20,21 +20,21 @@ public class FriendController {
     public ApiResponse<PageResponse<UserListItem>> friends(@AuthenticationPrincipal AuthUser user,
                                                            @RequestParam(defaultValue = "0") int page,
                                                            @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(friendshipService.friends(user.id(), page, cap(size)));
+        return ApiResponse.ok(friendshipService.friends(user.id(), Math.max(0, page), cap(size)));
     }
 
     @GetMapping("/requests/incoming")
     public ApiResponse<PageResponse<UserListItem>> incoming(@AuthenticationPrincipal AuthUser user,
                                                             @RequestParam(defaultValue = "0") int page,
                                                             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(friendshipService.incoming(user.id(), page, cap(size)));
+        return ApiResponse.ok(friendshipService.incoming(user.id(), Math.max(0, page), cap(size)));
     }
 
     @GetMapping("/requests/outgoing")
     public ApiResponse<PageResponse<UserListItem>> outgoing(@AuthenticationPrincipal AuthUser user,
                                                             @RequestParam(defaultValue = "0") int page,
                                                             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(friendshipService.outgoing(user.id(), page, cap(size)));
+        return ApiResponse.ok(friendshipService.outgoing(user.id(), Math.max(0, page), cap(size)));
     }
 
     @PostMapping("/requests/{userId:\\d+}")

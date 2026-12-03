@@ -50,39 +50,46 @@ public class SocialListService {
     @Transactional(readOnly = true)
     public PageResponse<UserListItem> friendsOf(AuthUser viewer, Long userId, int page, int size) {
         requireListVisible(viewer, userId);
-        Page<Friendship> p = friendshipRepository.findFriends(userId, FriendshipStatus.ACCEPTED, PageRequest.of(page, size));
-        return withoutBlocked(viewer, userCards.toPage(p,
+        Page<Friendship> p = friendshipRepository.findFriends(userId, FriendshipStatus.ACCEPTED,
+                excludedFor(viewer), PageRequest.of(page, size));
+        return userCards.toPage(p,
                 f -> f.getSenderId().equals(userId) ? f.getReceiverId() : f.getSenderId(),
-                Friendship::getAcceptedAt));
+                Friendship::getAcceptedAt);
     }
 
     @Transactional(readOnly = true)
     public PageResponse<UserListItem> followersOf(AuthUser viewer, Long userId, int page, int size) {
         requireListVisible(viewer, userId);
-        Page<Follow> p = followRepository.findByIdFollowingIdOrderByCreatedAtDesc(userId, PageRequest.of(page, size));
-        return withoutBlocked(viewer, userCards.toPage(p, f -> f.getId().getFollowerId(), Follow::getCreatedAt));
+        Page<Follow> p = followRepository.findFollowers(userId, excludedFor(viewer), PageRequest.of(page, size));
+        return userCards.toPage(p, f -> f.getId().getFollowerId(), Follow::getCreatedAt);
     }
 
     @Transactional(readOnly = true)
     public PageResponse<UserListItem> followingOf(AuthUser viewer, Long userId, int page, int size) {
         requireListVisible(viewer, userId);
-        Page<Follow> p = followRepository.findByIdFollowerIdOrderByCreatedAtDesc(userId, PageRequest.of(page, size));
-        return withoutBlocked(viewer, userCards.toPage(p, f -> f.getId().getFollowingId(), Follow::getCreatedAt));
+        Page<Follow> p = followRepository.findFollowing(userId, excludedFor(viewer), PageRequest.of(page, size));
+        return userCards.toPage(p, f -> f.getId().getFollowingId(), Follow::getCreatedAt);
     }
 
     /** Friends the viewer and this user have in common (not limited by the profile's visibility: they are my friends). */
     @Transactional(readOnly = true)
     public PageResponse<UserListItem> mutualFriends(AuthUser viewer, Long userId, int page, int size) {
         requireExists(viewer, userId);
-        List<Long> ids = friendshipRepository.findMutualFriendIds(viewer.id(), userId);
-        int from = Math.min(page * size, ids.size());
-        List<Long> slice = ids.subList(from, Math.min(from + size, ids.size()));
-        Page<Long> p = new PageImpl<>(slice, PageRequest.of(page, size), ids.size());
+        if (viewer.id().equals(userId) || blockRepository.existsEitherWay(viewer.id(), userId)) {
+            return new PageResponse<>(List.of(), page, size, 0, false);
+        }
+        long total = friendshipRepository.countMutualFriends(viewer.id(), userId);
+        long offset = (long) page * size;
+        List<Long> slice = (total == 0 || offset >= total || offset > Integer.MAX_VALUE)
+                ? List.of()
+                : friendshipRepository.findMutualFriendIdsPage(viewer.id(), userId, size, (int) offset);
+        Page<Long> p = new PageImpl<>(slice, PageRequest.of(page, size), total);
         return userCards.toPage(p, id -> id, id -> null);
     }
 
     public long mutualFriendCount(Long me, Long userId) {
-        return me.equals(userId) ? 0 : friendshipRepository.findMutualFriendIds(me, userId).size();
+        if (me.equals(userId) || blockRepository.existsEitherWay(me, userId)) return 0;
+        return friendshipRepository.countMutualFriends(me, userId);
     }
 
     // ---------- suggestions ----------
@@ -120,12 +127,10 @@ public class SocialListService {
         }
     }
 
-    private PageResponse<UserListItem> withoutBlocked(AuthUser viewer, PageResponse<UserListItem> page) {
-        if (viewer.role() == AccountRole.ADMIN) return page;
-        Set<Long> blocked = new HashSet<>(blockRepository.findIdsBlockedWith(viewer.id()));
-        if (blocked.isEmpty()) return page;
-        return new PageResponse<>(page.items().stream().filter(i -> !blocked.contains(i.user().id())).toList(),
-                page.page(), page.size(), page.totalElements(), page.hasNext());
+    private List<Long> excludedFor(AuthUser viewer) {
+        if (viewer.role() == AccountRole.ADMIN) return List.of(-1L);
+        List<Long> blocked = blockRepository.findIdsBlockedWith(viewer.id());
+        return blocked.isEmpty() ? List.of(-1L) : blocked;
     }
 
     private AppException notFound() {

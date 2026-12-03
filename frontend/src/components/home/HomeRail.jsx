@@ -42,7 +42,7 @@ export default function HomeRail() {
     // Scrolls on its own when it is taller than the screen, so the lower cards stay reachable
     <Stack component="aside" spacing={2} aria-label="Lối tắt"
            sx={{ display: { xs: 'none', lg: 'flex' }, width: 300, flexShrink: 0, position: 'sticky', top: 88,
-                 maxHeight: 'calc(100dvh - 104px)', overflowY: 'auto', pb: 1 }}>
+                 maxHeight: 'calc(100dvh - 104px)', overflowY: 'auto', pb: 1, '& > *': { flexShrink: 0 } }}>
       {/* Welcome */}
       <Paper sx={{ p: 2, bgcolor: 'secondary.main', color: 'common.white', border: 'none', position: 'relative',
                    overflow: 'hidden' }}>
@@ -50,6 +50,7 @@ export default function HomeRail() {
                                top: -60, bgcolor: 'primary.main', opacity: 0.35 }} />
         <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', position: 'relative' }}>
           <Avatar component={RouterLink} to={`/users/${user.id}`} src={user.avatarUrl ?? undefined}
+                  alt="" aria-label={`Trang cá nhân của ${user.fullName}`}
                   sx={{ width: 46, height: 46, textDecoration: 'none', border: 2, borderColor: 'onNavy.muted' }}>
             {user.fullName?.[0]}
           </Avatar>

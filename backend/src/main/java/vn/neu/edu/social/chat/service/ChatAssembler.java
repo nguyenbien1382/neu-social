@@ -65,7 +65,7 @@ public class ChatAssembler {
                 .stream().collect(Collectors.groupingBy(m -> m.getId().getConversationId()));
         Map<Long, Message> latest = messageRepository.findLatest(ids, me, ConversationType.GROUP).stream()
                 .collect(Collectors.toMap(Message::getConversationId, m -> m));
-        Map<Long, Long> unread = messageRepository.countUnread(me, ids).stream()
+        Map<Long, Long> unread = messageRepository.countUnread(me, ids, ConversationType.GROUP).stream()
                 .collect(Collectors.toMap(r -> (Long) r[0], r -> (Long) r[1]));
 
         Set<Long> accountIds = new HashSet<>();

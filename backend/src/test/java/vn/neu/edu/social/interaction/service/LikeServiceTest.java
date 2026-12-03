@@ -9,13 +9,14 @@ import org.springframework.http.HttpStatus;
 import vn.neu.edu.social.auth.entity.AccountRole;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.AppException;
+import vn.neu.edu.social.group.GroupAccessChecker;
 import vn.neu.edu.social.interaction.dto.LikeResponse;
-import vn.neu.edu.social.interaction.entity.PostLike;
 import vn.neu.edu.social.interaction.repository.PostLikeRepository;
 import vn.neu.edu.social.notification.entity.NotificationType;
 import vn.neu.edu.social.notification.service.NotificationService;
 import vn.neu.edu.social.post.entity.Post;
 import vn.neu.edu.social.post.service.PostLookup;
+import vn.neu.edu.social.social.repository.BlockRepository;
 import vn.neu.edu.social.social.service.SocialGuard;
 import vn.neu.edu.social.social.service.UserCardMapper;
 
@@ -43,9 +44,18 @@ class LikeServiceTest {
     @Mock PostLikeRepository likeRepository;
     @Mock PostLookup postLookup;
     @Mock SocialGuard socialGuard;
+    @Mock GroupAccessChecker groupAccessChecker;
+    @Mock BlockRepository blockRepository;
     @Mock NotificationService notificationService;
     @Mock UserCardMapper userCards;
     @InjectMocks LikeService service;
+
+    private Post interactablePost() {
+        Post p = new Post();
+        p.setAuthorId(AUTHOR);
+        when(postLookup.requireInteractable(me, POST_ID)).thenReturn(p);
+        return p;
+    }
 
     private Post viewablePost() {
         Post p = new Post();
@@ -56,13 +66,13 @@ class LikeServiceTest {
 
     @Test
     void like_firstTime_savesTheLikeAndNotifiesTheAuthor() {
-        viewablePost();
-        when(likeRepository.existsById(any())).thenReturn(false);
+        interactablePost();
+        when(likeRepository.insertIgnore(POST_ID, me.id())).thenReturn(1);
         when(likeRepository.countByIdPostId(POST_ID)).thenReturn(1L);
 
         LikeResponse result = service.like(me, POST_ID);
 
-        verify(likeRepository).save(any(PostLike.class));
+        verify(likeRepository).insertIgnore(POST_ID, me.id());
         verify(notificationService).notify(eq(AUTHOR), eq(me.id()), eq(NotificationType.LIKE),
                 eq("POST"), eq(POST_ID), anyString());
         assertTrue(result.liked());
@@ -71,13 +81,12 @@ class LikeServiceTest {
 
     @Test
     void like_again_changesNothing() {
-        viewablePost();
-        when(likeRepository.existsById(any())).thenReturn(true);
+        interactablePost();
+        when(likeRepository.insertIgnore(POST_ID, me.id())).thenReturn(0);
         when(likeRepository.countByIdPostId(POST_ID)).thenReturn(1L);
 
         LikeResponse result = service.like(me, POST_ID);
 
-        verify(likeRepository, never()).save(any());
         verifyNoInteractions(notificationService);
         assertTrue(result.liked());
     }
@@ -95,7 +104,7 @@ class LikeServiceTest {
 
     @Test
     void like_onAPostICannotSee_fails() {
-        when(postLookup.requireViewable(me, POST_ID))
+        when(postLookup.requireInteractable(me, POST_ID))
                 .thenThrow(new AppException(HttpStatus.NOT_FOUND, "Bài viết không tồn tại"));
 
         assertThrows(AppException.class, () -> service.like(me, POST_ID));

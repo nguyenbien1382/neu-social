@@ -1,6 +1,7 @@
-import { Button } from '@mui/material';
+import { Alert, Box, Button } from '@mui/material';
 import { UserRoundCheck } from 'lucide-react';
 import { useGroupAction, useGroupRequests } from '../../hooks/useGroups';
+import { getErrorMessage } from '../../utils/errors';
 import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import UserRow from '../ui/UserRow';
 
@@ -18,6 +19,7 @@ export default function GroupRequestsTab({ group }) {
 
   return (
     <>
+      {action.isError && <Alert severity="error" sx={{ m: 2, mb: 0 }}>{getErrorMessage(action.error)}</Alert>}
       {requests.map(({ user, since }) => (
         <UserRow key={user.id} user={user}
                  secondary={`Gửi yêu cầu ${new Date(since).toLocaleDateString('vi-VN')}`}
@@ -30,6 +32,13 @@ export default function GroupRequestsTab({ group }) {
                    </>
                  )} />
       ))}
+      {query.hasNextPage && (
+        <Box sx={{ textAlign: 'center', py: 2 }}>
+          <Button variant="outlined" onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>
+            {query.isFetchingNextPage ? 'Đang tải...' : 'Xem thêm'}
+          </Button>
+        </Box>
+      )}
     </>
   );
 }

@@ -96,11 +96,19 @@ class PostAccessPolicyTest {
 
     @Test
     void groupPost_followsTheGroupRule_notThePostVisibility() {
-        when(socialGuard.isActive(AUTHOR)).thenReturn(true);
         when(groupAccessChecker.canViewGroupContent(viewer.id(), 7L)).thenReturn(false);
         Post p = post(PostVisibility.PUBLIC, PostStatus.VISIBLE);
         p.setGroupId(7L);
 
         assertFalse(policy.canView(viewer, p));
+    }
+
+    @Test
+    void kickedAuthor_cannotViewOwnPostInPrivateOrClosedGroup() {
+        when(groupAccessChecker.canViewGroupContent(AUTHOR, 7L)).thenReturn(false);
+        Post p = post(PostVisibility.PUBLIC, PostStatus.VISIBLE);
+        p.setGroupId(7L);
+
+        assertFalse(policy.canView(author, p));
     }
 }

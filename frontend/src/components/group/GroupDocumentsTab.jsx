@@ -13,6 +13,7 @@ import { PdfPreviewButton } from '../ui/PdfPreview';
 export default function GroupDocumentsTab({ group }) {
   const query = useGroupDocuments(group.id);
   const [error, setError] = useState('');
+  const [downloadingId, setDownloadingId] = useState(null);
 
   if (query.isLoading) return <LoadingState compact />;
   if (query.isError) return <ErrorState compact error={query.error} onRetry={() => query.refetch()} />;
@@ -22,8 +23,18 @@ export default function GroupDocumentsTab({ group }) {
                        description="Tài liệu đính kèm trong bài viết của nhóm sẽ được gom lại ở đây." />;
   }
 
-  const download = (doc) =>
-    fileApi.download(doc.fileId, doc.originalName).catch(() => setError('Không thể tải tệp, vui lòng thử lại'));
+  const download = async (doc) => {
+    if (downloadingId === doc.fileId) return;
+    setError('');
+    setDownloadingId(doc.fileId);
+    try {
+      await fileApi.download(doc.fileId, doc.originalName);
+    } catch {
+      setError('Không thể tải tệp, vui lòng thử lại');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   return (
     <>
@@ -49,15 +60,18 @@ export default function GroupDocumentsTab({ group }) {
           <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
             <Button size="small" component={RouterLink} to={`/posts/${doc.postId}`}>Xem bài viết</Button>
             <PdfPreviewButton fileId={doc.fileId} name={doc.originalName} />
-            <Button size="small" variant="outlined" startIcon={<Download size={15} />} onClick={() => download(doc)}>
-              Tải xuống
+            <Button size="small" variant="outlined" startIcon={<Download size={15} />}
+                    disabled={downloadingId === doc.fileId} onClick={() => download(doc)}>
+              {downloadingId === doc.fileId ? 'Đang tải...' : 'Tải xuống'}
             </Button>
           </Stack>
         </Box>
       ))}
       {query.hasNextPage && (
         <Box sx={{ textAlign: 'center', py: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <Button onClick={() => query.fetchNextPage()}>Xem thêm</Button>
+          <Button onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>
+            {query.isFetchingNextPage ? 'Đang tải...' : 'Xem thêm'}
+          </Button>
         </Box>
       )}
     </>

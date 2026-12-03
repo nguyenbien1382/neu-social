@@ -20,21 +20,23 @@ export const useCursorList = (queryKey, fetcher, enabled = true) =>
 export const useFeed = (kind = 'all') =>
   useCursorList(['feed', kind], (before) => postApi.feed(kind, before));
 
+const isValidId = (id) => Number.isInteger(Number(id)) && Number(id) > 0;
+
 export const useUserPosts = (userId, enabled) =>
-  useCursorList(['userPosts', Number(userId)], (before) => postApi.userPosts(userId, before), enabled);
+  useCursorList(['userPosts', Number(userId)], (before) => postApi.userPosts(userId, before), isValidId(userId) && enabled);
 
 /** params = { status: ALL | UNANSWERED | UNSOLVED | SOLVED, courseId } */
 export const useQuestions = (params) =>
   useCursorList(['questions', params], (before) => postApi.questions(params, before));
 
 export const useHashtagPosts = (tag) =>
-  useCursorList(['hashtagPosts', tag.toLowerCase()], (before) => postApi.hashtagPosts(tag, before));
+  useCursorList(['hashtagPosts', (tag ?? '').toLowerCase()], (before) => postApi.hashtagPosts(tag, before), Boolean(tag));
 
 export const useTrendingHashtags = () =>
   useQuery({ queryKey: ['hashtags', 'trending'], queryFn: postApi.trendingHashtags, staleTime: 5 * 60_000 });
 
 export const usePost = (id) =>
-  useQuery({ queryKey: ['post', Number(id)], queryFn: () => postApi.get(id), retry: false });
+  useQuery({ queryKey: ['post', Number(id)], queryFn: () => postApi.get(id), enabled: isValidId(id), retry: false });
 
 export const useTags = () =>
   useQuery({ queryKey: ['tags'], queryFn: catalogApi.tags, staleTime: Infinity });
@@ -43,7 +45,7 @@ export const useCourses = () =>
   useQuery({ queryKey: ['courses'], queryFn: () => catalogApi.courses(), staleTime: Infinity });
 
 const POST_LIST_KEYS = ['feed', 'userPosts', 'groupPosts', 'groupDocuments', 'groupPinned', 'questions',
-  'coursePosts', 'courseDocuments', 'hashtagPosts', 'course', 'userPhotos'];
+  'coursePosts', 'courseDocuments', 'hashtagPosts', 'course', 'courseList', 'userPhotos', 'search', 'hashtags'];
 
 function useRefreshPosts() {
   const queryClient = useQueryClient();
@@ -72,7 +74,7 @@ export function useDeletePost() {
   return useMutation({
     mutationFn: postApi.remove,
     onSuccess: (_, id) => {
-      queryClient.removeQueries({ queryKey: ['post', id] });
+      queryClient.removeQueries({ queryKey: ['post', Number(id)] });
       refresh();
     },
   });

@@ -34,13 +34,17 @@ export default function CommentInput({
 
   const inputRef = useRef(null);
   const uploadedIdRef = useRef(null);                      // so a retry after a failed send doesn't upload again
+  const mountedRef = useRef(true);
+  const pickSeqRef = useRef(0);
 
+  useEffect(() => () => { mountedRef.current = false; }, []);
   // Free the preview when it changes or the box goes away
   useEffect(() => () => image && URL.revokeObjectURL(image.preview), [image]);
 
   const canSend = (value.trim() || image || allowEmpty) && !busy;
 
   const clearImage = () => {
+    pickSeqRef.current += 1;
     uploadedIdRef.current = null;
     setImage(null);
   };
@@ -53,10 +57,18 @@ export default function CommentInput({
     if (file.size > MAX_IMAGE) return setError('Ảnh tối đa 5 MB');
     setError('');
     uploadedIdRef.current = null;
+    const seq = ++pickSeqRef.current;
     try {
-      setImage({ file, preview: await makeThumbnail(file) });
+      const preview = await makeThumbnail(file);
+      if (!mountedRef.current || pickSeqRef.current !== seq) {
+        URL.revokeObjectURL(preview);
+        return;
+      }
+      setImage({ file, preview });
     } catch {
-      setError('Không đọc được ảnh này, hãy thử ảnh khác');
+      if (mountedRef.current && pickSeqRef.current === seq) {
+        setError('Không đọc được ảnh này, hãy thử ảnh khác');
+      }
     }
   };
 

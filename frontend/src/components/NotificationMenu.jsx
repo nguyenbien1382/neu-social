@@ -1,10 +1,10 @@
 import { lazy, useState } from 'react';
 import {
-  Avatar, Badge, Box, Button, IconButton, Menu, MenuItem, Tooltip, Typography,
+  Avatar, Badge, Box, Button, ButtonBase, IconButton, Popover, Tooltip, Typography,
 } from '@mui/material';
 import { Bell, CheckCheck, Megaphone, Settings } from 'lucide-react';
 import { stripMarkup } from '../utils/richText';
-import { EmptyState, LoadingState } from './ui/States';
+import { EmptyState, ErrorState, LoadingState } from './ui/States';
 import { useNavigate } from 'react-router-dom';
 import {
   useNotificationAction, useNotifications, useUnreadNotifications,
@@ -63,10 +63,10 @@ export default function NotificationMenu() {
         </IconButton>
       </Tooltip>
 
-      <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}
-            anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-            transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-            slotProps={{ paper: { sx: { width: 400, maxWidth: 'calc(100dvw - 24px)', maxHeight: 520 } } }}>
+      <Popover anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}
+               anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+               transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+               slotProps={{ paper: { sx: { width: 400, maxWidth: 'calc(100dvw - 24px)', maxHeight: 520, p: 0.75, mt: 0.75 } } }}>
         <Box sx={{ px: 1.5, pt: 0.75, pb: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <Typography variant="h6" component="h2">Thông báo</Typography>
           <Box sx={{ display: 'flex', alignItems: 'center' }}>
@@ -84,16 +84,18 @@ export default function NotificationMenu() {
         </Box>
 
         {list.isLoading && <LoadingState compact />}
-        {!list.isLoading && items.length === 0 && (
+        {list.isError && <ErrorState compact error={list.error} onRetry={() => list.refetch()} />}
+        {!list.isLoading && !list.isError && items.length === 0 && (
           <EmptyState compact icon={Bell} title="Chưa có thông báo nào"
                       description="Lượt thích, bình luận và lời mời kết bạn sẽ xuất hiện ở đây." />
         )}
 
         {items.map((n) => (
-          <MenuItem key={n.id} onClick={() => open(n)}
-                    sx={{ whiteSpace: 'normal', alignItems: 'flex-start', gap: 1.5, py: 1.25, mb: 0.25,
-                          bgcolor: n.read ? 'transparent' : 'surface.sage',
-                          '&:hover': { bgcolor: n.read ? 'action.hover' : 'surface.sageHover' } }}>
+          <ButtonBase key={n.id} onClick={() => open(n)}
+                      sx={{ width: '100%', textAlign: 'left', display: 'flex', alignItems: 'flex-start', gap: 1.5,
+                            px: 1.5, py: 1.25, mb: 0.25, borderRadius: 2,
+                            bgcolor: n.read ? 'transparent' : 'surface.sage',
+                            '&:hover': { bgcolor: n.read ? 'action.hover' : 'surface.sageHover' } }}>
             {/* System notifications (warnings, report results) have no actor: show a bell instead of an empty circle */}
             <Avatar src={n.actor?.avatarUrl || undefined}
                     sx={{ width: 42, height: 42, mt: 0.25,
@@ -123,7 +125,7 @@ export default function NotificationMenu() {
                                               flexShrink: 0, alignSelf: 'center' }} />
               </>
             )}
-          </MenuItem>
+          </ButtonBase>
         ))}
 
         {list.hasNextPage && (
@@ -133,7 +135,7 @@ export default function NotificationMenu() {
             </Button>
           </Box>
         )}
-      </Menu>
+      </Popover>
 
       <LoadOnOpen open={reportId != null}>
         <ReportedContentDialog reportId={reportId} onClose={() => setReportId(null)} />

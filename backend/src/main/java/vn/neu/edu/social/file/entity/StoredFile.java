@@ -39,6 +39,9 @@ public class StoredFile {
     @Column(nullable = false)
     private Long size;
 
+    @Column(name = "public_asset", nullable = false)
+    private boolean publicAsset = false;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

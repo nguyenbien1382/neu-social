@@ -17,7 +17,7 @@ export default function PostHeader({ post, hideGroup = false, action }) {
       avatar={groupStyle ? (
         <Box sx={{ position: 'relative', width: 40, height: 40 }}>
           <Avatar component={RouterLink} to={`/groups/${post.group.id}`} variant="rounded"
-                  src={post.group.avatarUrl ?? undefined}
+                  src={post.group.avatarUrl ?? undefined} alt="" aria-label={`Nhóm ${post.group.name}`}
                   sx={{ width: 40, height: 40, textDecoration: 'none' }}>
             {post.group.name[0]}
           </Avatar>

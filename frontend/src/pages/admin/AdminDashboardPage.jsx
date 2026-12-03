@@ -1,5 +1,6 @@
 import { Box, Paper, Tooltip, Typography } from '@mui/material';
 import PageHeader from '../../components/ui/PageHeader';
+import PageTitle from '../../components/ui/PageTitle';
 import { ErrorState, LoadingState } from '../../components/ui/States';
 import { useDashboard } from '../../hooks/useAdmin';
 
@@ -15,14 +16,15 @@ function DailyBars({ title, rows, field }) {
   const total = rows.reduce((sum, r) => sum + r[field], 0);
   return (
     <Paper sx={{ p: 2 }}>
-      <Typography variant="subtitle2">{title}</Typography>
+      <Typography variant="subtitle2" component="h3">{title}</Typography>
       <Typography variant="caption" color="text.secondary">Tổng 14 ngày: {total}</Typography>
-      <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 0.5, height: 120, mt: 1 }}>
+      <Box role="img" aria-label={`${title}: tổng ${total} trong 14 ngày gần đây`}
+           sx={{ display: 'flex', alignItems: 'flex-end', gap: 0.5, height: 120, mt: 1 }}>
         {rows.map((r) => (
           <Tooltip key={r.day} title={`${r.day}: ${r[field]}`}>
-            <Box sx={{
+            <Box tabIndex={0} aria-label={`${r.day}: ${r[field]}`} sx={{
               flex: 1, bgcolor: 'primary.main', borderRadius: '4px 4px 0 0', opacity: 0.85,
-              transition: 'opacity 160ms', '&:hover': { opacity: 1 },
+              transition: 'opacity 160ms', '&:hover, &:focus-visible': { opacity: 1 },
               height: `${Math.max(2, (r[field] / max) * 100)}%`,
             }} />
           </Tooltip>
@@ -37,10 +39,17 @@ function DailyBars({ title, rows, field }) {
 }
 
 export default function AdminDashboardPage() {
-  const { data, isLoading, isError, error } = useDashboard();
+  const { data, isLoading, isError, error, refetch } = useDashboard();
 
   if (isLoading) return <LoadingState />;
-  if (isError) return <Paper><ErrorState error={error} /></Paper>;
+  if (isError) {
+    return (
+      <Paper>
+        <PageTitle>Tổng quan</PageTitle>
+        <ErrorState error={error} onRetry={refetch} />
+      </Paper>
+    );
+  }
 
   return (
     <>
@@ -57,7 +66,7 @@ export default function AdminDashboardPage() {
       </Box>
 
       <Typography variant="h6" component="h2" sx={{ mt: 4, mb: 2 }}>Hoạt động 14 ngày gần đây</Typography>
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))' }}>
         <DailyBars title="Tài khoản mới" rows={data.daily} field="newUsers" />
         <DailyBars title="Bài viết mới" rows={data.daily} field="newPosts" />
         <DailyBars title="Báo cáo vi phạm" rows={data.daily} field="newReports" />

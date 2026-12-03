@@ -35,6 +35,9 @@ public class VerificationCode {
     @Column(nullable = false)
     private VerificationStatus status = VerificationStatus.UNUSED;
 
+    @Column(nullable = false)
+    private int attempts = 0;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

@@ -7,6 +7,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.neu.edu.social.auth.entity.AccountStatus;
+import vn.neu.edu.social.auth.repository.AccountRepository;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.common.PageResponse;
@@ -62,6 +64,7 @@ public class MembershipService {
     private final SocialGuard socialGuard;
     private final UserCardMapper userCards;
     private final NotificationService notificationService;
+    private final AccountRepository accountRepository;
 
     // ---------- A1: join ----------
 
@@ -109,8 +112,8 @@ public class MembershipService {
         boolean wasPending = m.getStatus() == MemberStatus.PENDING;
         memberRepository.delete(m);
         if (wasPending) {
-            for (Long moderator : moderatorsOf(groupId)) {
-                notificationService.remove(moderator, me.id(), NotificationType.GROUP, "GROUP", groupId);
+            for (Long moderator : memberRepository.findAccountIdsByRoles(groupId, MemberStatus.JOINED, MODERATORS)) {
+                notificationService.removeGroupJoinRequest(moderator, me.id(), groupId);
             }
         }
     }
@@ -122,6 +125,9 @@ public class MembershipService {
         StudyGroup group = groupService.requireActive(groupId);
         groupService.requireModerator(me, groupId);
         GroupMember m = pending(groupId, accountId);
+        if (!socialGuard.isActive(accountId)) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "Tài khoản này hiện không hoạt động");
+        }
         m.setStatus(MemberStatus.JOINED);
         m.setJoinedAt(LocalDateTime.now());
         notificationService.notify(accountId, me.id(), NotificationType.GROUP, "GROUP", groupId,
@@ -167,6 +173,9 @@ public class MembershipService {
         if (me.id().equals(accountId)) {
             throw new AppException(HttpStatus.BAD_REQUEST, "Bạn không thể tự chặn mình");
         }
+        if (!accountRepository.existsById(accountId)) {
+            throw new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng");
+        }
         memberRepository.findById(new GroupMemberId(groupId, accountId)).ifPresent(m -> {
             requireOutranks(me, groupId, m);
             memberRepository.delete(m);
@@ -187,7 +196,7 @@ public class MembershipService {
         groupService.requireActive(groupId);
         groupService.requireModerator(me, groupId);
         Page<GroupBan> p = banRepository.findByIdGroupIdOrderByCreatedAtDesc(groupId, PageRequest.of(page, size));
-        return userCards.toPage(p, b -> b.getId().getAccountId(), GroupBan::getCreatedAt);
+        return userCards.toPageIncludingLocked(p, b -> b.getId().getAccountId(), GroupBan::getCreatedAt);
     }
 
     /** The owner makes a member a moderator, or a moderator a member again. */
@@ -217,6 +226,9 @@ public class MembershipService {
         if (me.id().equals(accountId)) {
             throw new AppException(HttpStatus.BAD_REQUEST, "Bạn đang là quản trị nhóm");
         }
+        if (!socialGuard.isActive(accountId)) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "Không thể chuyển quyền cho tài khoản không hoạt động");
+        }
         GroupMember current = joined(groupId, me.id());
         GroupMember next = joined(groupId, accountId);
 
@@ -234,29 +246,49 @@ public class MembershipService {
 
     /**
      * A joined member invites some of their friends. People already in the group (or asking to join),
-     * already invited, banned, or not friends are skipped. Returns how many were invited.
+     * already invited, banned, or not friends are skipped. A moderator/owner may upgrade an existing
+     * plain-member invitation so acceptance bypasses approval. Returns how many were invited.
      */
     @Transactional
     public int invite(AuthUser me, Long groupId, List<Long> accountIds) {
         socialGuard.requireActive(me.id());
         StudyGroup group = groupService.requireActive(groupId);
-        if (!memberRepository.findById(new GroupMemberId(groupId, me.id()))
-                .map(m -> m.getStatus() == MemberStatus.JOINED).orElse(false)) {
-            throw new AppException(HttpStatus.FORBIDDEN, "Bạn cần là thành viên của nhóm để mời bạn bè");
-        }
+        GroupMember inviter = memberRepository.findById(new GroupMemberId(groupId, me.id()))
+                .filter(m -> m.getStatus() == MemberStatus.JOINED)
+                .orElseThrow(() -> new AppException(HttpStatus.FORBIDDEN, "Bạn cần là thành viên của nhóm để mời bạn bè"));
+        boolean inviterIsMod = inviter.getRole().canModerate();
+
         Set<Long> wanted = new LinkedHashSet<>(accountIds);
         wanted.remove(me.id());
         if (wanted.size() > MAX_INVITES) {
             throw new AppException(HttpStatus.BAD_REQUEST, "Mỗi lần mời tối đa " + MAX_INVITES + " người");
         }
         Map<Long, String> status = candidateStatus(me.id(), groupId, wanted);
+        Map<Long, GroupInvite> existingInvites = inviterIsMod && !wanted.isEmpty()
+                ? inviteRepository.findByIdGroupIdAndIdInviteeIdIn(groupId, wanted).stream()
+                        .collect(Collectors.toMap(i -> i.getId().getInviteeId(), Function.identity()))
+                : Map.of();
+        Set<Long> modIds = inviterIsMod
+                ? Set.copyOf(memberRepository.findAccountIdsByRoles(groupId, MemberStatus.JOINED, MODERATORS))
+                : Set.of();
+
         int invited = 0;
         for (Long id : wanted) {
-            if (!"CAN_INVITE".equals(status.get(id))) continue;
-            inviteRepository.save(new GroupInvite(groupId, id, me.id()));
-            notificationService.notify(id, me.id(), NotificationType.GROUP, "GROUP", groupId,
-                    "đã mời bạn tham gia nhóm \"" + group.getName() + "\"");
-            invited++;
+            String st = status.get(id);
+            if ("CAN_INVITE".equals(st)) {
+                inviteRepository.save(new GroupInvite(groupId, id, me.id()));
+                notificationService.notify(id, me.id(), NotificationType.GROUP, "GROUP", groupId,
+                        "đã mời bạn tham gia nhóm \"" + group.getName() + "\"");
+                invited++;
+            } else if (inviterIsMod && "INVITED".equals(st)) {
+                GroupInvite prev = existingInvites.get(id);
+                if (prev != null && !modIds.contains(prev.getInviterId())) {
+                    prev.setInviterId(me.id());
+                    notificationService.notify(id, me.id(), NotificationType.GROUP, "GROUP", groupId,
+                            "đã mời bạn tham gia nhóm \"" + group.getName() + "\"");
+                    invited++;
+                }
+            }
         }
         return invited;
     }
@@ -265,6 +297,11 @@ public class MembershipService {
     @Transactional(readOnly = true)
     public List<InviteCandidate> inviteCandidates(AuthUser me, Long groupId) {
         groupService.requireActive(groupId);
+        boolean joined = memberRepository.findById(new GroupMemberId(groupId, me.id()))
+                .map(m -> m.getStatus() == MemberStatus.JOINED).orElse(false);
+        if (!joined) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Bạn cần là thành viên của nhóm để mời bạn bè");
+        }
         List<Long> friends = friendshipRepository.findFriendIds(me.id(), FriendshipStatus.ACCEPTED);
         Map<Long, UserCard> cards = userCards.load(friends);
         Map<Long, String> status = candidateStatus(me.id(), groupId, cards.keySet());
@@ -285,12 +322,13 @@ public class MembershipService {
         Set<Long> banned = banRepository.findByIdGroupIdAndIdAccountIdIn(groupId, ids).stream()
                 .map(b -> b.getId().getAccountId()).collect(Collectors.toSet());
         Set<Long> friends = Set.copyOf(friendshipRepository.findFriendIds(me, FriendshipStatus.ACCEPTED));
+        Set<Long> active = Set.copyOf(accountRepository.findIdsByIdInAndStatus(ids, AccountStatus.ACTIVE));
         return ids.stream().collect(Collectors.toMap(Function.identity(), id ->
                 members.get(id) == MemberStatus.JOINED ? "MEMBER"
                         : members.get(id) == MemberStatus.PENDING ? "PENDING"
                         : invited.contains(id) ? "INVITED"
                         : banned.contains(id) ? "BANNED"
-                        : !friends.contains(id) || !socialGuard.isActive(id) ? "NOT_FRIEND"
+                        : !friends.contains(id) || !active.contains(id) ? "NOT_FRIEND"
                         : "CAN_INVITE"));
     }
 
@@ -300,9 +338,12 @@ public class MembershipService {
         Map<Long, StudyGroup> groups = groupRepository.findAllById(p.stream().map(i -> i.getId().getGroupId()).toList())
                 .stream().collect(Collectors.toMap(StudyGroup::getId, g -> g));
         List<GroupResponse> responses = assembler.toResponses(p.stream()
-                .map(i -> groups.get(i.getId().getGroupId())).toList(), me);
+                .map(i -> groups.get(i.getId().getGroupId()))
+                .filter(java.util.Objects::nonNull)
+                .toList(), me);
         Map<Long, GroupResponse> byId = responses.stream().collect(Collectors.toMap(GroupResponse::id, r -> r));
         List<GroupInviteItem> items = p.stream()
+                .filter(i -> byId.containsKey(i.getId().getGroupId()))
                 .map(i -> new GroupInviteItem(byId.get(i.getId().getGroupId()), i.getCreatedAt()))
                 .toList();
         return PageResponse.of(p, items);
@@ -327,7 +368,7 @@ public class MembershipService {
     @Transactional(readOnly = true)
     public PageResponse<GroupMemberItem> members(AuthUser me, Long groupId, int page, int size) {
         groupService.requireContentAccess(me, groupId);
-        Page<GroupMember> p = memberRepository.findByIdGroupIdAndStatus(groupId, MemberStatus.JOINED,
+        Page<GroupMember> p = memberRepository.findActiveByGroupIdAndStatus(groupId, MemberStatus.JOINED,
                 PageRequest.of(page, size, Sort.by("joinedAt").ascending()));
         Map<Long, UserCard> cards = userCards.load(p.stream().map(m -> m.getId().getAccountId()).toList());
         List<GroupMemberItem> items = p.stream()
@@ -341,7 +382,7 @@ public class MembershipService {
     public PageResponse<UserListItem> requests(AuthUser me, Long groupId, int page, int size) {
         groupService.requireActive(groupId);
         groupService.requireModerator(me, groupId);
-        Page<GroupMember> p = memberRepository.findByIdGroupIdAndStatus(groupId, MemberStatus.PENDING,
+        Page<GroupMember> p = memberRepository.findActiveByGroupIdAndStatus(groupId, MemberStatus.PENDING,
                 PageRequest.of(page, size, Sort.by("joinedAt").descending()));
         return userCards.toPage(p, m -> m.getId().getAccountId(), GroupMember::getJoinedAt);
     }
@@ -376,6 +417,9 @@ public class MembershipService {
         GroupMemberId id = new GroupMemberId(groupId, accountId);
         if (!banRepository.existsById(id)) {
             String clean = reason == null || reason.isBlank() ? null : reason.trim();
+            if (clean != null && clean.length() > 500) {
+                throw new AppException(HttpStatus.BAD_REQUEST, "Lý do không được vượt quá 500 ký tự");
+            }
             banRepository.save(new GroupBan(groupId, accountId, bannedBy, clean));
         }
     }

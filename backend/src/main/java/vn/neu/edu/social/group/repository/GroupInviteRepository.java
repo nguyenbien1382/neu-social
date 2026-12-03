@@ -3,6 +3,7 @@ package vn.neu.edu.social.group.repository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import vn.neu.edu.social.group.entity.GroupInvite;
@@ -12,6 +13,14 @@ import java.util.Collection;
 import java.util.List;
 
 public interface GroupInviteRepository extends JpaRepository<GroupInvite, GroupInvite.Id> {
+
+    @Modifying
+    @Query("""
+           delete from GroupInvite i
+           where (i.inviterId = :a and i.id.inviteeId = :b)
+              or (i.inviterId = :b and i.id.inviteeId = :a)
+           """)
+    int deleteBetween(@Param("a") Long a, @Param("b") Long b);
 
     List<GroupInvite> findByIdInviteeIdAndIdGroupIdIn(Long inviteeId, Collection<Long> groupIds);
 

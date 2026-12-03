@@ -1,9 +1,11 @@
 package vn.neu.edu.social.search.service;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.neu.edu.social.auth.security.AuthUser;
+import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.common.IdCount;
 import vn.neu.edu.social.common.PageResponse;
 import vn.neu.edu.social.file.entity.StoredFile;
@@ -42,6 +44,8 @@ import java.util.stream.Collectors;
 public class SearchService {
 
     private static final long NONE = -1;                                    // decision 5
+    private static final int MAX_PAGE = 100;
+    private static final int MAX_DAYS = 3650;
     private static final LocalDateTime EPOCH = LocalDateTime.of(2000, 1, 1, 0, 0);
 
     private final SearchQueryRepository queries;
@@ -60,11 +64,12 @@ public class SearchService {
         if (t.tooShort()) return new SuggestResponse(List.of(), List.of(), List.of());
 
         List<String> keywords = queries.suggestKeywords(me.id(), t.contains());
-        List<UserCard> users = users(me, q, null, null, 0, 5).items().stream()
-                .map(UserSearchItem::user).toList();
+        List<Long> userIds = queries.suggestUsers(me.id(), t.text(), t.contains(), t.prefix(), NONE, -1, 5);
+        Map<Long, UserCard> userMap = userCards.load(userIds);
+        List<UserCard> users = userIds.stream().map(userMap::get).filter(Objects::nonNull).toList();
 
-        List<Long> groupIds = queries.searchGroups(me.id(), t.text(), t.contains(), t.prefix(),
-                NONE, NONE, -1, 5, 0).stream().map(IdCount::getId).toList();
+        List<Long> groupIds = queries.suggestGroups(me.id(), t.text(), t.contains(), t.prefix(),
+                NONE, NONE, -1, 5);
         List<GroupRef> groups = inOrder(groupIds, groupRepository.findAllById(groupIds), StudyGroup::getId)
                 .stream()
                 .map(g -> new GroupRef(g.getId(), g.getName(), g.getPrivacy().name(), g.getAvatarUrl()))
@@ -87,54 +92,82 @@ public class SearchService {
 
     public PageResponse<UserSearchItem> users(AuthUser me, String q, Long majorId, Integer cohort,
                                               int page, int size) {
+        int safePage = clampPage(page);
+        long safeMajor = orNone(majorId);
+        int safeCohort = cohortOrNone(cohort);
         SearchTerm t = SearchTerm.of(q);
-        if (t.tooShort()) return pageOf(List.of(), 0, page, size);
+        if (t.tooShort()) return pageOf(List.of(), 0, safePage, size);
 
         List<UserHit> hits = queries.searchUsers(me.id(), t.text(), t.contains(), t.prefix(),
-                orNone(majorId), cohort == null ? -1 : cohort, size, page * size);
+                safeMajor, safeCohort, size, safePage * size);
         Map<Long, UserCard> cards = userCards.load(hits.stream().map(UserHit::getId).toList());
         List<UserSearchItem> items = hits.stream()
                 .filter(h -> cards.containsKey(h.getId()))
                 .map(h -> new UserSearchItem(cards.get(h.getId()), Boolean.TRUE.equals(h.getFriend())))
                 .toList();
-        return pageOf(items, hits.isEmpty() ? 0 : hits.get(0).getTotal(), page, size);
+        long total = hits.isEmpty()
+                ? (safePage > 0 ? queries.countUsers(me.id(), t.text(), t.contains(), safeMajor, safeCohort) : 0)
+                : hits.get(0).getTotal();
+        return pageOf(items, total, safePage, size);
     }
 
     public PageResponse<PostResponse> posts(AuthUser me, String q, Long courseId, Long tagId,
                                             Integer days, int page, int size) {
+        int safePage = clampPage(page);
+        long safeCourse = orNone(courseId);
+        long safeTag = orNone(tagId);
         SearchTerm t = SearchTerm.of(q);
-        if (t.tooShort()) return pageOf(List.of(), 0, page, size);
+        if (t.tooShort()) return pageOf(List.of(), 0, safePage, size);
 
-        List<IdCount> hits = queries.searchPosts(me.id(), t.contains(), orNone(courseId), orNone(tagId),
-                since(days), size, page * size);
+        LocalDateTime since = since(days);
+        List<IdCount> hits = queries.searchPosts(me.id(), t.contains(), safeCourse, safeTag,
+                since, size, safePage * size);
         List<Long> ids = hits.stream().map(IdCount::getId).toList();
         List<Post> posts = inOrder(ids, postRepository.findAllById(ids), Post::getId);
-        return pageOf(postAssembler.toResponses(posts, me),
-                hits.isEmpty() ? 0 : hits.get(0).getTotal(), page, size);
+        long total = hits.isEmpty()
+                ? (safePage > 0 ? queries.countPosts(me.id(), t.contains(), safeCourse, safeTag, since) : 0)
+                : hits.get(0).getTotal();
+        return pageOf(postAssembler.toResponses(posts, me), total, safePage, size);
     }
 
     public PageResponse<DocumentSearchItem> documents(AuthUser me, String q, Long courseId,
                                                       Integer days, int page, int size) {
+        int safePage = clampPage(page);
+        long safeCourse = orNone(courseId);
         SearchTerm t = SearchTerm.of(q);
-        if (t.tooShort()) return pageOf(List.of(), 0, page, size);
+        if (t.tooShort()) return pageOf(List.of(), 0, safePage, size);
 
-        List<DocumentHit> hits = queries.searchDocuments(me.id(), t.contains(), orNone(courseId),
-                since(days), size, page * size);
-        return documentPage(hits, page, size);
+        LocalDateTime since = since(days);
+        List<DocumentHit> hits = queries.searchDocuments(me.id(), t.contains(), safeCourse,
+                since, size, safePage * size);
+        long total = hits.isEmpty()
+                ? (safePage > 0 ? queries.countDocuments(me.id(), t.contains(), safeCourse, since) : 0)
+                : hits.get(0).getTotal();
+        return documentPage(hits, total, safePage, size);
     }
 
     /**
      * The document library of one course: every file attached to a post about it that the viewer may
-     * see, optionally filtered by name (q may be empty).
+     * see, optionally filtered by name (q may be blank). A 1-character q returns empty instead of all docs.
      */
     public PageResponse<DocumentSearchItem> courseDocuments(AuthUser me, Long courseId, String q, int page, int size) {
-        SearchTerm t = SearchTerm.of(q == null ? "" : q);
-        String pattern = t.tooShort() ? "%" : t.contains();
-        List<DocumentHit> hits = queries.searchDocuments(me.id(), pattern, courseId, EPOCH, size, page * size);
-        return documentPage(hits, page, size);
+        int safePage = clampPage(page);
+        String pattern;
+        if (q == null || q.isBlank()) {
+            pattern = "%";
+        } else {
+            SearchTerm t = SearchTerm.of(q);
+            if (t.tooShort()) return pageOf(List.of(), 0, safePage, size);
+            pattern = t.contains();
+        }
+        List<DocumentHit> hits = queries.searchDocuments(me.id(), pattern, courseId, EPOCH, size, safePage * size);
+        long total = hits.isEmpty()
+                ? (safePage > 0 ? queries.countDocuments(me.id(), pattern, courseId, EPOCH) : 0)
+                : hits.get(0).getTotal();
+        return documentPage(hits, total, safePage, size);
     }
 
-    private PageResponse<DocumentSearchItem> documentPage(List<DocumentHit> hits, int page, int size) {
+    private PageResponse<DocumentSearchItem> documentPage(List<DocumentHit> hits, long total, int page, int size) {
         Map<Long, StoredFile> files = fileRepository
                 .findAllById(hits.stream().map(DocumentHit::getFileId).toList()).stream()
                 .collect(Collectors.toMap(StoredFile::getId, f -> f));
@@ -157,30 +190,48 @@ public class SearchService {
                             fileStorageService.publicUrl(f), p.getId(), uploader, p.getCreatedAt());
                 })
                 .toList();
-        return pageOf(items, hits.isEmpty() ? 0 : hits.get(0).getTotal(), page, size);
+        return pageOf(items, total, page, size);
     }
 
     public PageResponse<GroupResponse> groups(AuthUser me, String q, Long courseId, Long majorId,
                                               Integer cohort, int page, int size) {
+        int safePage = clampPage(page);
+        long safeCourse = orNone(courseId);
+        long safeMajor = orNone(majorId);
+        int safeCohort = cohortOrNone(cohort);
         SearchTerm t = SearchTerm.of(q);
-        if (t.tooShort()) return pageOf(List.of(), 0, page, size);
+        if (t.tooShort()) return pageOf(List.of(), 0, safePage, size);
 
         List<IdCount> hits = queries.searchGroups(me.id(), t.text(), t.contains(), t.prefix(),
-                orNone(courseId), orNone(majorId), cohort == null ? -1 : cohort, size, page * size);
+                safeCourse, safeMajor, safeCohort, size, safePage * size);
         List<Long> ids = hits.stream().map(IdCount::getId).toList();
         List<StudyGroup> groups = inOrder(ids, groupRepository.findAllById(ids), StudyGroup::getId);
-        return pageOf(groupAssembler.toResponses(groups, me),
-                hits.isEmpty() ? 0 : hits.get(0).getTotal(), page, size);
+        long total = hits.isEmpty()
+                ? (safePage > 0 ? queries.countGroups(me.id(), t.contains(), safeCourse, safeMajor, safeCohort) : 0)
+                : hits.get(0).getTotal();
+        return pageOf(groupAssembler.toResponses(groups, me), total, safePage, size);
     }
 
     // ---------- helpers ----------
 
+    private int clampPage(int page) {
+        return Math.min(Math.max(page, 0), MAX_PAGE);
+    }
+
     private long orNone(Long id) {
-        return id == null ? NONE : id;
+        if (id == null) return NONE;
+        if (id <= 0) throw new AppException(HttpStatus.BAD_REQUEST, "Tham số lọc không hợp lệ");
+        return id;
+    }
+
+    private int cohortOrNone(Integer cohort) {
+        if (cohort == null) return -1;
+        if (cohort <= 0) throw new AppException(HttpStatus.BAD_REQUEST, "Khóa không hợp lệ");
+        return cohort;
     }
 
     private LocalDateTime since(Integer days) {
-        return (days == null || days <= 0) ? EPOCH : LocalDateTime.now().minusDays(days);
+        return (days == null || days <= 0) ? EPOCH : LocalDateTime.now().minusDays(Math.min(days, MAX_DAYS));
     }
 
     /** findAllById does not keep the order of the ids, so put the rows back in ranked order. */

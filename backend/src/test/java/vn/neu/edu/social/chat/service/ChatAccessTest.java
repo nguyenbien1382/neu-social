@@ -16,8 +16,10 @@ import vn.neu.edu.social.chat.repository.ConversationMemberRepository;
 import vn.neu.edu.social.chat.repository.ConversationRepository;
 import vn.neu.edu.social.chat.repository.MessageRepository;
 import vn.neu.edu.social.common.AppException;
+import vn.neu.edu.social.social.service.SocialGuard;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -37,6 +39,7 @@ class ChatAccessTest {
     @Mock ConversationMemberRepository memberRepository;
     @Mock ConversationRepository conversationRepository;
     @Mock MessageRepository messageRepository;
+    @Mock SocialGuard socialGuard;
     @InjectMocks ChatAccess chatAccess;
 
     private void setUp(ConversationType type, LocalDateTime sentAt) {
@@ -77,5 +80,19 @@ class ChatAccessTest {
         chatAccess.requireMessage(MESSAGE, ME);       // no exception
         ConversationMember member = memberRepository.findById(new ConversationMemberId(CONVERSATION, ME)).orElseThrow();
         assertSame(ChatAccess.BEGINNING, chatAccess.historyStart(member));
+    }
+
+    @Test
+    void directChat_whenBlocked_rejectsInteractions() {
+        Conversation c = new Conversation();
+        c.setType(ConversationType.DIRECT);
+        when(conversationRepository.findById(CONVERSATION)).thenReturn(Optional.of(c));
+        when(memberRepository.findAccountIds(CONVERSATION)).thenReturn(List.of(ME, 2L));
+        when(socialGuard.isBlocked(ME, 2L)).thenReturn(true);
+
+        AppException e = assertThrows(AppException.class,
+                () -> chatAccess.requireNotBlockedInDirect(CONVERSATION, ME));
+
+        assertEquals(HttpStatus.FORBIDDEN, e.getStatus());
     }
 }

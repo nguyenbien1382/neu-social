@@ -9,9 +9,14 @@ export function useToggleLike() {
   return useMutation({
     // `post` is the card's state at click time, so the request matches what the user saw
     mutationFn: ({ post }) => (post.likedByMe ? interactionApi.unlike(post.id) : interactionApi.like(post.id)),
-    onMutate: ({ post }) => {
+    onMutate: async ({ post }) => {
+      await queryClient.cancelQueries({ queryKey: ['post', post.id] });
       const like = !post.likedByMe;
-      patchPost(queryClient, post.id, (p) => ({ likedByMe: like, likeCount: p.likeCount + (like ? 1 : -1) }));
+      patchPost(queryClient, post.id, (p) => (
+        p.likedByMe === like
+          ? {}
+          : { likedByMe: like, likeCount: Math.max(0, p.likeCount + (like ? 1 : -1)) }
+      ));
     },
     onSuccess: (res, { post }) => {
       // Take the server's count, unless the user has clicked again in the meantime
@@ -19,7 +24,10 @@ export function useToggleLike() {
       markStale(queryClient, 'liked');
     },
     onError: (_, { post }) => {
-      patchPost(queryClient, post.id, () => ({ likedByMe: post.likedByMe, likeCount: post.likeCount }));
+      const like = !post.likedByMe;
+      patchPost(queryClient, post.id, (p) => (
+        p.likedByMe === like ? { likedByMe: post.likedByMe, likeCount: post.likeCount } : {}
+      ));
     },
   });
 }
@@ -37,12 +45,14 @@ export function useToggleSave() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ post }) => (post.savedByMe ? interactionApi.unsave(post.id) : interactionApi.save(post.id)),
-    onMutate: ({ post }) => {
+    onMutate: async ({ post }) => {
+      await queryClient.cancelQueries({ queryKey: ['post', post.id] });
       patchPost(queryClient, post.id, () => ({ savedByMe: !post.savedByMe }));
     },
     onSuccess: () => markStale(queryClient, 'saved'),
     onError: (_, { post }) => {
-      patchPost(queryClient, post.id, () => ({ savedByMe: post.savedByMe }));
+      const save = !post.savedByMe;
+      patchPost(queryClient, post.id, (p) => (p.savedByMe === save ? { savedByMe: post.savedByMe } : {}));
     },
   });
 }
@@ -92,10 +102,12 @@ export function useCommentMutations(postId) {
     onSuccess: () => {
       refresh();
       // A comment takes all its replies (down to level 3) with it, and replyCount only counts direct
-      // children, so re-read the post's real count instead of subtracting
-      queryClient.invalidateQueries({ queryKey: ['feed'] });
-      queryClient.invalidateQueries({ queryKey: ['userPosts'] });
-      queryClient.invalidateQueries({ queryKey: ['post', postId] });
+      // children, so re-read the post's real count (and Q&A solved status) across all post views
+      ['feed', 'userPosts', 'groupPosts', 'groupPinned', 'coursePosts', 'questions', 'hashtagPosts'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }));
+      queryClient.invalidateQueries({ queryKey: ['search', 'posts'] });
+      queryClient.invalidateQueries({ queryKey: ['search', 'all'] });
+      queryClient.invalidateQueries({ queryKey: ['post', Number(postId)] });
     },
   });
 
@@ -108,18 +120,24 @@ export function useToggleCommentLike(postId) {
   return useMutation({
     mutationFn: (comment) =>
       (comment.likedByMe ? interactionApi.unlikeComment(comment.id) : interactionApi.likeComment(comment.id)),
-    onMutate: (comment) => {
+    onMutate: async (comment) => {
+      await queryClient.cancelQueries({ queryKey: ['comments', postId] });
+      await queryClient.cancelQueries({ queryKey: ['replies'] });
       const like = !comment.likedByMe;
-      patchComment(queryClient, postId, comment.id,
-        (c) => ({ likedByMe: like, likeCount: (c.likeCount ?? 0) + (like ? 1 : -1) }));
+      patchComment(queryClient, postId, comment.id, (c) => (
+        c.likedByMe === like
+          ? {}
+          : { likedByMe: like, likeCount: Math.max(0, (c.likeCount ?? 0) + (like ? 1 : -1)) }
+      ));
     },
     onSuccess: (res, comment) => {
       patchComment(queryClient, postId, comment.id,
         (c) => (c.likedByMe === res.liked ? { likeCount: res.likeCount } : {}));
     },
     onError: (_, comment) => {
+      const like = !comment.likedByMe;
       patchComment(queryClient, postId, comment.id,
-        () => ({ likedByMe: comment.likedByMe, likeCount: comment.likeCount }));
+        (c) => (c.likedByMe === like ? { likedByMe: comment.likedByMe, likeCount: comment.likeCount } : {}));
     },
   });
 }

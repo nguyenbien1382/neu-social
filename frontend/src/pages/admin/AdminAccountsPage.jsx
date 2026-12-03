@@ -9,6 +9,7 @@ import { getErrorMessage } from '../../utils/errors';
 import { STATE_LABEL } from '../../utils/adminLabels';
 import NoteDialog from '../../components/admin/NoteDialog';
 import PageHeader from '../../components/ui/PageHeader';
+import { ErrorState, LoadingState } from '../../components/ui/States';
 
 const ACTIONS = {
   lock: { title: 'Khóa tài khoản', required: true },
@@ -37,15 +38,28 @@ export default function AdminAccountsPage() {
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(0);
   const [pending, setPending] = useState(null);          // { id, action }
+  const [notice, setNotice] = useState('');
   const q = useDebounce(text.trim(), 300);
 
   const params = { ...(q && { q }), ...(status && { status }) };
-  const { data } = useAdminList('accounts', params, page);
+  const { data, isLoading, isError, error, refetch } = useAdminList('accounts', params, page);
   const moderate = useModerate();
+  const totalPages = data ? Math.max(1, Math.ceil(data.totalElements / data.size)) : 1;
 
   const run = (note, extra) => {
-    moderate.mutate({ target: 'accounts', id: pending.id, action: pending.action, note, ...extra });
-    setPending(null);
+    const req = pending;
+    setNotice('');
+    moderate.mutate(
+      { target: 'accounts', id: req.id, action: req.action, note, ...extra },
+      {
+        onSuccess: () => {
+          setPending(null);
+          if (req.action === 'warn') setNotice('Đã gửi cảnh cáo tới người dùng.');
+          if ((data?.items.length ?? 0) <= 1 && page > 0 && status) setPage((p) => Math.max(0, p - 1));
+        },
+        onError: () => setPending(null),
+      },
+    );
   };
 
   return (
@@ -62,8 +76,11 @@ export default function AdminAccountsPage() {
         </TextField>
       </Stack>
 
+      {notice && <Alert severity="success" onClose={() => setNotice('')} sx={{ mb: 2 }}>{notice}</Alert>}
       {moderate.isError && <Alert severity="error" sx={{ mb: 2 }}>{getErrorMessage(moderate.error)}</Alert>}
+      {isError && <Paper sx={{ mb: 2 }}><ErrorState compact error={error} onRetry={refetch} /></Paper>}
 
+      {isLoading ? <LoadingState /> : (
       <Paper tabIndex={0} role="region" aria-labelledby={captionId} sx={{ overflowX: 'auto' }}>
         <Table sx={{ minWidth: 720 }}>
           <caption id={captionId} className="visually-hidden">Danh sách tài khoản người dùng</caption>
@@ -86,26 +103,34 @@ export default function AdminAccountsPage() {
                 <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                   {a.status === 'ACTIVE' && (
                     <>
-                      <Button size="small" onClick={() => setPending({ id: a.id, action: 'warn' })}>Cảnh cáo</Button>
-                      <Button size="small" color="warning" onClick={() => setPending({ id: a.id, action: 'suspend' })}>
+                      <Button size="small" disabled={moderate.isPending} onClick={() => setPending({ id: a.id, action: 'warn' })}>Cảnh cáo</Button>
+                      <Button size="small" color="warning" disabled={moderate.isPending} onClick={() => setPending({ id: a.id, action: 'suspend' })}>
                         Tạm khóa
                       </Button>
-                      <Button size="small" color="error" onClick={() => setPending({ id: a.id, action: 'lock' })}>Khóa</Button>
+                      <Button size="small" color="error" disabled={moderate.isPending} onClick={() => setPending({ id: a.id, action: 'lock' })}>Khóa</Button>
                     </>
                   )}
                   {a.status === 'LOCKED' && (
-                    <Button size="small" onClick={() => setPending({ id: a.id, action: 'unlock' })}>Mở khóa</Button>
+                    <Button size="small" disabled={moderate.isPending} onClick={() => setPending({ id: a.id, action: 'unlock' })}>Mở khóa</Button>
                   )}
                 </TableCell>
               </TableRow>
             ))}
+            {data && data.items.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={6} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                  Không có tài khoản nào phù hợp.
+                </TableCell>
+              </TableRow>
+            )}
           </TableBody>
         </Table>
       </Paper>
+      )}
 
-      {data && data.totalElements > data.size && (
+      {data && (data.totalElements > data.size || page > 0) && (
         <Box display="flex" justifyContent="center" mt={2}>
-          <Pagination page={page + 1} count={Math.ceil(data.totalElements / data.size)}
+          <Pagination page={Math.min(page + 1, totalPages)} count={totalPages}
                       onChange={(_, value) => setPage(value - 1)} />
         </Box>
       )}

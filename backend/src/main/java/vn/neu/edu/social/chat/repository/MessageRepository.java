@@ -35,8 +35,19 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
                               @Param("before") Long before, @Param("since") LocalDateTime since,
                               Pageable limit);
 
-    /** Pinned messages of a conversation, most recently pinned first. */
-    List<Message> findByConversationIdAndPinnedAtIsNotNullOrderByPinnedAtDesc(Long conversationId);
+    /** Visible pinned messages of a conversation (excludes recalled, admin-hidden, deleted-for-me, and pre-join). */
+    @Query("""
+           select m from Message m
+           where m.conversationId = :conversationId and m.pinnedAt is not null
+             and m.recalledAt is null and m.hiddenAt is null
+             and m.createdAt >= :since
+             and not exists (select 1 from MessageHidden h
+                             where h.id.messageId = m.id and h.id.accountId = :me)
+           order by m.pinnedAt desc
+           """)
+    List<Message> findVisiblePinned(@Param("conversationId") Long conversationId,
+                                    @Param("me") Long me,
+                                    @Param("since") LocalDateTime since);
 
     Optional<Message> findFirstByConversationIdOrderByIdDesc(Long conversationId);
 
@@ -55,24 +66,35 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
     List<Message> findLatest(@Param("ids") Collection<Long> ids, @Param("me") Long me,
                              @Param("group") ConversationType group);
 
-    /** Rows of [conversationId, unread count] for one member. */
+    /** Rows of [conversationId, unread count] for one member (uses message id cursor, excludes hidden & pre-join). */
     @Query("""
-           select m.conversationId, count(m) from Message m, ConversationMember cm
+           select m.conversationId, count(m) from Message m, ConversationMember cm, Conversation cv
            where cm.id.conversationId = m.conversationId and cm.id.accountId = :me
+             and cv.id = m.conversationId
              and m.conversationId in :ids and m.senderId <> :me
-             and (cm.lastReadAt is null or m.createdAt > cm.lastReadAt)
+             and (cv.type <> :group or m.createdAt >= cm.joinedAt)
+             and ((cm.lastReadMessageId is not null and m.id > cm.lastReadMessageId)
+                  or (cm.lastReadMessageId is null and (cm.lastReadAt is null or m.createdAt > cm.lastReadAt)))
+             and not exists (select 1 from MessageHidden h
+                             where h.id.messageId = m.id and h.id.accountId = :me)
            group by m.conversationId
            """)
-    List<Object[]> countUnread(@Param("me") Long me, @Param("ids") Collection<Long> ids);
+    List<Object[]> countUnread(@Param("me") Long me, @Param("ids") Collection<Long> ids,
+                               @Param("group") ConversationType group);
 
     /** Badge on the messages icon: conversations with unread messages, muted ones and message requests excluded. */
     @Query("""
-           select count(distinct m.conversationId) from Message m, ConversationMember cm
+           select count(distinct m.conversationId) from Message m, ConversationMember cm, Conversation cv
            where cm.id.conversationId = m.conversationId and cm.id.accountId = :me
+             and cv.id = m.conversationId
              and cm.muted = false and cm.requestPending = false and m.senderId <> :me
-             and (cm.lastReadAt is null or m.createdAt > cm.lastReadAt)
+             and (cv.type <> :group or m.createdAt >= cm.joinedAt)
+             and ((cm.lastReadMessageId is not null and m.id > cm.lastReadMessageId)
+                  or (cm.lastReadMessageId is null and (cm.lastReadAt is null or m.createdAt > cm.lastReadAt)))
+             and not exists (select 1 from MessageHidden h
+                             where h.id.messageId = m.id and h.id.accountId = :me)
            """)
-    long countUnreadConversations(@Param("me") Long me);
+    long countUnreadConversations(@Param("me") Long me, @Param("group") ConversationType group);
 
     /** Message requests waiting for me that have at least one message. */
     @Query("""
@@ -108,7 +130,7 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
            where cm.id.conversationId = m.conversationId and cm.id.accountId = :me
              and cv.id = m.conversationId
              and (cv.type <> :group or m.createdAt >= cm.joinedAt)
-             and m.file.id = :fileId and m.recalledAt is null
+             and m.file.id = :fileId and m.recalledAt is null and m.hiddenAt is null
            """)
     boolean isFileSharedWith(@Param("fileId") Long fileId, @Param("me") Long me,
                              @Param("group") ConversationType group);

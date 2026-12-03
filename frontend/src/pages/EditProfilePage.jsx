@@ -23,7 +23,19 @@ export default function EditProfilePage() {
     return <LoadingState />;
   }
   if (profile.isError) {
-    return <Paper sx={{ maxWidth: 640, mx: 'auto' }}><ErrorState error={profile.error} /></Paper>;
+    return (
+      <Paper sx={{ maxWidth: 640, mx: 'auto' }}>
+        <ErrorState error={profile.error} onRetry={() => profile.refetch()} />
+      </Paper>
+    );
+  }
+  if (faculties.isError || majors.isError) {
+    return (
+      <Paper sx={{ maxWidth: 640, mx: 'auto' }}>
+        <ErrorState error={faculties.error ?? majors.error}
+                    onRetry={() => { faculties.refetch(); majors.refetch(); }} />
+      </Paper>
+    );
   }
 
   return <EditProfileForm profile={profile.data} faculties={faculties.data ?? []} majors={majors.data ?? []} />;
@@ -36,7 +48,7 @@ function toForm(p) {
     facultyId: p.faculty?.id ?? '',
     majorId: p.major?.id ?? '',
     className: p.className ?? '',
-    cohort: p.cohort ?? '',
+    cohort: p.cohort != null ? String(p.cohort) : '',
     visibility: p.visibility,
   };
 }
@@ -79,16 +91,21 @@ function EditProfileForm({ profile, faculties, majors }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    const fullName = form.fullName.trim();
+    if (!fullName) {
+      setError('Họ và tên không được để trống');
+      return;
+    }
     setSubmitting(true);
     try {
       // 1. Upload the new avatar only now, when the user presses Lưu
       const avatarFileId = avatarFile ? (await fileApi.upload(avatarFile)).id : null;
       // 2. Save the profile
       await updateProfile.mutateAsync({
-        fullName: form.fullName,
+        fullName,
         bio: form.bio,
         majorId: form.majorId === '' ? null : form.majorId,
-        className: form.className,
+        className: form.className.trim(),
         cohort: form.cohort === '' ? null : Number(form.cohort),
         visibility: form.visibility,
         avatarFileId,
@@ -124,10 +141,10 @@ function EditProfileForm({ profile, faculties, majors }) {
         </Stack>
 
         <TextField name="fullName" label="Họ và tên" autoComplete="name" fullWidth margin="normal" required
-                   value={form.fullName} onChange={handleChange} inputProps={{ maxLength: 100 }} />
+                   value={form.fullName} onChange={handleChange} slotProps={{ htmlInput: { maxLength: 100 } }} />
 
         <TextField name="bio" label="Giới thiệu" fullWidth margin="normal" multiline minRows={3}
-                   value={form.bio} onChange={handleChange} inputProps={{ maxLength: 500 }}
+                   value={form.bio} onChange={handleChange} slotProps={{ htmlInput: { maxLength: 500 } }}
                    helperText={`${form.bio.length}/500`} />
 
         <TextField select name="facultyId" label="Khoa/Viện" fullWidth margin="normal"
@@ -144,9 +161,9 @@ function EditProfileForm({ profile, faculties, majors }) {
 
         <Stack direction="row" spacing={2}>
           <TextField name="className" label="Lớp" fullWidth margin="normal"
-                     value={form.className} onChange={handleChange} inputProps={{ maxLength: 50 }} />
+                     value={form.className} onChange={handleChange} slotProps={{ htmlInput: { maxLength: 50 } }} />
           <TextField name="cohort" label="Khóa" type="number" fullWidth margin="normal"
-                     value={form.cohort} onChange={handleChange} inputProps={{ min: 1, max: 99 }} />
+                     value={form.cohort} onChange={handleChange} slotProps={{ htmlInput: { min: 1, max: 99 } }} />
         </Stack>
 
         <TextField select name="visibility" label="Ai có thể xem hồ sơ" fullWidth margin="normal"

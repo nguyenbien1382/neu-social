@@ -125,7 +125,7 @@ function PostImages({ images, post, priority = false }) {
         </ButtonBase>
       ))}
 
-      <Dialog open={viewing !== null} onClose={() => setViewIndex(null)} fullWidth maxWidth="xl"
+      <Dialog open={Boolean(viewing)} onClose={() => setViewIndex(null)} fullWidth maxWidth="xl"
               aria-label="Xem ảnh bài viết">
         {viewing && (
           <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, height: { md: '90dvh' } }}>
@@ -201,14 +201,19 @@ function PostInfoPanel({ post, onClose }) {
 
 function PostDocuments({ documents }) {
   const [error, setError] = useState('');
+  const [downloadingId, setDownloadingId] = useState(null);
   if (documents.length === 0) return null;
 
   const handleDownload = async (doc) => {
+    if (downloadingId === doc.id) return;
     setError('');
+    setDownloadingId(doc.id);
     try {
       await fileApi.download(doc.id, doc.originalName);
     } catch {
       setError('Không thể tải tệp, vui lòng thử lại');
+    } finally {
+      setDownloadingId(null);
     }
   };
 
@@ -231,8 +236,9 @@ function PostDocuments({ documents }) {
             </Box>
             <Stack direction="row" sx={{ flexShrink: 0 }}>
               <PdfPreviewButton fileId={doc.id} name={doc.originalName} />
-              <Button size="small" startIcon={<Download size={16} />} onClick={() => handleDownload(doc)}>
-                Tải xuống
+              <Button size="small" startIcon={<Download size={16} />}
+                      disabled={downloadingId === doc.id} onClick={() => handleDownload(doc)}>
+                {downloadingId === doc.id ? 'Đang tải...' : 'Tải xuống'}
               </Button>
             </Stack>
           </Stack>

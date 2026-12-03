@@ -9,6 +9,7 @@ import lombok.AllArgsConstructor;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.io.Serializable;
@@ -23,6 +24,7 @@ public class GroupInvite {
     @EmbeddedId
     private Id id;
 
+    @Setter
     @Column(name = "inviter_id", nullable = false)
     private Long inviterId;
 

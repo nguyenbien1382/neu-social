@@ -34,17 +34,29 @@ export function RealtimeProvider({ children }) {
   useEffect(() => {
     if (!userId) return undefined;
     const timers = new Map();          // `${conversationId}:${accountId}` -> timeout that clears the entry
+    let hasConnectedOnce = false;
 
-    const stopTyping = (conversationId, accountId) =>
+    const stopTyping = (conversationId, accountId) => {
+      const key = `${conversationId}:${accountId}`;
+      clearTimeout(timers.get(key));
+      timers.delete(key);
       setTyping((cur) => {
         if (!cur[conversationId]?.[accountId]) return cur;
         const rest = { ...cur[conversationId] };
         delete rest[accountId];
+        if (Object.keys(rest).length === 0) {
+          const next = { ...cur };
+          delete next[conversationId];
+          return next;
+        }
         return { ...cur, [conversationId]: rest };
       });
+    };
 
     const refreshAll = () => {
-      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      queryClient.invalidateQueries({ queryKey: ['conversations', 'list'] });
+      queryClient.invalidateQueries({ queryKey: ['conversations', 'unread'] });
+      queryClient.invalidateQueries({ queryKey: ['conversations', 'requestCount'] });
       queryClient.invalidateQueries({ queryKey: ['messages'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
     };
@@ -53,6 +65,7 @@ export function RealtimeProvider({ children }) {
       const { type, conversationId, accountId } = event;
       if (type === 'NOTIFICATION') {
         queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        queryClient.invalidateQueries({ queryKey: ['friendRequests', 'incoming'] });
         return;
       }
       // Typing only shows a line under the messages: nothing to refetch
@@ -68,11 +81,17 @@ export function RealtimeProvider({ children }) {
         queryClient.invalidateQueries({ queryKey: ['conversations', 'reads', conversationId] });
         return;
       }
-      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      queryClient.invalidateQueries({ queryKey: ['conversations', 'list'] });
+      queryClient.invalidateQueries({ queryKey: ['conversations', 'unread'] });
+      queryClient.invalidateQueries({ queryKey: ['conversations', 'requestCount'] });
       if (type === 'MESSAGE') {
         // A new message ends that person's typing line straight away
         if (accountId != null) stopTyping(conversationId, accountId);
         queryClient.invalidateQueries({ queryKey: ['messages', conversationId] });
+      } else if (conversationId != null) {
+        queryClient.invalidateQueries({ queryKey: ['conversations', 'detail', conversationId] });
+        queryClient.invalidateQueries({ queryKey: ['conversations', 'members', conversationId] });
+        queryClient.invalidateQueries({ queryKey: ['conversations', 'pins', conversationId] });
       }
     };
 
@@ -82,12 +101,20 @@ export function RealtimeProvider({ children }) {
       reconnectDelay: 5000,
       // Read the token on every (re)connect, so a refreshed token is picked up
       beforeConnect: () => {
-        client.connectHeaders = { Authorization: `Bearer ${tokenStorage.getAccess()}` };
+        const token = tokenStorage.getAccess();
+        client.connectHeaders = token ? { Authorization: `Bearer ${token}` } : {};
       },
       onConnect: () => {
         setConnected(true);
-        client.subscribe('/user/queue/events', (frame) => handle(JSON.parse(frame.body)));
-        refreshAll();                     // catch up on anything missed while offline
+        client.subscribe('/user/queue/events', (frame) => {
+          try {
+            handle(JSON.parse(frame.body));
+          } catch {
+            // Ignore malformed realtime frames
+          }
+        });
+        if (hasConnectedOnce) refreshAll();   // catch up on anything missed while offline
+        hasConnectedOnce = true;
       },
       onWebSocketClose: () => setConnected(false),
       onStompError: () => {

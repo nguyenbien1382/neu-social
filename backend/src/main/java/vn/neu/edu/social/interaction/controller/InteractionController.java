@@ -50,7 +50,7 @@ public class InteractionController {
                                                           @PathVariable Long id,
                                                           @RequestParam(defaultValue = "0") int page,
                                                           @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(likeService.likers(user, id, page, Math.max(1, Math.min(size, 50))));
+        return ApiResponse.ok(likeService.likers(user, id, Math.max(0, page), Math.max(1, Math.min(size, 50))));
     }
 
     @PostMapping("/{id:\\d+}/share")

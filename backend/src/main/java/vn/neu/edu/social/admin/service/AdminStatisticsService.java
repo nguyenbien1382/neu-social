@@ -32,6 +32,7 @@ public class AdminStatisticsService {
 
     /** Lower bound used when the violation report has no "from". */
     private static final LocalDateTime NO_LOWER_BOUND = LocalDate.of(1970, 1, 1).atStartOfDay();
+    private static final LocalDate MIN_DATE = LocalDate.of(2000, 1, 1);
 
     /** Which admin-log actions count as which measure chosen in POST /admin/reports/{id}/handle. */
     private static final Map<String, ModerationMeasure> ACTION_TO_MEASURE = Map.of(
@@ -71,7 +72,7 @@ public class AdminStatisticsService {
                 .map(m -> new UserStatisticsResponse.Monthly(m.getMonth(), n(m.getCount())))
                 .toList();
         return new UserStatisticsResponse(from, to, majorId, majorName,
-                n(t.getNewUsers()), n(t.getActiveUsers()), n(t.getLockedUsers()), monthly);
+                n(t.getNewUsers()), n(t.getActiveUsers()), n(t.getLockedUsers()), n(t.getInactiveUsers()), monthly);
     }
 
     // ---------- 3.5.2 ----------
@@ -89,7 +90,11 @@ public class AdminStatisticsService {
     /** Missing from = no lower bound; missing to = today. */
     public ViolationStatisticsResponse violations(LocalDate from, LocalDate to) {
         LocalDate effectiveTo = to == null ? LocalDate.now() : to;
-        if (from != null && from.isAfter(effectiveTo)) validate(from, effectiveTo);
+        validateDateBound(effectiveTo);
+        if (from != null) {
+            validateDateBound(from);
+            validate(from, effectiveTo);
+        }
         LocalDateTime start = from == null ? NO_LOWER_BOUND : from.atStartOfDay();
         LocalDateTime end = effectiveTo.plusDays(1).atStartOfDay();
 
@@ -117,7 +122,16 @@ public class AdminStatisticsService {
 
     // ---------- helpers ----------
 
+    private void validateDateBound(LocalDate d) {
+        LocalDate maxDate = LocalDate.now().plusYears(1);
+        if (d.isBefore(MIN_DATE) || d.isAfter(maxDate)) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "Ngày nằm ngoài phạm vi hợp lệ");
+        }
+    }
+
     private void validate(LocalDate from, LocalDate to) {
+        validateDateBound(from);
+        validateDateBound(to);
         if (from.isAfter(to)) {
             throw new AppException(HttpStatus.BAD_REQUEST, "\"Từ ngày\" phải trước hoặc bằng \"Đến ngày\"");
         }

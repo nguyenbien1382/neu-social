@@ -14,6 +14,7 @@ export default function UserRow({ user, secondary, badge, actions }) {
                '&:hover': { bgcolor: 'action.hover' },
                '& + &': { borderTop: 1, borderColor: 'divider' } }}>
       <Avatar component={RouterLink} to={to} src={user.avatarUrl ?? undefined}
+              alt="" aria-label={`Trang cá nhân của ${user.fullName}`}
               sx={{ width: 44, height: 44, textDecoration: 'none' }}>
         {user.fullName?.[0]}
       </Avatar>

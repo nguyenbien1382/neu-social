@@ -82,7 +82,7 @@ public class CourseController {
                                                                    @RequestParam(defaultValue = "0") int page,
                                                                    @RequestParam(defaultValue = "20") int size) {
         courseService.require(id);
-        return ApiResponse.ok(searchService.courseDocuments(me, id, q, Math.max(page, 0),
+        return ApiResponse.ok(searchService.courseDocuments(me, id, q, Math.min(Math.max(page, 0), 100),
                 Math.max(1, Math.min(size, 50))));
     }
 }

@@ -3,6 +3,7 @@ package vn.neu.edu.social.course.repository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import vn.neu.edu.social.common.IdCount;
@@ -14,11 +15,19 @@ import java.util.List;
 
 public interface CourseFollowRepository extends JpaRepository<CourseFollow, CourseFollow.Id> {
 
+    @Modifying
+    @Query(value = "INSERT INTO course_follows (account_id, course_id) VALUES (:accountId, :courseId) ON CONFLICT (account_id, course_id) DO NOTHING",
+           nativeQuery = true)
+    int insertIgnore(@Param("accountId") Long accountId, @Param("courseId") Long courseId);
+
     long countByIdCourseId(Long courseId);
 
     @Query("""
            select f.id.courseId as id, count(f) as total from CourseFollow f
-           where f.id.courseId in :ids group by f.id.courseId
+           where f.id.courseId in :ids
+             and exists (select 1 from Account a where a.id = f.id.accountId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
+           group by f.id.courseId
            """)
     List<IdCount> countByCourseIds(@Param("ids") Collection<Long> ids);
 
@@ -26,7 +35,7 @@ public interface CourseFollowRepository extends JpaRepository<CourseFollow, Cour
     List<Long> findFollowedIds(@Param("me") Long me, @Param("ids") Collection<Long> ids);
 
     @Query("""
-           select c from Course c, CourseFollow f
+           select c from Course c join fetch c.faculty, CourseFollow f
            where f.id.courseId = c.id and f.id.accountId = :me
            order by c.code asc
            """)
@@ -37,7 +46,7 @@ public interface CourseFollowRepository extends JpaRepository<CourseFollow, Cour
      * faculty; :followedOnly true = only the courses :me follows.
      */
     @Query(value = """
-           select c from Course c join c.faculty fa
+           select c from Course c join fetch c.faculty fa
            where (lower(c.code) like :pattern escape '\\' or lower(c.name) like :pattern escape '\\')
              and (:facultyId is null or fa.id = :facultyId)
              and (:followedOnly = false or exists (select 1 from CourseFollow f

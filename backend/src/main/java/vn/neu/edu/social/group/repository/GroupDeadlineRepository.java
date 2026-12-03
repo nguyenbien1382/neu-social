@@ -1,5 +1,6 @@
 package vn.neu.edu.social.group.repository;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,8 +13,8 @@ import java.util.List;
 
 public interface GroupDeadlineRepository extends JpaRepository<GroupDeadline, Long> {
 
-    /** A group's deadlines due after :from, soonest first. */
-    List<GroupDeadline> findByGroupIdAndDueAtAfterOrderByDueAtAsc(Long groupId, LocalDateTime from);
+    /** A group's upcoming deadlines due after :from, soonest first (capped to 50). */
+    List<GroupDeadline> findTop50ByGroupIdAndDueAtAfterOrderByDueAtAsc(Long groupId, LocalDateTime from);
 
     /** Deadlines already past, most recent first (the "Đã qua" list). */
     List<GroupDeadline> findTop20ByGroupIdAndDueAtBeforeOrderByDueAtDesc(Long groupId, LocalDateTime before);
@@ -28,5 +29,6 @@ public interface GroupDeadlineRepository extends JpaRepository<GroupDeadline, Lo
            """)
     List<GroupDeadline> findUpcomingForMember(@Param("me") Long me, @Param("joined") MemberStatus joined,
                                               @Param("active") GroupStatus active,
-                                              @Param("from") LocalDateTime from, @Param("until") LocalDateTime until);
+                                              @Param("from") LocalDateTime from, @Param("until") LocalDateTime until,
+                                              Limit limit);
 }

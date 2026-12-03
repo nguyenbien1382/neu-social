@@ -15,6 +15,7 @@ export function AuthorAvatar({ author, anonymous, sx }) {
   }
   return (
     <Avatar component={RouterLink} to={`/users/${author.id}`} src={author.avatarUrl ?? undefined}
+            alt="" aria-label={`Trang cá nhân của ${author.fullName}`}
             sx={{ textDecoration: 'none', ...sx }}>
       {author.fullName?.[0]}
     </Avatar>

@@ -97,9 +97,9 @@ const theme = createTheme({
     fontFamily: FONT,
     // Scale: 28 / 22 / 18 for titles, 15 body, 14 secondary, 13 metadata. Nothing smaller than 12.
     h1: { fontSize: '2.25rem', fontWeight: 800, lineHeight: 1.2, letterSpacing: '-0.02em', color: tokens.navy, textWrap: 'balance' },
-    h2: { fontSize: '1.875rem', fontWeight: 800, lineHeight: 1.25, letterSpacing: '-0.02em', color: tokens.navy, textWrap: 'balance' },
-    h3: { fontSize: '1.625rem', fontWeight: 700, lineHeight: 1.3, letterSpacing: '-0.015em', color: tokens.navy, textWrap: 'balance' },
-    h4: { fontSize: '1.75rem', fontWeight: 700, lineHeight: 1.25, letterSpacing: '-0.015em', color: tokens.navy, textWrap: 'balance' },
+    h2: { fontSize: '2rem', fontWeight: 800, lineHeight: 1.22, letterSpacing: '-0.02em', color: tokens.navy, textWrap: 'balance' },
+    h3: { fontSize: '1.75rem', fontWeight: 700, lineHeight: 1.25, letterSpacing: '-0.015em', color: tokens.navy, textWrap: 'balance' },
+    h4: { fontSize: '1.5rem', fontWeight: 700, lineHeight: 1.28, letterSpacing: '-0.015em', color: tokens.navy, textWrap: 'balance' },
     h5: { fontSize: '1.375rem', fontWeight: 700, lineHeight: 1.3, letterSpacing: '-0.01em', color: tokens.navy, textWrap: 'balance' },
     h6: { fontSize: '1.125rem', fontWeight: 700, lineHeight: 1.4, letterSpacing: '-0.005em', color: tokens.navy, textWrap: 'balance' },
     subtitle1: { fontSize: '1rem', fontWeight: 600, lineHeight: 1.45, color: tokens.navy },

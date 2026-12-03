@@ -50,9 +50,10 @@ public class CatalogAdminService {
     public LookupItem saveFaculty(AuthUser admin, Long id, FacultyRequest req) {
         Faculty f = id == null ? new Faculty() : facultyRepository.findById(id).orElseThrow(() -> notFound("Khoa"));
         String code = code(req.code());
-        facultyRepository.findAll().stream()
-                .filter(x -> x.getCode().equalsIgnoreCase(code) && !Objects.equals(x.getId(), id))
-                .findAny().ifPresent(x -> { throw conflict("Mã khoa đã tồn tại"); });
+        boolean exists = id == null
+                ? facultyRepository.existsByCodeIgnoreCase(code)
+                : facultyRepository.existsByCodeIgnoreCaseAndIdNot(code, id);
+        if (exists) throw conflict("Mã khoa đã tồn tại");
         f.setCode(code);
         f.setName(req.name().trim());
         facultyRepository.save(f);
@@ -74,9 +75,10 @@ public class CatalogAdminService {
     public MajorItem saveMajor(AuthUser admin, Long id, MajorRequest req) {
         Major m = id == null ? new Major() : majorRepository.findById(id).orElseThrow(() -> notFound("Chuyên ngành"));
         String code = code(req.code());
-        majorRepository.findAll().stream()
-                .filter(x -> x.getCode().equalsIgnoreCase(code) && !Objects.equals(x.getId(), id))
-                .findAny().ifPresent(x -> { throw conflict("Mã chuyên ngành đã tồn tại"); });
+        boolean exists = id == null
+                ? majorRepository.existsByCodeIgnoreCase(code)
+                : majorRepository.existsByCodeIgnoreCaseAndIdNot(code, id);
+        if (exists) throw conflict("Mã chuyên ngành đã tồn tại");
         m.setCode(code);
         m.setName(req.name().trim());
         m.setFaculty(facultyRepository.findById(req.facultyId()).orElseThrow(() -> notFound("Khoa")));
@@ -99,9 +101,10 @@ public class CatalogAdminService {
     public CourseItem saveCourse(AuthUser admin, Long id, CourseRequest req) {
         Course c = id == null ? new Course() : courseRepository.findById(id).orElseThrow(() -> notFound("Học phần"));
         String code = code(req.code());
-        courseRepository.findAll().stream()
-                .filter(x -> x.getCode().equalsIgnoreCase(code) && !Objects.equals(x.getId(), id))
-                .findAny().ifPresent(x -> { throw conflict("Mã học phần đã tồn tại"); });
+        boolean exists = id == null
+                ? courseRepository.existsByCodeIgnoreCase(code)
+                : courseRepository.existsByCodeIgnoreCaseAndIdNot(code, id);
+        if (exists) throw conflict("Mã học phần đã tồn tại");
         c.setCode(code);
         c.setName(req.name().trim());
         c.setCredits(req.credits());
@@ -125,9 +128,10 @@ public class CatalogAdminService {
     public TagItem saveTag(AuthUser admin, Long id, TagRequest req) {
         Tag t = id == null ? new Tag() : tagRepository.findById(id).orElseThrow(() -> notFound("Thẻ chủ đề"));
         String name = req.name().trim();
-        tagRepository.findAll().stream()
-                .filter(x -> x.getName().equalsIgnoreCase(name) && !Objects.equals(x.getId(), id))
-                .findAny().ifPresent(x -> { throw conflict("Thẻ chủ đề đã tồn tại"); });
+        boolean exists = id == null
+                ? tagRepository.existsByNameIgnoreCase(name)
+                : tagRepository.existsByNameIgnoreCaseAndIdNot(name, id);
+        if (exists) throw conflict("Thẻ chủ đề đã tồn tại");
         t.setName(name);
         tagRepository.save(t);
         log(admin, id, "TAG", t.getId(), t.getName());

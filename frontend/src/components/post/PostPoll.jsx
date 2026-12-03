@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Alert, Box, Button, ButtonBase, Checkbox, Radio, Stack, Typography,
+  Alert, Box, Button, ButtonBase, Stack, Typography,
 } from '@mui/material';
 import { Check, ChartNoAxesColumn } from 'lucide-react';
 import { useVotePoll } from '../../hooks/usePosts';
@@ -46,17 +46,26 @@ export default function PostPoll({ post }) {
         </Typography>
       </Stack>
 
-      <Stack spacing={0.75} role={choosing ? 'group' : undefined} aria-label="Các phương án">
+      <Stack spacing={0.75} role={choosing ? (poll.multipleChoice ? 'group' : 'radiogroup') : undefined}
+             aria-label={choosing ? 'Các phương án' : undefined}>
         {poll.options.map((o) => {
           if (choosing) {
-            const checked = poll.multipleChoice ? picked.includes(o.id) : false;
-            const Control = poll.multipleChoice ? Checkbox : Radio;
+            const checked = picked.includes(o.id);
             return (
               <ButtonBase key={o.id} disabled={vote.isPending} onClick={() => toggle(o.id)}
-                          sx={{ justifyContent: 'flex-start', gap: 0.5, pr: 1.5, borderRadius: 2, border: 1,
+                          role={poll.multipleChoice ? 'checkbox' : 'radio'} aria-checked={checked}
+                          sx={{ justifyContent: 'flex-start', gap: 1.25, px: 1.5, borderRadius: 2, border: 1,
                                 borderColor: checked ? 'primary.main' : 'divider', bgcolor: 'background.paper',
                                 textAlign: 'left', '&:hover': { borderColor: 'primary.light' } }}>
-                <Control size="small" checked={checked} tabIndex={-1} disableRipple />
+                <Box aria-hidden sx={{ width: 18, height: 18, flexShrink: 0, display: 'grid', placeItems: 'center',
+                                       borderRadius: poll.multipleChoice ? 1 : '50%', border: 2,
+                                       borderColor: checked ? 'primary.main' : 'text.disabled',
+                                       bgcolor: checked && poll.multipleChoice ? 'primary.main' : 'transparent',
+                                       color: 'common.white' }}>
+                  {checked && (poll.multipleChoice
+                    ? <Check size={13} strokeWidth={2.5} />
+                    : <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'primary.main' }} />)}
+                </Box>
                 <Typography variant="body2" sx={{ py: 1, overflowWrap: 'anywhere' }}>{o.text}</Typography>
               </ButtonBase>
             );

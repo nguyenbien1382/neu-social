@@ -17,6 +17,7 @@ import vn.neu.edu.social.social.entity.FriendshipStatus;
 import vn.neu.edu.social.social.repository.FriendshipRepository;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -32,6 +33,7 @@ public class FriendshipService {
     @Transactional
     public void sendRequest(Long me, Long targetId) {
         socialGuard.requireReachable(me, targetId);
+        friendshipRepository.lockPair(Math.min(me, targetId), Math.max(me, targetId));
 
         Optional<Friendship> existing = friendshipRepository.findBetween(me, targetId);
         if (existing.isPresent()) {
@@ -64,8 +66,7 @@ public class FriendshipService {
     @Transactional
     public void accept(Long me, Long senderId) {
         Friendship f = pending(senderId, me);                      // I am the receiver
-        if (socialGuard.isBlocked(me, senderId)) {
-            // Blocking deletes pending requests; this covers rows left from before that rule
+        if (!socialGuard.isActive(senderId) || socialGuard.isBlocked(me, senderId)) {
             throw new AppException(HttpStatus.NOT_FOUND, "Lời mời không tồn tại hoặc đã được xử lý");
         }
         acceptInternal(f);
@@ -74,10 +75,14 @@ public class FriendshipService {
     @Transactional
     public void reject(Long me, Long senderId) {
         friendshipRepository.delete(pending(senderId, me));
+        notificationService.removeFriendRequest(me, senderId);
     }
 
     @Transactional
     public void unfriend(Long me, Long otherId) {
+        if (socialGuard.isBlocked(me, otherId)) {
+            throw new AppException(HttpStatus.NOT_FOUND, "Hai bạn chưa là bạn bè");
+        }
         Friendship f = friendshipRepository.findBetween(me, otherId)
                 .filter(x -> x.getStatus() == FriendshipStatus.ACCEPTED)
                 .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Hai bạn chưa là bạn bè"));
@@ -89,20 +94,20 @@ public class FriendshipService {
     @Transactional(readOnly = true)
     public PageResponse<UserListItem> friends(Long me, int page, int size) {
         Page<Friendship> p = friendshipRepository.findFriends(me, FriendshipStatus.ACCEPTED,
-                PageRequest.of(page, size));
+                List.of(-1L), PageRequest.of(page, size));
         return userCards.toPage(p, f -> other(f, me), Friendship::getAcceptedAt);
     }
 
     @Transactional(readOnly = true)
     public PageResponse<UserListItem> incoming(Long me, int page, int size) {
-        Page<Friendship> p = friendshipRepository.findByReceiverIdAndStatusOrderByCreatedAtDesc(
+        Page<Friendship> p = friendshipRepository.findActiveIncoming(
                 me, FriendshipStatus.PENDING, PageRequest.of(page, size));
         return userCards.toPage(p, Friendship::getSenderId, Friendship::getCreatedAt);
     }
 
     @Transactional(readOnly = true)
     public PageResponse<UserListItem> outgoing(Long me, int page, int size) {
-        Page<Friendship> p = friendshipRepository.findBySenderIdAndStatusOrderByCreatedAtDesc(
+        Page<Friendship> p = friendshipRepository.findActiveOutgoing(
                 me, FriendshipStatus.PENDING, PageRequest.of(page, size));
         return userCards.toPage(p, Friendship::getReceiverId, Friendship::getCreatedAt);
     }

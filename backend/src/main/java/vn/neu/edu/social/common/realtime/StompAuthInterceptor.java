@@ -25,6 +25,7 @@ public class StompAuthInterceptor implements ChannelInterceptor {
 
     private final JwtService jwtService;
     private final AccountRepository accountRepository;
+    private final WebSocketSessionRegistry sessionRegistry;
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
@@ -33,7 +34,7 @@ public class StompAuthInterceptor implements ChannelInterceptor {
         if (accessor == null || accessor.getCommand() == null) return message;
 
         switch (accessor.getCommand()) {
-            case CONNECT -> {
+            case CONNECT, STOMP -> {
                 String header = accessor.getFirstNativeHeader("Authorization");
                 if (header == null || !header.startsWith("Bearer ")) {
                     throw new MessagingException("Unauthorized");
@@ -43,23 +44,32 @@ public class StompAuthInterceptor implements ChannelInterceptor {
                     if (!"access".equals(claims.get("type", String.class))) {
                         throw new MessagingException("Unauthorized");
                     }
-                    String accountId = claims.getSubject();
-                    // A locked account cannot (re)connect, same rule as JwtAuthFilter
-                    boolean active = accountRepository.findStatusById(Long.valueOf(accountId))
-                            .filter(s -> s == AccountStatus.ACTIVE).isPresent();
+                    Long accountId = Long.valueOf(claims.getSubject());
+                    Integer ver = claims.get("ver", Integer.class);
+                    // A locked, deleted, or token-revoked account cannot (re)connect, same rule as JwtAuthFilter
+                    boolean active = accountRepository.findAuthStateById(accountId)
+                            .filter(s -> s.getStatus() == AccountStatus.ACTIVE
+                                    && (ver == null ? s.getTokenVersion() == 0 : ver == s.getTokenVersion()))
+                            .isPresent();
                     if (!active) throw new MessagingException("Unauthorized");
-                    accessor.setUser(() -> accountId);      // Principal name = account id
+                    String idStr = accountId.toString();
+                    accessor.setUser(() -> idStr);      // Principal name = account id
+                    sessionRegistry.bindAccount(accessor.getSessionId(), accountId);
                 } catch (JwtException | IllegalArgumentException e) {
                     throw new MessagingException("Unauthorized");
                 }
             }
             case SUBSCRIBE -> {
+                if (accessor.getUser() == null) {
+                    throw new MessagingException("Unauthorized");
+                }
                 String destination = accessor.getDestination();
-                if (destination == null || !destination.startsWith("/user/queue/")) {
+                if (!"/user/queue/events".equals(destination)) {
                     throw new MessagingException("Forbidden");
                 }
             }
             case SEND -> throw new MessagingException("Forbidden");   // clients never send (decision 1)
+            case DISCONNECT -> sessionRegistry.unregisterSession(accessor.getSessionId());
             default -> { }
         }
         return message;

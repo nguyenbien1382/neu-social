@@ -44,7 +44,7 @@ public class RelationshipService {
             return new RelationshipResponse(RelationshipStatus.BLOCKED, false, false,
                     friendCount, followerCount, followingCount, 0);
         }
-        long mutual = friendshipRepository.findMutualFriendIds(me, targetId).size();
+        long mutual = friendshipRepository.countMutualFriends(me, targetId);
 
         RelationshipStatus status = friendshipRepository.findBetween(me, targetId)
                 .map(f -> f.getStatus() == FriendshipStatus.ACCEPTED ? RelationshipStatus.FRIENDS

@@ -26,16 +26,22 @@ public class PostAccessPolicy {
         if (viewer.role() == AccountRole.ADMIN) return true;
 
         boolean author = viewer.id().equals(post.getAuthorId());
-        if (post.getStatus() == PostStatus.HIDDEN) return author;
+        if (post.getStatus() == PostStatus.HIDDEN) {
+            return author && (post.getGroupId() == null
+                    || groupAccessChecker.canViewGroupContent(viewer.id(), post.getGroupId()));
+        }
+        if (post.getGroupId() != null) {
+            if (!groupAccessChecker.canViewGroupContent(viewer.id(), post.getGroupId())) return false;
+            if (author) return true;
+            if (!socialGuard.isActive(post.getAuthorId())) return false;
+            // Not for anonymous posts: "not found" after a block would reveal who wrote it
+            return post.isAnonymous() || !socialGuard.isBlocked(viewer.id(), post.getAuthorId());
+        }
         if (author) return true;
 
         if (!socialGuard.isActive(post.getAuthorId())) return false;
-        // Not for anonymous posts: "not found" after a block would reveal who wrote it
-        if (!post.isAnonymous() && socialGuard.isBlocked(viewer.id(), post.getAuthorId())) return false;
+        if (socialGuard.isBlocked(viewer.id(), post.getAuthorId())) return false;
 
-        if (post.getGroupId() != null) {
-            return groupAccessChecker.canViewGroupContent(viewer.id(), post.getGroupId());
-        }
         return switch (post.getVisibility()) {
             case PUBLIC -> true;
             case FRIENDS -> socialGuard.areFriends(viewer.id(), post.getAuthorId());

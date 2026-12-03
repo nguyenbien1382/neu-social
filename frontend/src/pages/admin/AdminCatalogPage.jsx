@@ -32,7 +32,8 @@ export default function AdminCatalogPage() {
                   action={<Button variant="contained" startIcon={<Plus size={18} />} onClick={() => setEditing({ item: null })}>
                     Thêm {NOUN[kind]}
                   </Button>} />
-      <Tabs value={kind} onChange={(_, v) => setParams({ tab: v })} variant="scrollable" allowScrollButtonsMobile
+      <Tabs value={kind} onChange={(_, v) => { remove.reset(); setParams({ tab: v }); }}
+            variant="scrollable" allowScrollButtonsMobile aria-label="Loại danh mục"
             sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}>
         {TABS.map(([value, label]) => <Tab key={value} value={value} label={label} />)}
       </Tabs>
@@ -44,7 +45,7 @@ export default function AdminCatalogPage() {
 
       {kind === 'courses'
         ? <CourseTable onEdit={(item) => setEditing({ item })} onDelete={setDeleting} />
-        : <SimpleTable kind={kind} onEdit={(item) => setEditing({ item })} onDelete={setDeleting} />}
+        : <SimpleTable key={kind} kind={kind} onEdit={(item) => setEditing({ item })} onDelete={setDeleting} />}
 
       {editing && (
         <CatalogDialog key={`${kind}-${editing.item?.id ?? 'new'}`} kind={kind} item={editing.item} save={save}
@@ -64,7 +65,7 @@ export default function AdminCatalogPage() {
 function SimpleTable({ kind, onEdit, onDelete }) {
   const captionId = useId();
   const query = useCatalog(kind);
-  const { data: faculties = [] } = useCatalog('faculties');
+  const { data: faculties = [] } = useCatalog('faculties', kind === 'majors');
   const [text, setText] = useState('');
   const [facultyId, setFacultyId] = useState('');
   const facultyName = (id) => faculties.find((f) => f.id === id)?.name ?? '';
@@ -165,7 +166,7 @@ function CourseTable({ onEdit, onDelete }) {
                 <TableRow key={c.id} hover>
                   <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{c.code}</TableCell>
                   <TableCell>
-                    <Link component={RouterLink} to={`/courses/${c.id}`} target="_blank" underline="hover">{c.name}</Link>
+                    <Link component={RouterLink} to={`/courses/${c.id}`} target="_blank" rel="noopener noreferrer" underline="hover">{c.name}</Link>
                   </TableCell>
                   <TableCell align="right">{c.credits ?? ''}</TableCell>
                   <TableCell>{c.faculty?.name ?? ''}</TableCell>
@@ -183,9 +184,10 @@ function CourseTable({ onEdit, onDelete }) {
           </Table>
         </Paper>
       )}
-      {data && data.totalElements > data.size && (
+      {data && (data.totalElements > data.size || page > 0) && (
         <Box display="flex" justifyContent="center" mt={2}>
-          <Pagination page={page + 1} count={Math.ceil(data.totalElements / data.size)}
+          <Pagination page={Math.min(page + 1, Math.max(1, Math.ceil(data.totalElements / data.size)))}
+                      count={Math.max(1, Math.ceil(data.totalElements / data.size))}
                       onChange={(_, value) => setPage(value - 1)} />
         </Box>
       )}
@@ -234,37 +236,43 @@ function CatalogDialog({ kind, item, save, onClose }) {
     && (kind !== 'majors' && kind !== 'courses' ? true : form.facultyId !== '')
     && (kind !== 'courses' || (Number.isInteger(credits) && credits >= 1 && credits <= 20));
 
-  const submit = () => save.mutate({ kind, id: item?.id, body: bodyOf(kind, form) }, { onSuccess: onClose });
+  const submit = (e) => {
+    e?.preventDefault();
+    if (!valid || save.isPending) return;
+    save.mutate({ kind, id: item?.id, body: bodyOf(kind, form) }, { onSuccess: onClose });
+  };
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>{item ? `Sửa ${NOUN[kind]}` : `Thêm ${NOUN[kind]}`}</DialogTitle>
-      <DialogContent>
-        {save.isError && <Alert severity="error" sx={{ mb: 1 }}>{getErrorMessage(save.error)}</Alert>}
-        {kind !== 'tags' && (
-          <TextField fullWidth margin="normal" label="Mã" required value={form.code} onChange={set('code')}
-                     helperText="Tự động chuyển thành chữ in hoa"
-                     slotProps={{ htmlInput: { maxLength: 20, style: { textTransform: 'uppercase' } } }} />
-        )}
-        <TextField fullWidth margin="normal" label={kind === 'tags' ? 'Tên thẻ' : 'Tên'} required value={form.name}
-                   onChange={set('name')} autoFocus={kind === 'tags'} slotProps={{ htmlInput: { maxLength: 150 } }} />
-        {(kind === 'majors' || kind === 'courses') && (
-          <TextField select fullWidth margin="normal" label="Khoa/Viện" required value={form.facultyId}
-                     onChange={set('facultyId')}>
-            {faculties.map((f) => <MenuItem key={f.id} value={f.id}>{f.name}</MenuItem>)}
-          </TextField>
-        )}
-        {kind === 'courses' && (
-          <TextField fullWidth margin="normal" label="Số tín chỉ" type="number" required value={form.credits}
-                     onChange={set('credits')} slotProps={{ htmlInput: { min: 1, max: 20 } }} />
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Hủy</Button>
-        <Button variant="contained" disabled={!valid || save.isPending} onClick={submit}>
-          {item ? 'Lưu' : 'Thêm'}
-        </Button>
-      </DialogActions>
+    <Dialog open onClose={() => !save.isPending && onClose()} fullWidth maxWidth="xs">
+      <Box component="form" onSubmit={submit}>
+        <DialogTitle>{item ? `Sửa ${NOUN[kind]}` : `Thêm ${NOUN[kind]}`}</DialogTitle>
+        <DialogContent>
+          {save.isError && <Alert severity="error" sx={{ mb: 1 }}>{getErrorMessage(save.error)}</Alert>}
+          {kind !== 'tags' && (
+            <TextField fullWidth margin="normal" label="Mã" required value={form.code} onChange={set('code')}
+                       helperText="Tự động chuyển thành chữ in hoa"
+                       slotProps={{ htmlInput: { maxLength: 20, style: { textTransform: 'uppercase' } } }} />
+          )}
+          <TextField fullWidth margin="normal" label={kind === 'tags' ? 'Tên thẻ' : 'Tên'} required value={form.name}
+                     onChange={set('name')} autoFocus={kind === 'tags'} slotProps={{ htmlInput: { maxLength: 150 } }} />
+          {(kind === 'majors' || kind === 'courses') && (
+            <TextField select fullWidth margin="normal" label="Khoa/Viện" required value={form.facultyId}
+                       onChange={set('facultyId')}>
+              {faculties.map((f) => <MenuItem key={f.id} value={f.id}>{f.name}</MenuItem>)}
+            </TextField>
+          )}
+          {kind === 'courses' && (
+            <TextField fullWidth margin="normal" label="Số tín chỉ" type="number" required value={form.credits}
+                       onChange={set('credits')} slotProps={{ htmlInput: { min: 1, max: 20 } }} />
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose} disabled={save.isPending}>Hủy</Button>
+          <Button type="submit" variant="contained" disabled={!valid || save.isPending}>
+            {item ? 'Lưu' : 'Thêm'}
+          </Button>
+        </DialogActions>
+      </Box>
     </Dialog>
   );
 }

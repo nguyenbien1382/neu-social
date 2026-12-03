@@ -41,27 +41,26 @@ class SaveServiceTest {
 
     @Test
     void save_firstTime_storesTheBookmark() {
-        when(postLookup.requireViewable(me, POST_ID)).thenReturn(new Post());
-        when(savedPostRepository.existsById(id)).thenReturn(false);
+        when(postLookup.requireInteractable(me, POST_ID)).thenReturn(new Post());
 
         assertTrue(service.save(me, POST_ID).saved());
 
-        verify(savedPostRepository).save(any(SavedPost.class));
+        verify(savedPostRepository).insertIgnore(me.id(), POST_ID);
     }
 
     @Test
-    void save_again_changesNothing() {
-        when(postLookup.requireViewable(me, POST_ID)).thenReturn(new Post());
-        when(savedPostRepository.existsById(id)).thenReturn(true);
+    void save_again_isIdempotent() {
+        when(postLookup.requireInteractable(me, POST_ID)).thenReturn(new Post());
+        when(savedPostRepository.insertIgnore(me.id(), POST_ID)).thenReturn(0);
 
         assertTrue(service.save(me, POST_ID).saved());
 
-        verify(savedPostRepository, never()).save(any());
+        verify(savedPostRepository).insertIgnore(me.id(), POST_ID);
     }
 
     @Test
     void save_aPostICannotSee_fails() {
-        when(postLookup.requireViewable(me, POST_ID))
+        when(postLookup.requireInteractable(me, POST_ID))
                 .thenThrow(new AppException(HttpStatus.NOT_FOUND, "Bài viết không tồn tại"));
 
         assertThrows(AppException.class, () -> service.save(me, POST_ID));

@@ -38,16 +38,17 @@ final class SearchSql {
             """;
 
     /**
-     * The same rule as PostAccessPolicy.canView for a normal user (decision 7).
-     * Like canView, the block check is skipped for anonymous posts: hiding them would reveal the author.
+     * The same rule as PostAccessPolicy.canView for a normal user (decision 7), for VISIBLE posts.
+     * Like canView, even the author must still have access to an ACTIVE group, and the block check is
+     * skipped for anonymous posts so hiding them never reveals who wrote them.
      */
     static final String VISIBLE_POST =
             " p.status = 'VISIBLE'"
-          + " AND (p.group_id IS NULL OR g.status = 'ACTIVE')"
+          + " AND (p.group_id IS NULL OR (g.status = 'ACTIVE' AND (g.privacy = 'PUBLIC' OR " + IN_MY_GROUP + ")))"
           + " AND (p.author_id = :me OR (a.status = 'ACTIVE' AND (p.is_anonymous OR " + NOT_BLOCKED_AUTHOR + ")"
-          + " AND ((p.group_id IS NULL AND (p.visibility = 'PUBLIC'"
-          + "         OR (p.visibility = 'FRIENDS' AND " + FRIEND_OF_AUTHOR + ")))"
-          + "   OR (p.group_id IS NOT NULL AND (g.privacy = 'PUBLIC' OR " + IN_MY_GROUP + ")))))";
+          + " AND (p.group_id IS NOT NULL"
+          + "   OR p.visibility = 'PUBLIC'"
+          + "   OR (p.visibility = 'FRIENDS' AND " + FRIEND_OF_AUTHOR + "))))";
 
     /** May the viewer see this profile's details? (decision 6; x is the user subquery below) */
     static final String SEES_DETAILS =
@@ -55,8 +56,7 @@ final class SearchSql {
 
     // ---------- users ----------
 
-    static final String USERS = """
-            SELECT x.id AS id, x.friend AS friend, count(*) OVER() AS total
+    private static final String USERS_BODY = """
             FROM (
                 SELECT pr.account_id AS id,
                        norm_text(pr.full_name) AS name,
@@ -83,18 +83,27 @@ final class SearchSql {
               AND (:cohort = -1 OR (x.cohort = :cohort AND
             """ + SEES_DETAILS + """
                   ))
+            """;
+
+    private static final String USERS_ORDER = """
             ORDER BY x.friend DESC,
                      (x.name = norm_text(:text)) DESC,
                      (x.name LIKE norm_text(:prefix) ESCAPE '!') DESC,
                      similarity(x.name, norm_text(:text)) DESC,
                      x.id
-            LIMIT :limit OFFSET :offset
             """;
+
+    static final String USERS = "SELECT x.id AS id, x.friend AS friend, count(*) OVER() AS total "
+            + USERS_BODY + USERS_ORDER + " LIMIT :limit OFFSET :offset";
+
+    static final String SUGGEST_USERS = "SELECT x.id AS id "
+            + USERS_BODY + USERS_ORDER + " LIMIT :limit";
+
+    static final String COUNT_USERS = "SELECT count(*) " + USERS_BODY;
 
     // ---------- posts ----------
 
-    static final String POSTS = """
-            SELECT p.id AS id, count(*) OVER() AS total
+    private static final String POSTS_BODY = """
             FROM posts p
             """ + POST_JOINS + """
             WHERE
@@ -105,16 +114,16 @@ final class SearchSql {
               AND (:tagId = -1 OR EXISTS (SELECT 1 FROM post_tags pt
                                           WHERE pt.post_id = p.id AND pt.tag_id = :tagId))
               AND p.created_at >= :since
-            ORDER BY
-            """ + FRIEND_RANK + """
-              DESC, p.id DESC
-            LIMIT :limit OFFSET :offset
             """;
+
+    static final String POSTS = "SELECT p.id AS id, count(*) OVER() AS total "
+            + POSTS_BODY + " ORDER BY " + FRIEND_RANK + " DESC, p.id DESC LIMIT :limit OFFSET :offset";
+
+    static final String COUNT_POSTS = "SELECT count(*) " + POSTS_BODY;
 
     // ---------- documents ----------
 
-    static final String DOCUMENTS = """
-            SELECT pa.file_id AS "fileId", p.id AS "postId", count(*) OVER() AS total
+    private static final String DOCUMENTS_BODY = """
             FROM post_attachments pa
             JOIN files fl ON fl.id = pa.file_id
             JOIN posts p ON p.id = pa.post_id
@@ -125,22 +134,26 @@ final class SearchSql {
               AND norm_text(fl.original_name) LIKE norm_text(:pattern) ESCAPE '!'
               AND (:courseId = -1 OR p.course_id = :courseId)
               AND p.created_at >= :since
-            ORDER BY
-            """ + FRIEND_RANK + """
-              DESC, p.id DESC, pa.file_id
-            LIMIT :limit OFFSET :offset
             """;
+
+    static final String DOCUMENTS = """
+            SELECT pa.file_id AS "fileId", p.id AS "postId", count(*) OVER() AS total
+            """ + DOCUMENTS_BODY + " ORDER BY " + FRIEND_RANK + " DESC, p.id DESC, pa.file_id LIMIT :limit OFFSET :offset";
+
+    static final String COUNT_DOCUMENTS = "SELECT count(*) " + DOCUMENTS_BODY;
 
     // ---------- groups ----------
 
-    static final String GROUPS = """
-            SELECT g.id AS id, count(*) OVER() AS total
+    private static final String GROUPS_BODY = """
             FROM study_groups g
             WHERE g.status = 'ACTIVE'
               AND norm_text(g.name) LIKE norm_text(:pattern) ESCAPE '!'
               AND (:courseId = -1 OR g.course_id = :courseId)
               AND (:majorId = -1 OR g.major_id = :majorId)
               AND (:cohort = -1 OR g.cohort = :cohort)
+            """;
+
+    private static final String GROUPS_ORDER = """
             ORDER BY EXISTS (SELECT 1 FROM group_members gm
                              WHERE gm.group_id = g.id AND gm.account_id = :me
                                AND gm.status = 'JOINED') DESC,
@@ -148,8 +161,15 @@ final class SearchSql {
                      (norm_text(g.name) LIKE norm_text(:prefix) ESCAPE '!') DESC,
                      similarity(norm_text(g.name), norm_text(:text)) DESC,
                      g.id DESC
-            LIMIT :limit OFFSET :offset
             """;
+
+    static final String GROUPS = "SELECT g.id AS id, count(*) OVER() AS total "
+            + GROUPS_BODY + GROUPS_ORDER + " LIMIT :limit OFFSET :offset";
+
+    static final String SUGGEST_GROUPS = "SELECT g.id AS id "
+            + GROUPS_BODY + GROUPS_ORDER + " LIMIT :limit";
+
+    static final String COUNT_GROUPS = "SELECT count(*) " + GROUPS_BODY;
 
     // ---------- keyword suggestions from my own history ----------
 

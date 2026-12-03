@@ -7,4 +7,6 @@ import java.util.List;
 
 public interface MajorRepository extends JpaRepository<Major, Long> {
     List<Major> findAllByOrderByNameAsc();
+    boolean existsByCodeIgnoreCase(String code);
+    boolean existsByCodeIgnoreCaseAndIdNot(String code, Long id);
 }

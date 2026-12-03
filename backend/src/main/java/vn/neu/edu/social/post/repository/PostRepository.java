@@ -29,6 +29,13 @@ public interface PostRepository extends JpaRepository<Post, Long> {
      */
     String VIEWABLE_BY_ME = """
             p.status <> 'DELETED'
+            AND (p.group_id IS NULL OR EXISTS (
+                  SELECT 1 FROM study_groups g
+                  WHERE g.id = p.group_id AND g.status = 'ACTIVE'
+                    AND (g.privacy = 'PUBLIC' OR EXISTS (
+                          SELECT 1 FROM group_members gm
+                          WHERE gm.group_id = g.id AND gm.account_id = :me
+                            AND gm.status = 'JOINED'))))
             AND (p.author_id = :me OR (
                   p.status = 'VISIBLE'
               AND EXISTS (SELECT 1 FROM accounts a WHERE a.id = p.author_id AND a.status = 'ACTIVE')
@@ -37,20 +44,13 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                     WHERE (b.blocker_id = :me AND b.blocked_id = p.author_id)
                        OR (b.blocker_id = p.author_id AND b.blocked_id = :me)))
               AND (
-                    (p.group_id IS NULL AND (
-                        p.visibility = 'PUBLIC'
-                     OR (p.visibility = 'FRIENDS' AND EXISTS (
-                            SELECT 1 FROM friendships f
-                            WHERE f.status = 'ACCEPTED'
-                              AND ((f.sender_id = :me AND f.receiver_id = p.author_id)
-                                OR (f.sender_id = p.author_id AND f.receiver_id = :me))))))
-                 OR (p.group_id IS NOT NULL AND EXISTS (
-                        SELECT 1 FROM study_groups g
-                        WHERE g.id = p.group_id AND g.status = 'ACTIVE'
-                          AND (g.privacy = 'PUBLIC' OR EXISTS (
-                                SELECT 1 FROM group_members gm
-                                WHERE gm.group_id = g.id AND gm.account_id = :me
-                                  AND gm.status = 'JOINED'))))
+                    p.group_id IS NOT NULL
+                 OR p.visibility = 'PUBLIC'
+                 OR (p.visibility = 'FRIENDS' AND EXISTS (
+                        SELECT 1 FROM friendships f
+                        WHERE f.status = 'ACCEPTED'
+                          AND ((f.sender_id = :me AND f.receiver_id = p.author_id)
+                            OR (f.sender_id = p.author_id AND f.receiver_id = :me))))
               )))
             """;
 
@@ -70,7 +70,13 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                     WHERE (b.blocker_id = :me AND b.blocked_id = p.author_id)
                        OR (b.blocker_id = p.author_id AND b.blocked_id = :me)))
               AND (
-                    p.author_id = :me
+                    (p.author_id = :me AND (p.group_id IS NULL OR EXISTS (
+                        SELECT 1 FROM study_groups mg
+                        WHERE mg.id = p.group_id AND mg.status = 'ACTIVE'
+                          AND (mg.privacy = 'PUBLIC' OR EXISTS (
+                                SELECT 1 FROM group_members mgm
+                                WHERE mgm.group_id = mg.id AND mgm.account_id = :me
+                                  AND mgm.status = 'JOINED')))))
                  OR (p.group_id IS NULL AND p.visibility IN ('PUBLIC', 'FRIENDS') AND EXISTS (
                         SELECT 1 FROM friendships f
                         WHERE f.status = 'ACCEPTED'
@@ -121,10 +127,13 @@ public interface PostRepository extends JpaRepository<Post, Long> {
               AND (:courseId = -1 OR p.course_id = :courseId)
               AND (:state = 0
                 OR (:state = 1 AND NOT EXISTS (SELECT 1 FROM comments c
+                                               JOIN accounts ca ON ca.id = c.author_id AND ca.status = 'ACTIVE'
                                                WHERE c.post_id = p.id AND c.status = 'VISIBLE'))
                 OR (:state = 2 AND NOT EXISTS (SELECT 1 FROM comments c
+                                               JOIN accounts ca ON ca.id = c.author_id AND ca.status = 'ACTIVE'
                                                WHERE c.id = p.accepted_comment_id AND c.status = 'VISIBLE'))
                 OR (:state = 3 AND EXISTS (SELECT 1 FROM comments c
+                                           JOIN accounts ca ON ca.id = c.author_id AND ca.status = 'ACTIVE'
                                            WHERE c.id = p.accepted_comment_id AND c.status = 'VISIBLE')))
               AND (""" + VIEWABLE_BY_ME + """
             )
@@ -133,6 +142,15 @@ public interface PostRepository extends JpaRepository<Post, Long> {
             """, nativeQuery = true)
     List<Post> findQuestions(@Param("me") Long me, @Param("state") int state, @Param("courseId") long courseId,
                              @Param("before") Long before, @Param("limit") int limit);
+
+    /** Batch-filters a set of post IDs to only those viewable by non-admin :me. */
+    @Query(value = """
+            SELECT p.* FROM posts p
+            WHERE p.id IN (:ids)
+              AND (""" + VIEWABLE_BY_ME + """
+            )
+            """, nativeQuery = true)
+    List<Post> findViewableByIds(@Param("me") Long me, @Param("ids") Collection<Long> ids);
 
     /** Visible posts with this #hashtag that :me may see, newest first. */
     @Query(value = """
@@ -158,37 +176,48 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("select count(p) from Post p where p.groupId = :groupId and p.status = :status and p.pinnedAt is not null")
     long countPinned(@Param("groupId") Long groupId, @Param("status") PostStatus status);
 
-    @Query("""
-           select p.course.id as id, count(p) as total from Post p
-           where p.course.id in :ids and p.status = :status group by p.course.id
-           """)
-    List<IdCount> countByCourseIds(@Param("ids") Collection<Long> ids, @Param("status") PostStatus status);
+    @Query(value = "SELECT pg_advisory_xact_lock(hashtext('group_pin:' || CAST(:groupId AS TEXT)))", nativeQuery = true)
+    void lockGroupForPin(@Param("groupId") long groupId);
 
-    /** Posts :me saved before :before (save time), most recently saved first, that :me may still see. */
+    /** Publicly viewable posts per course by ACTIVE authors (never leaks private/ONLY_ME/deleted-group counts). */
+    @Query(value = """
+           SELECT p.course_id AS id, COUNT(*) AS total
+           FROM posts p
+           JOIN accounts a ON a.id = p.author_id AND a.status = 'ACTIVE'
+           LEFT JOIN study_groups g ON g.id = p.group_id
+           WHERE p.course_id IN (:ids)
+             AND p.status = 'VISIBLE'
+             AND ((p.group_id IS NULL AND p.visibility = 'PUBLIC')
+               OR (p.group_id IS NOT NULL AND g.status = 'ACTIVE' AND g.privacy = 'PUBLIC'))
+           GROUP BY p.course_id
+           """, nativeQuery = true)
+    List<IdCount> countPublicByCourseIds(@Param("ids") Collection<Long> ids);
+
+    /** Posts :me saved before cursor :before (saved_posts.id), most recently saved first, that :me may still see. */
     @Query(value = """
             SELECT p.* FROM saved_posts s
             JOIN posts p ON p.id = s.post_id
             WHERE s.account_id = :me
-              AND s.created_at < :before
+              AND s.id < :before
               AND (""" + VIEWABLE_BY_ME + """
             )
-            ORDER BY s.created_at DESC, s.post_id DESC
+            ORDER BY s.id DESC
             LIMIT :limit
             """, nativeQuery = true)
-    List<Post> findSaved(@Param("me") Long me, @Param("before") LocalDateTime before, @Param("limit") int limit);
+    List<Post> findSaved(@Param("me") Long me, @Param("before") Long before, @Param("limit") int limit);
 
-    /** Posts :me liked before :before (like time), most recently liked first, that :me may still see. */
+    /** Posts :me liked before cursor :before (post_likes.id), most recently liked first, that :me may still see. */
     @Query(value = """
             SELECT p.* FROM post_likes l
             JOIN posts p ON p.id = l.post_id
             WHERE l.account_id = :me
-              AND l.created_at < :before
+              AND l.id < :before
               AND (""" + VIEWABLE_BY_ME + """
             )
-            ORDER BY l.created_at DESC, l.post_id DESC
+            ORDER BY l.id DESC
             LIMIT :limit
             """, nativeQuery = true)
-    List<Post> findLiked(@Param("me") Long me, @Param("before") LocalDateTime before, @Param("limit") int limit);
+    List<Post> findLiked(@Param("me") Long me, @Param("before") Long before, @Param("limit") int limit);
 
     /** Posts on a user's profile (not in groups), filtered by the visibilities the viewer may see. */
     @Query("""

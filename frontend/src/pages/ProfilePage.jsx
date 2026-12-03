@@ -39,10 +39,14 @@ function Stat({ value, label, onClick }) {
 
 export default function ProfilePage() {
   const { id } = useParams();
+  return <ProfileView key={id} id={id} />;
+}
+
+function ProfileView({ id }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { data: profile, isLoading, isError, error } = useProfile(id);
+  const { data: profile, isLoading, isError, error, refetch } = useProfile(id);
   const { data: rel } = useRelationship(id);
   const posts = useUserPosts(id, Boolean(rel) && rel.status !== 'BLOCKED');
   const openDirect = useOpenDirect();
@@ -57,10 +61,11 @@ export default function ProfilePage() {
     const notFound = error?.response?.status === 404;
     return (
       <Paper sx={{ maxWidth: 800, mx: 'auto' }}>
+        <PageTitle>{notFound ? 'Không tìm thấy người dùng' : 'Lỗi tải trang cá nhân'}</PageTitle>
         {notFound
           ? <EmptyState icon={UserRoundX} title="Không tìm thấy người dùng"
                         description="Liên kết có thể không đúng hoặc tài khoản này không còn tồn tại." />
-          : <ErrorState error={error} />}
+          : <ErrorState error={error} onRetry={refetch} />}
       </Paper>
     );
   }

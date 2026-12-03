@@ -35,11 +35,10 @@ export default function PostList({ query, emptyText, hideGroup = false, exclude 
       </Stack>
     );
   }
-  if (query.isError) {
+  const posts = (query.data?.pages.flatMap((p) => p.items) ?? []).filter((p) => !exclude?.has(p.id));
+  if (query.isError && posts.length === 0) {
     return <Paper><ErrorState error={query.error} onRetry={() => query.refetch()} /></Paper>;
   }
-
-  const posts = (query.data?.pages.flatMap((p) => p.items) ?? []).filter((p) => !exclude?.has(p.id));
   if (posts.length === 0 && !exclude?.size) {
     return <Paper><EmptyState icon={Newspaper} description={emptyText} /></Paper>;
   }
@@ -57,7 +56,10 @@ export default function PostList({ query, emptyText, hideGroup = false, exclude 
       ))}
       <Box ref={sentinelRef} sx={{ height: 1 }} />
       {query.isFetchingNextPage && <LoadingState compact label="Đang tải thêm bài viết..." />}
-      {!query.hasNextPage && (
+      {query.isFetchNextPageError && (
+        <Paper><ErrorState compact error={query.error} onRetry={() => query.fetchNextPage()} /></Paper>
+      )}
+      {!query.hasNextPage && !query.isFetchNextPageError && (
         <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center', py: 1 }}>
           Bạn đã xem hết bài viết.
         </Typography>

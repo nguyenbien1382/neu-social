@@ -19,12 +19,14 @@ export default function CoursesPage() {
 
   const params = { ...(q && { q }), ...(facultyId !== '' && { facultyId }), ...(followed && { followed: true }) };
   const query = useCourseList(params);
+  const hasFilter = Boolean(q || facultyId !== '');
 
   return (
     <Box sx={{ maxWidth: 1000, mx: 'auto' }}>
       <PageHeader title="Học phần"
                   subtitle="Theo dõi học phần để thấy bài viết, câu hỏi và tài liệu của học phần đó trên bảng tin." />
       <Tabs value={followed ? 'followed' : 'all'} onChange={(_, v) => setSearchParams(v === 'all' ? {} : { tab: v })}
+            aria-label="Danh mục học phần"
             sx={{ mb: 2.5, borderBottom: 1, borderColor: 'divider' }}>
         <Tab value="all" label="Tất cả học phần" />
         <Tab value="followed" label="Đang theo dõi" />
@@ -43,8 +45,8 @@ export default function CoursesPage() {
       </Paper>
 
       <CourseGrid query={query}
-                  empty={followed ? 'Bạn chưa theo dõi học phần nào' : 'Không tìm thấy học phần phù hợp'}
-                  hint={followed ? 'Mở tab “Tất cả học phần” và nhấn “Theo dõi” trên học phần bạn đang học.' : undefined} />
+                  empty={followed && !hasFilter ? 'Bạn chưa theo dõi học phần nào' : 'Không tìm thấy học phần phù hợp'}
+                  hint={followed && !hasFilter ? 'Mở tab “Tất cả học phần” và nhấn “Theo dõi” trên học phần bạn đang học.' : undefined} />
     </Box>
   );
 }

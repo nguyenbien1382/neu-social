@@ -17,13 +17,15 @@ export default function GroupDeadlinesTab({ group }) {
   const [past, setPast] = useState(false);
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
   const query = useGroupDeadlines(group.id, past);
   const action = useGroupAction(group.id);
 
   return (
     <>
       <Stack direction="row" sx={{ alignItems: 'center', px: 1, borderBottom: 1, borderColor: 'divider' }}>
-        <Tabs value={past ? 'past' : 'upcoming'} onChange={(_, v) => setPast(v === 'past')} sx={{ flex: 1 }}>
+        <Tabs value={past ? 'past' : 'upcoming'} onChange={(_, v) => setPast(v === 'past')}
+              aria-label="Lọc hạn nộp" sx={{ flex: 1 }}>
           <Tab value="upcoming" label="Sắp đến hạn" />
           <Tab value="past" label="Đã qua" />
         </Tabs>
@@ -33,6 +35,8 @@ export default function GroupDeadlinesTab({ group }) {
           </Button>
         )}
       </Stack>
+
+      {deleteError && <Alert severity="error" onClose={() => setDeleteError('')} sx={{ m: 2, mb: 0 }}>{deleteError}</Alert>}
 
       {query.isLoading && <LoadingState compact />}
       {query.isError && <ErrorState compact error={query.error} onRetry={() => query.refetch()} />}
@@ -81,8 +85,16 @@ export default function GroupDeadlinesTab({ group }) {
       <ConfirmDialog open={Boolean(deleting)} danger busy={action.isPending} title="Xóa hạn nộp?"
                      text={deleting && `“${deleting.title}” sẽ bị xóa khỏi lịch của nhóm.`} confirmLabel="Xóa"
                      onClose={() => setDeleting(null)}
-                     onConfirm={() => action.mutate({ action: 'deleteDeadline', deadlineId: deleting.id },
-                       { onSettled: () => setDeleting(null) })} />
+                     onConfirm={() => {
+                       setDeleteError('');
+                       action.mutate(
+                         { action: 'deleteDeadline', deadlineId: deleting.id },
+                         {
+                           onError: (e) => setDeleteError(getErrorMessage(e)),
+                           onSettled: () => setDeleting(null),
+                         },
+                       );
+                     }} />
     </>
   );
 }

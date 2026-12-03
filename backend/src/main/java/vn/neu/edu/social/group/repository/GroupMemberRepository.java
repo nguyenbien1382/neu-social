@@ -21,6 +21,8 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, GroupM
            select m.id.groupId as id, count(m) as total
            from GroupMember m
            where m.id.groupId in :ids and m.status = :status
+             and exists (select 1 from Account a where a.id = m.id.accountId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
            group by m.id.groupId
            """)
     List<IdCount> countByGroupIds(@Param("ids") Collection<Long> ids, @Param("status") MemberStatus status);
@@ -32,6 +34,22 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, GroupM
     List<GroupMember> findByIdGroupIdAndStatus(Long groupId, MemberStatus status);
 
     Page<GroupMember> findByIdGroupIdAndStatus(Long groupId, MemberStatus status, Pageable pageable);
+
+    @Query(value = """
+           select m from GroupMember m
+           where m.id.groupId = :groupId and m.status = :status
+             and exists (select 1 from Account a where a.id = m.id.accountId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
+           """,
+           countQuery = """
+           select count(m) from GroupMember m
+           where m.id.groupId = :groupId and m.status = :status
+             and exists (select 1 from Account a where a.id = m.id.accountId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
+           """)
+    Page<GroupMember> findActiveByGroupIdAndStatus(@Param("groupId") Long groupId,
+                                                   @Param("status") MemberStatus status,
+                                                   Pageable pageable);
 
     List<GroupMember> findByIdAccountIdAndRole(Long accountId, GroupRole role);
 
@@ -45,7 +63,12 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, GroupM
     List<Long> findAccountIdsByRoles(@Param("groupId") Long groupId, @Param("joined") MemberStatus joined,
                                      @Param("roles") Collection<GroupRole> roles);
 
-    @Query("select m.id.accountId from GroupMember m where m.id.groupId = :groupId and m.status = :status")
+    @Query("""
+           select m.id.accountId from GroupMember m
+           where m.id.groupId = :groupId and m.status = :status
+             and exists (select 1 from Account a where a.id = m.id.accountId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
+           """)
     List<Long> findAccountIds(@Param("groupId") Long groupId, @Param("status") MemberStatus status);
 
     @Query("select m.id.accountId from GroupMember m where m.id.groupId = :groupId and m.role = :role")

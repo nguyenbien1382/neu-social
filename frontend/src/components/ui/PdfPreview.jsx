@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Box, Button, Dialog, DialogActions, DialogTitle, IconButton, Typography, useMediaQuery,
+  Alert, Box, Button, Dialog, DialogActions, DialogTitle, IconButton, Typography, useMediaQuery,
 } from '@mui/material';
 import { Download, Eye, X } from 'lucide-react';
 import { fileApi } from '../../api/fileApi';
@@ -26,6 +26,8 @@ export function PdfPreviewButton({ fileId, name, size = 'small' }) {
 function PdfPreviewDialog({ fileId, name, onClose }) {
   const [url, setUrl] = useState(null);
   const [error, setError] = useState(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
   const fullScreen = useMediaQuery((t) => t.breakpoints.down('sm'));
 
   useEffect(() => {
@@ -44,6 +46,19 @@ function PdfPreviewDialog({ fileId, name, onClose }) {
     };
   }, [fileId]);
 
+  const handleDownload = async () => {
+    if (downloading) return;
+    setDownloadError('');
+    setDownloading(true);
+    try {
+      await fileApi.download(fileId, name);
+    } catch {
+      setDownloadError('Không thể tải tệp, vui lòng thử lại');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="lg" fullScreen={fullScreen}
             slotProps={{ paper: { sx: { height: { sm: '90dvh' } } } }}>
@@ -51,15 +66,15 @@ function PdfPreviewDialog({ fileId, name, onClose }) {
         <Typography variant="h6" component="span" noWrap sx={{ flex: 1, minWidth: 0 }}>{name}</Typography>
         <IconButton aria-label="Đóng" onClick={onClose}><X size={20} /></IconButton>
       </DialogTitle>
+      {downloadError && <Alert severity="error" onClose={() => setDownloadError('')} sx={{ mx: 2, mb: 1 }}>{downloadError}</Alert>}
       <Box sx={{ flex: 1, minHeight: 0, bgcolor: 'surface.muted', display: 'flex' }}>
         {error && <Box sx={{ m: 'auto' }}><ErrorState error={error} message={error.response ? undefined : 'Không mở được tệp PDF'} /></Box>}
         {!error && !url && <Box sx={{ m: 'auto' }}><LoadingState label="Đang mở tệp..." /></Box>}
         {url && <Box component="iframe" src={url} title={name} sx={{ flex: 1, border: 0, width: '100%' }} />}
       </Box>
       <DialogActions>
-        <Button startIcon={<Download size={16} />}
-                onClick={() => fileApi.download(fileId, name).catch(() => {})}>
-          Tải xuống
+        <Button startIcon={<Download size={16} />} disabled={downloading} onClick={handleDownload}>
+          {downloading ? 'Đang tải...' : 'Tải xuống'}
         </Button>
         <Button variant="contained" onClick={onClose}>Đóng</Button>
       </DialogActions>

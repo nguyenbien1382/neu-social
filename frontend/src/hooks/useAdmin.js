@@ -27,7 +27,10 @@ function useAdminMutation(mutationFn) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin'] }),
+    onSuccess: () => {
+      ['admin', 'post', 'feed', 'group', 'profile'].forEach((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }));
+    },
   });
 }
 
@@ -39,15 +42,15 @@ export const useModerate = () =>
   useAdminMutation(({ target, id, action, note, ...extra }) => adminApi.moderate(target, id, action, note, extra));
 
 /** Faculties, majors and tags (GET /catalog/...), for the admin catalog page */
-export const useCatalog = (kind) =>
-  useQuery({ queryKey: ['catalog', kind], queryFn: () => catalogApi[kind]() });
+export const useCatalog = (kind, enabled = true) =>
+  useQuery({ queryKey: ['catalog', kind], queryFn: () => catalogApi[kind](), enabled });
 
 /** save.mutate({ kind, id?, body }) creates (no id) or updates; remove.mutate({ kind, id }) */
 export function useCatalogMutations() {
   const queryClient = useQueryClient();
   const refresh = () => {
     // the admin lists plus every picker that reads the catalog (they cache it for the session)
-    ['catalog', 'faculties', 'majors', 'tags', 'courses', 'courseList', 'admin'].forEach((key) =>
+    ['catalog', 'faculties', 'majors', 'tags', 'courses', 'courseList', 'course', 'admin'].forEach((key) =>
       queryClient.invalidateQueries({ queryKey: [key] }));
   };
   const save = useMutation({

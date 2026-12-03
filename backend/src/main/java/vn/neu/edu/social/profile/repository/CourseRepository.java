@@ -15,6 +15,8 @@ import java.util.List;
 public interface CourseRepository extends JpaRepository<Course, Long> {
     List<Course> findAllByOrderByNameAsc();
     List<Course> findByFacultyIdOrderByNameAsc(Long facultyId);
+    boolean existsByCodeIgnoreCase(String code);
+    boolean existsByCodeIgnoreCaseAndIdNot(String code, Long id);
 
     /**
      * Admin course table, ordered by code. :pattern matches code or name ("%%" for no filter),

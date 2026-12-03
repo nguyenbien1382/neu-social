@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { authApi } from '../api/authApi';
 import { tokenStorage } from '../utils/tokenStorage';
@@ -13,33 +13,40 @@ export function AuthProvider({ children }) {
 
   // On page load: if a token exists, ask the backend who we are
   useEffect(() => {
-    if (!tokenStorage.getAccess()) return;
+    if (!tokenStorage.getAccess()) return undefined;
+    let active = true;
     authApi
       .me()
-      .then(setUser)
-      .catch(() => tokenStorage.clear())
-      .finally(() => setLoading(false));
+      .then((me) => { if (active) setUser(me); })
+      .catch(() => { if (active) tokenStorage.clear(); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, []);
 
-  const login = async (email, password) => {
+  const login = useCallback(async (email, password) => {
     const data = await authApi.login({ email, password });
     tokenStorage.save(data.accessToken, data.refreshToken);
     setUser(data.user);
     return data.user;
-  };
+  }, []);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     tokenStorage.clear();
     setUser(null);
     // Drop everything cached for this user (feed, chats, notifications...), so whoever logs in next
     // in this tab never sees it, not even for the moment before their own data loads
     queryClient.clear();
-  };
+  }, [queryClient]);
 
-  const updateUser = (changes) => setUser((u) => (u ? { ...u, ...changes } : u));
+  const updateUser = useCallback((changes) => setUser((u) => (u ? { ...u, ...changes } : u)), []);
+
+  const value = useMemo(
+    () => ({ user, loading, login, logout, updateUser }),
+    [user, loading, login, logout, updateUser],
+  );
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, updateUser }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

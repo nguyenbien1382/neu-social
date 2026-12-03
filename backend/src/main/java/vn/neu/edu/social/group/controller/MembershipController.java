@@ -44,7 +44,7 @@ public class MembershipController {
                                                               @PathVariable Long groupId,
                                                               @RequestParam(defaultValue = "0") int page,
                                                               @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(membershipService.members(user, groupId, page, Math.max(1, Math.min(size, 50))));
+        return ApiResponse.ok(membershipService.members(user, groupId, Math.max(0, page), Math.max(1, Math.min(size, 50))));
     }
 
     /** ban=true also keeps them out of the group until unbanned. */
@@ -72,7 +72,7 @@ public class MembershipController {
                                                         @PathVariable Long groupId,
                                                         @RequestParam(defaultValue = "0") int page,
                                                         @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(membershipService.bans(user, groupId, page, Math.max(1, Math.min(size, 50))));
+        return ApiResponse.ok(membershipService.bans(user, groupId, Math.max(0, page), Math.max(1, Math.min(size, 50))));
     }
 
     @PostMapping("/bans/{accountId:\\d+}")
@@ -122,7 +122,7 @@ public class MembershipController {
                                                             @PathVariable Long groupId,
                                                             @RequestParam(defaultValue = "0") int page,
                                                             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(membershipService.requests(user, groupId, page, Math.max(1, Math.min(size, 50))));
+        return ApiResponse.ok(membershipService.requests(user, groupId, Math.max(0, page), Math.max(1, Math.min(size, 50))));
     }
 
     @PostMapping("/requests/{accountId:\\d+}/approve")

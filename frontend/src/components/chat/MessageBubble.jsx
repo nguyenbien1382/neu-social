@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, useState } from 'react';
 import {
   Avatar, Box, ButtonBase, Dialog, IconButton, Link, Menu, MenuItem, Paper, Popover, Stack, Tooltip, Typography,
 } from '@mui/material';
@@ -8,8 +8,10 @@ import { stripMarkup } from '../../utils/richText';
 import { fileApi } from '../../api/fileApi';
 import { useMessageAction } from '../../hooks/useChat';
 import EmojiPicker from '../post/EmojiPicker';
-import ReportDialog from '../report/ReportDialog';
 import ConfirmDialog from '../ui/ConfirmDialog';
+import LoadOnOpen from '../ui/LoadOnOpen';
+
+const ReportDialog = lazy(() => import('../report/ReportDialog'));
 
 const QUICK_REACTIONS = ['👍', '❤️', '😆', '😮', '😢', '😡'];
 
@@ -57,6 +59,8 @@ export default function MessageBubble({
   const action = useMessageAction(conversationId);
 
   const [downloadError, setDownloadError] = useState('');
+  const [downloading, setDownloading] = useState(false);
+  const [actionError, setActionError] = useState('');
   const [viewing, setViewing] = useState(false);
   const [reactAnchor, setReactAnchor] = useState(null);
   const [pickerAnchor, setPickerAnchor] = useState(null);
@@ -70,9 +74,15 @@ export default function MessageBubble({
   const bubbleColors = mine
     ? { bgcolor: 'primary.dark', color: 'common.white' }
     : { bgcolor: 'background.paper', color: 'text.primary', border: 1, borderColor: 'divider' };
+  const hasMenu = !hidden;
   const actionsOpen = Boolean(reactAnchor || pickerAnchor || menuAnchor);
 
-  const run = (name, extra = {}) => action.mutate({ action: name, messageId: message.id, ...extra });
+  const run = (name, extra = {}) => {
+    setActionError('');
+    action.mutate({ action: name, messageId: message.id, ...extra }, {
+      onError: (e) => setActionError(e?.response?.data?.message ?? 'Không thể thực hiện thao tác'),
+    });
+  };
 
   // One reaction per person: choosing your current emoji again removes it, another one replaces it
   const react = (emoji) => {
@@ -95,9 +105,17 @@ export default function MessageBubble({
   };
 
   // The download endpoint needs the Bearer token, so fetch it with Axios instead of a plain link
-  const download = () => {
+  const download = async () => {
+    if (downloading) return;
     setDownloadError('');
-    fileApi.download(file.id, file.originalName).catch(() => setDownloadError('Không thể tải tệp'));
+    setDownloading(true);
+    try {
+      await fileApi.download(file.id, file.originalName);
+    } catch {
+      setDownloadError('Không thể tải tệp');
+    } finally {
+      setDownloading(false);
+    }
   };
 
   // ---------- the message itself ----------
@@ -126,8 +144,9 @@ export default function MessageBubble({
 
         {type === 'FILE' && file && !isImage && (
           <Paper elevation={0} sx={{ px: 1.5, py: 0.75, borderRadius: 4, ...bubbleColors }}>
-            <Link component="button" type="button" color="inherit" underline="always" onClick={download}
-                  sx={{ textAlign: 'left', wordBreak: 'break-all' }}>
+            <Link component="button" type="button" color="inherit" underline="always"
+                  disabled={downloading} onClick={download}
+                  sx={{ textAlign: 'left', wordBreak: 'break-all', opacity: downloading ? 0.6 : 1 }}>
               {file.originalName}
             </Link>
           </Paper>
@@ -164,7 +183,7 @@ export default function MessageBubble({
   // ---------- react, reply, ⋮ ----------
   // Mouse: all three appear on hover (or when a button has keyboard focus).
   // Touch: only ⋮ is shown, always; react and reply are inside its menu, so the bubble keeps its width.
-  const actions = (
+  const actions = ((!recalled && !touch) || hasMenu) ? (
     <Stack direction={mine ? 'row-reverse' : 'row'} className="msg-actions"
            sx={{ alignItems: 'center', opacity: actionsOpen || touch ? 1 : 0, transition: 'opacity 0.15s',
                  flexShrink: 0 }}>
@@ -182,13 +201,15 @@ export default function MessageBubble({
           </IconButton>
         </Tooltip>
       )}
-      <Tooltip title="Xem thêm">
-        <IconButton size="small" aria-label="Tùy chọn tin nhắn" onClick={(e) => setMenuAnchor(e.currentTarget)}>
-          <EllipsisVertical size={17} />
-        </IconButton>
-      </Tooltip>
+      {hasMenu && (
+        <Tooltip title="Xem thêm">
+          <IconButton size="small" aria-label="Tùy chọn tin nhắn" onClick={(e) => setMenuAnchor(e.currentTarget)}>
+            <EllipsisVertical size={17} />
+          </IconButton>
+        </Tooltip>
+      )}
     </Stack>
-  );
+  ) : null;
 
   return (
     // The id lets a search result scroll to this message (jumpToMessage)
@@ -234,6 +255,8 @@ export default function MessageBubble({
           <Stack direction="row" spacing={0.5} sx={{ mt: -0.5, zIndex: 1 }}>
             {reactions.map((r) => (
               <ButtonBase key={r.emoji} onClick={() => react(r.emoji)}
+                          aria-pressed={Boolean(r.mine)}
+                          aria-label={`${r.mine ? 'Bỏ' : 'Thả'} cảm xúc ${r.emoji} (${r.count})`}
                           sx={{ px: 0.75, py: 0.125, borderRadius: 3, fontSize: 13, bgcolor: r.mine ? 'surface.sage' : 'background.paper',
                                 border: 1, borderColor: r.mine ? 'primary.main' : 'divider' }}>
                 {r.emoji}{r.count > 1 && <Box component="span" sx={{ ml: 0.25 }}>{r.count}</Box>}
@@ -242,7 +265,9 @@ export default function MessageBubble({
           </Stack>
         )}
 
-        {downloadError && <Typography variant="caption" color="error">{downloadError}</Typography>}
+        {(downloadError || actionError) && (
+          <Typography variant="caption" color="error">{downloadError || actionError}</Typography>
+        )}
         {seen && <SeenLine seen={seen} />}
         <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
           {message.pinned && <Pin size={13} />}
@@ -268,6 +293,8 @@ export default function MessageBubble({
         <Stack direction="row" sx={{ p: 0.5 }}>
           {QUICK_REACTIONS.map((emoji) => (
             <ButtonBase key={emoji} onClick={() => react(emoji)}
+                        aria-label={`Bày tỏ cảm xúc ${emoji}`}
+                        aria-pressed={emoji === myReaction}
                         sx={{ fontSize: 22, width: 36, height: 36, borderRadius: '50%',
                               bgcolor: emoji === myReaction ? 'action.selected' : 'transparent',
                               '&:hover': { bgcolor: 'action.hover' } }}>
@@ -275,7 +302,7 @@ export default function MessageBubble({
             </ButtonBase>
           ))}
           <IconButton size="small" aria-label="Chọn biểu tượng cảm xúc khác"
-                      onClick={(e) => { setPickerAnchor(e.currentTarget); setReactAnchor(null); }}>
+                      onClick={() => { const anchor = reactAnchor; setReactAnchor(null); setPickerAnchor(anchor); }}>
             <Plus size={18} />
           </IconButton>
         </Stack>
@@ -311,8 +338,10 @@ export default function MessageBubble({
                      onClose={() => setConfirm(null)} />
 
       {!mine && (
-        <ReportDialog open={reporting} onClose={() => setReporting(false)}
-                      targetType="MESSAGE" targetId={message.id} />
+        <LoadOnOpen open={reporting}>
+          <ReportDialog open={reporting} onClose={() => setReporting(false)}
+                        targetType="MESSAGE" targetId={message.id} />
+        </LoadOnOpen>
       )}
 
       {isImage && (

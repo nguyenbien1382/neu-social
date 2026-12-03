@@ -9,6 +9,7 @@ import { getErrorMessage } from '../../utils/errors';
 import { STATE_LABEL } from '../../utils/adminLabels';
 import NoteDialog from '../../components/admin/NoteDialog';
 import PageHeader from '../../components/ui/PageHeader';
+import { ErrorState, LoadingState } from '../../components/ui/States';
 
 const ACTIONS = {
   lock: { title: 'Khóa nhóm', required: true },
@@ -24,12 +25,22 @@ export default function AdminGroupsPage() {
   const q = useDebounce(text.trim(), 300);
 
   const params = { ...(q && { q }), ...(status && { status }) };
-  const { data } = useAdminList('groups', params, page);
+  const { data, isLoading, isError, error, refetch } = useAdminList('groups', params, page);
   const moderate = useModerate();
+  const totalPages = data ? Math.max(1, Math.ceil(data.totalElements / data.size)) : 1;
 
   const run = (note) => {
-    moderate.mutate({ target: 'groups', id: pending.id, action: pending.action, note });
-    setPending(null);
+    const req = pending;
+    moderate.mutate(
+      { target: 'groups', id: req.id, action: req.action, note },
+      {
+        onSuccess: () => {
+          setPending(null);
+          if ((data?.items.length ?? 0) <= 1 && page > 0 && status) setPage((p) => Math.max(0, p - 1));
+        },
+        onError: () => setPending(null),
+      },
+    );
   };
 
   return (
@@ -46,7 +57,9 @@ export default function AdminGroupsPage() {
       </Stack>
 
       {moderate.isError && <Alert severity="error" sx={{ mb: 2 }}>{getErrorMessage(moderate.error)}</Alert>}
+      {isError && <Paper sx={{ mb: 2 }}><ErrorState compact error={error} onRetry={refetch} /></Paper>}
 
+      {isLoading ? <LoadingState /> : (
       <Paper tabIndex={0} role="region" aria-labelledby={captionId} sx={{ overflowX: 'auto' }}>
         <Table sx={{ minWidth: 720 }}>
           <caption id={captionId} className="visually-hidden">Danh sách nhóm học tập</caption>
@@ -70,21 +83,29 @@ export default function AdminGroupsPage() {
                 <TableCell>{new Date(g.createdAt).toLocaleDateString('vi-VN')}</TableCell>
                 <TableCell align="right">
                   {g.status === 'ACTIVE' && (
-                    <Button size="small" color="error" onClick={() => setPending({ id: g.id, action: 'lock' })}>Khóa</Button>
+                    <Button size="small" color="error" disabled={moderate.isPending} onClick={() => setPending({ id: g.id, action: 'lock' })}>Khóa</Button>
                   )}
                   {g.status === 'LOCKED' && (
-                    <Button size="small" onClick={() => setPending({ id: g.id, action: 'unlock' })}>Mở khóa</Button>
+                    <Button size="small" disabled={moderate.isPending} onClick={() => setPending({ id: g.id, action: 'unlock' })}>Mở khóa</Button>
                   )}
                 </TableCell>
               </TableRow>
             ))}
+            {data && data.items.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={5} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                  Không có nhóm học tập nào phù hợp.
+                </TableCell>
+              </TableRow>
+            )}
           </TableBody>
         </Table>
       </Paper>
+      )}
 
-      {data && data.totalElements > data.size && (
+      {data && (data.totalElements > data.size || page > 0) && (
         <Box display="flex" justifyContent="center" mt={2}>
-          <Pagination page={page + 1} count={Math.ceil(data.totalElements / data.size)}
+          <Pagination page={Math.min(page + 1, totalPages)} count={totalPages}
                       onChange={(_, value) => setPage(value - 1)} />
         </Box>
       )}

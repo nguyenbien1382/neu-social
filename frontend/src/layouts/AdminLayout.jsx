@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import { Link as RouterLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Box, ButtonBase, Divider, Typography } from '@mui/material';
-import { ArrowLeft, BookOpen, ChartColumn, FileText, Flag, LayoutDashboard, LogOut, School, ScrollText, UserRoundCog } from 'lucide-react';
+import { ArrowLeft, BookOpen, ChartColumn, Flag, LayoutDashboard, LogOut, ScrollText } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useDashboard } from '../hooks/useAdmin';
 import BrandMark from '../components/ui/BrandMark';
@@ -12,9 +12,7 @@ const NAV = [
   ['/admin', 'Tổng quan', LayoutDashboard],
   ['/admin/statistics', 'Thống kê', ChartColumn],
   ['/admin/reports', 'Báo cáo vi phạm', Flag],
-  ['/admin/accounts', 'Tài khoản', UserRoundCog],
-  ['/admin/posts', 'Bài viết', FileText],
-  ['/admin/groups', 'Nhóm học tập', School],
+  // Tạm thời ẩn: Tài khoản (/admin/accounts), Bài viết (/admin/posts), Nhóm học tập (/admin/groups)
   ['/admin/catalog', 'Danh mục', BookOpen],
   ['/admin/logs', 'Nhật ký quản trị', ScrollText],
 ];
@@ -65,11 +63,12 @@ export default function AdminLayout() {
         <Box sx={{ px: 0.5, pt: { md: 0.5 }, pb: { xs: 1.5, md: 2.5 }, display: 'flex', alignItems: 'center',
                    justifyContent: 'space-between', gap: 1 }}>
           <BrandMark light size={34} to="/admin" />
-          <Typography variant="overline" sx={{ color: 'primary.light', lineHeight: 1 }}>Quản trị</Typography>
+          <Typography variant="overline" sx={{ color: 'primary.light', fontSize: '0.875rem', letterSpacing: '0.06em', lineHeight: 1, whiteSpace: 'nowrap' }}>Quản trị</Typography>
         </Box>
 
         <Box sx={{ display: 'flex', flexDirection: { xs: 'row', md: 'column' }, gap: 0.5,
-                   overflowX: { xs: 'auto', md: 'visible' }, flex: { md: 1 }, pb: { xs: 0.5, md: 0 } }}>
+                   overflowX: { xs: 'auto', md: 'visible' }, overflowY: { md: 'auto' },
+                   minHeight: 0, flex: { md: 1 }, pb: { xs: 0.5, md: 0 } }}>
           {NAV.map(([to, label, icon]) => (
             <AdminNavItem key={to} component={RouterLink} to={to} icon={icon} label={label}
                           active={pathname === to} badge={to === '/admin/reports' ? pending : 0} />

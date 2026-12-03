@@ -19,22 +19,26 @@ import java.util.List;
  */
 public interface CommentRepository extends JpaRepository<Comment, Long> {
 
-    /** Level-1 comments, newest first, older than :before. */
+    /** Level-1 comments, newest first, older than :before (ACTIVE authors only). */
     @Query("""
            select c from Comment c
            where c.postId = :postId and c.parentId is null and c.status = :status
              and c.id < :before and (c.anonymous = true or c.authorId not in :excluded)
+             and exists (select 1 from Account a where a.id = c.authorId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
            order by c.id desc
            """)
     List<Comment> findTopLevel(@Param("postId") Long postId, @Param("status") CommentStatus status,
                                @Param("before") Long before, @Param("excluded") Collection<Long> excluded,
                                Limit limit);
 
-    /** Replies of one comment, oldest first, newer than :after. */
+    /** Replies of one comment, oldest first, newer than :after (ACTIVE authors only). */
     @Query("""
            select c from Comment c
            where c.parentId = :parentId and c.status = :status
              and c.id > :after and (c.anonymous = true or c.authorId not in :excluded)
+             and exists (select 1 from Account a where a.id = c.authorId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
            order by c.id asc
            """)
     List<Comment> findReplies(@Param("parentId") Long parentId, @Param("status") CommentStatus status,
@@ -46,6 +50,8 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
            from Comment c
            where c.parentId in :ids and c.status = :status
              and (c.anonymous = true or c.authorId not in :excluded)
+             and exists (select 1 from Account a where a.id = c.authorId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
            group by c.parentId
            """)
     List<IdCount> countReplies(@Param("ids") Collection<Long> ids, @Param("status") CommentStatus status,
@@ -55,13 +61,35 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
            select c.postId as id, count(c) as total
            from Comment c
            where c.postId in :ids and c.status = :status
+             and exists (select 1 from Account a where a.id = c.authorId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
            group by c.postId
            """)
     List<IdCount> countByPostIds(@Param("ids") Collection<Long> ids, @Param("status") CommentStatus status);
 
-    /** Posts holding a visible comment that uses this image (for the download permission check). */
-    @Query("select c.postId from Comment c where c.imageFileId = :fileId and c.status = :status")
-    List<Long> findPostIdsByImageFileId(@Param("fileId") Long fileId, @Param("status") CommentStatus status);
+    /** Visible comments holding this image (for the download permission check). */
+    List<Comment> findByImageFileIdAndStatus(Long imageFileId, CommentStatus status);
+
+    @Query("select c.id from Comment c where c.postId = :postId")
+    List<Long> findIdsByPostId(@Param("postId") Long postId);
+
+    @Query("select c.id from Comment c where c.postId in :postIds")
+    List<Long> findIdsByPostIdIn(@Param("postIds") Collection<Long> postIds);
+
+    @Query("""
+           select c.id from Comment c
+           where c.id in :ids and c.status = :status
+             and exists (select 1 from Account a where a.id = c.authorId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
+           """)
+    List<Long> findActiveVisibleIds(@Param("ids") Collection<Long> ids, @Param("status") CommentStatus status);
+
+    @Query("""
+           select c.id from Comment c
+           where c.parentId = :id
+              or c.parentId in (select d.id from Comment d where d.parentId = :id)
+           """)
+    List<Long> findDescendantIds(@Param("id") Long id);
 
     long countByParentIdAndStatus(Long parentId, CommentStatus status);
 
@@ -77,17 +105,26 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
            """)
     int updateStatusOfDescendants(@Param("id") Long id, @Param("status") CommentStatus status);
 
-    /**
-     * Moves everything below one comment (replies and replies-of-replies, as in
-     * {@link #updateStatusOfDescendants}) from one status to another; other statuses stay as they are.
-     */
+    /** Marks VISIBLE descendants as cascade-hidden when an admin hides their ancestor. */
     @Modifying
     @Query("""
-           update Comment c set c.status = :to
-           where c.status = :from
+           update Comment c set c.status = vn.neu.edu.social.interaction.entity.CommentStatus.HIDDEN,
+                                c.cascadeHidden = true
+           where c.status = vn.neu.edu.social.interaction.entity.CommentStatus.VISIBLE
              and (c.parentId = :id
                   or c.parentId in (select d.id from Comment d where d.parentId = :id))
            """)
-    int moveDescendants(@Param("id") Long id,
-                        @Param("from") CommentStatus from, @Param("to") CommentStatus to);
+    int cascadeHideDescendants(@Param("id") Long id);
+
+    /** Restores only descendants that were cascade-hidden (never resurrects independently moderated replies). */
+    @Modifying
+    @Query("""
+           update Comment c set c.status = vn.neu.edu.social.interaction.entity.CommentStatus.VISIBLE,
+                                c.cascadeHidden = false
+           where c.status = vn.neu.edu.social.interaction.entity.CommentStatus.HIDDEN
+             and c.cascadeHidden = true
+             and (c.parentId = :id
+                  or c.parentId in (select d.id from Comment d where d.parentId = :id))
+           """)
+    int restoreCascadeHiddenDescendants(@Param("id") Long id);
 }

@@ -1,10 +1,11 @@
 server:
-  port: 8081
+  port: ${SERVER_PORT:8081}
+  forward-headers-strategy: framework
 spring:
   datasource:
-    url: jdbc:postgresql://localhost:5433/neu_social
-    username: neu
-    password: neu123
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/neu_social}
+    username: ${DB_USERNAME:neu}
+    password: ${DB_PASSWORD:neu123}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -28,8 +29,11 @@ spring:
       mail.smtp.auth: true
       mail.smtp.starttls.enable: true
 app:
-  upload-dir: F:/neu-social-uploads
+  upload-dir: ${UPLOAD_DIR:F:/neu-social-uploads}
   mail-from: ${MAIL_FROM:no-reply@neu-social.local}
+  websocket:
+    # Comma-separated origin patterns allowed to open /ws (e.g. https://neusocial.me)
+    allowed-origin-patterns: ${WS_ALLOWED_ORIGINS:http://localhost:*}
   jwt:
     # at least 32 bytes; override with JWT_SECRET outside development
     secret: ${JWT_SECRET:yZASyvhjuJc6cFdC1ExjfaK8MsqfSieUTSXgGpDUAc4QjP0IoMZYnBBi+Hkvqh6AZKDnHoNc9g2A5m01Tu14cw==}
@@ -45,5 +49,5 @@ app:
     student-code-pattern: "\\d{8}"
   admin:
     # AdminInitializer creates this account on startup only if both are set
-    email: admin@neusocial.local
-    password: Admin@12345
+    email: ${ADMIN_EMAIL:admin@neusocial.local}
+    password: ${ADMIN_PASSWORD:Admin@12345}

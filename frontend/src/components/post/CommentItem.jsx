@@ -1,24 +1,26 @@
 import { lazy, useState } from 'react';
 import {
-  Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle,
+  Alert, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTitle,
   IconButton, Link, Stack, Typography,
 } from '@mui/material';
 import { CircleCheck, ThumbsUp, X } from 'lucide-react';
 import { useCommentMutations, useReplies, useToggleCommentLike } from '../../hooks/useInteractions';
 import { useAcceptAnswer } from '../../hooks/usePosts';
+import { getErrorMessage } from '../../utils/errors';
 import RelativeTime from '../ui/RelativeTime';
 import { AuthorAvatar, AuthorLink } from './Author';
 import CommentInput from './CommentInput';
 import RichText from '../ui/RichText';
 import LoadOnOpen from '../ui/LoadOnOpen';
-import { LoadingState } from '../ui/States';
+import { ErrorState, LoadingState } from '../ui/States';
 
 const ReportDialog = lazy(() => import('../report/ReportDialog'));
 
-const ActionLink =({ children, onClick, active = false }) => (
-  <Link component="button" type="button" variant="caption" underline="hover"
+const ActionLink = ({ children, onClick, active = false, disabled = false }) => (
+  <Link component="button" type="button" variant="caption" underline="hover" disabled={disabled}
         color={active ? 'primary.dark' : 'text.secondary'} onClick={onClick} aria-pressed={active || undefined}
-        sx={{ fontWeight: active ? 700 : 600, transition: 'color 160ms', '&:hover': { color: 'primary.dark' } }}>
+        sx={{ fontWeight: active ? 700 : 600, transition: 'color 160ms', '&:hover': { color: 'primary.dark' },
+              '&:disabled': { opacity: 0.5, pointerEvents: 'none' } }}>
     {children}
   </Link>
 );
@@ -186,15 +188,16 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
       </LoadOnOpen>
 
       {/* UC06 flow 3.5: confirm before deleting */}
-      <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)}>
+      <Dialog open={confirmDelete} onClose={() => { if (!remove.isPending) { setConfirmDelete(false); remove.reset(); } }}>
         <DialogTitle>Xóa bình luận?</DialogTitle>
         <DialogContent>
+          {remove.isError && <Alert severity="error" sx={{ mb: 1.5 }}>{getErrorMessage(remove.error)}</Alert>}
           {canHaveReplies && comment.replyCount > 0
             ? 'Bình luận này và các phản hồi của nó sẽ bị xóa.'
             : 'Bình luận sẽ bị xóa vĩnh viễn.'}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setConfirmDelete(false)}>Hủy</Button>
+          <Button disabled={remove.isPending} onClick={() => { setConfirmDelete(false); remove.reset(); }}>Hủy</Button>
           <Button color="error" disabled={remove.isPending}
                   onClick={() => remove.mutate(comment, { onSuccess: () => setConfirmDelete(false) })}>
             Xóa
@@ -210,12 +213,15 @@ function ReplyList({ comment, post, depth, onReplyTo }) {
   const replies = query.data?.pages.flatMap((p) => p.items) ?? [];
 
   if (query.isLoading) return <LoadingState compact size={18} />;
+  if (query.isError) return <ErrorState compact error={query.error} onRetry={() => query.refetch()} />;
 
   return (
     <Stack spacing={1} sx={{ mt: 1 }}>
       {replies.map((r) => <CommentItem key={r.id} comment={r} post={post} depth={depth} onReplyTo={onReplyTo} />)}
       {query.hasNextPage && (
-        <ActionLink onClick={() => query.fetchNextPage()}>Xem thêm phản hồi</ActionLink>
+        <ActionLink disabled={query.isFetchingNextPage} onClick={() => query.fetchNextPage()}>
+          {query.isFetchingNextPage ? 'Đang tải...' : 'Xem thêm phản hồi'}
+        </ActionLink>
       )}
     </Stack>
   );

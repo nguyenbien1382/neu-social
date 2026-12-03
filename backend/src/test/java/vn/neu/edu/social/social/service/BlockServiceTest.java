@@ -6,8 +6,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import vn.neu.edu.social.auth.repository.AccountRepository;
+import vn.neu.edu.social.group.repository.GroupInviteRepository;
 import vn.neu.edu.social.notification.service.NotificationService;
-import vn.neu.edu.social.social.entity.BlockId;
 import vn.neu.edu.social.social.entity.Friendship;
 import vn.neu.edu.social.social.entity.FriendshipStatus;
 import vn.neu.edu.social.social.repository.BlockRepository;
@@ -22,7 +22,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/** Blocking drops follows and pending friend requests, but keeps an accepted friendship. */
+/** Blocking drops follows, group invites and pending friend requests, but keeps an accepted friendship. */
 @ExtendWith(MockitoExtension.class)
 class BlockServiceTest {
 
@@ -32,6 +32,7 @@ class BlockServiceTest {
     @Mock BlockRepository blockRepository;
     @Mock FollowRepository followRepository;
     @Mock FriendshipRepository friendshipRepository;
+    @Mock GroupInviteRepository groupInviteRepository;
     @Mock NotificationService notificationService;
     @Mock AccountRepository accountRepository;
     @Mock UserCardMapper userCards;
@@ -47,7 +48,7 @@ class BlockServiceTest {
 
     private void newBlock() {
         when(accountRepository.existsById(OTHER)).thenReturn(true);
-        when(blockRepository.existsById(new BlockId(ME, OTHER))).thenReturn(false);
+        when(blockRepository.insertIgnore(ME, OTHER)).thenReturn(1);
     }
 
     @Test
@@ -59,6 +60,7 @@ class BlockServiceTest {
         service.block(ME, OTHER);
 
         verify(followRepository).deleteBetween(ME, OTHER);
+        verify(groupInviteRepository).deleteBetween(ME, OTHER);
         verify(friendshipRepository).delete(theirs);
         verify(notificationService).removeFriendRequest(ME, OTHER);   // I was the receiver
     }

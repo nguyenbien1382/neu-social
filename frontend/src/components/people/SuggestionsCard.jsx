@@ -12,6 +12,7 @@ function SuggestionRow({ item, compact }) {
   return (
     <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', py: compact ? 0.75 : 1 }}>
       <Avatar component={RouterLink} to={`/users/${user.id}`} src={user.avatarUrl ?? undefined}
+              alt="" aria-label={`Trang cá nhân của ${user.fullName}`}
               sx={{ width: compact ? 38 : 44, height: compact ? 38 : 44, textDecoration: 'none' }}>
         {user.fullName?.[0]}
       </Avatar>

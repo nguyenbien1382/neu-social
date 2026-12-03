@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.neu.edu.social.auth.entity.AccountRole;
 import vn.neu.edu.social.auth.entity.AccountStatus;
+import vn.neu.edu.social.auth.repository.AccountRepository;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.common.PageResponse;
@@ -26,6 +27,7 @@ import vn.neu.edu.social.group.entity.MemberStatus;
 import vn.neu.edu.social.group.entity.StudyGroup;
 import vn.neu.edu.social.group.repository.GroupMemberRepository;
 import vn.neu.edu.social.group.repository.StudyGroupRepository;
+import vn.neu.edu.social.interaction.repository.CommentRepository;
 import vn.neu.edu.social.notification.entity.NotificationType;
 import vn.neu.edu.social.notification.service.NotificationService;
 import vn.neu.edu.social.post.entity.PostStatus;
@@ -58,6 +60,8 @@ public class GroupService {
     private final UserCardMapper userCards;
     private final NotificationService notificationService;
     private final BlockRepository blockRepository;
+    private final CommentRepository commentRepository;
+    private final AccountRepository accountRepository;
 
     // ---------- UC04 main flow: create (steps 4–8) ----------
 
@@ -94,9 +98,13 @@ public class GroupService {
         StudyGroup group = requireActive(groupId);
         requireOwner(me, groupId);
         group.setStatus(GroupStatus.DELETED);            // decision 6
-        // The group page and every post in it are gone for good (a locked group can come back, so not then)
+        // The group page and every post/comment in it are gone for good (a locked group can come back, so not then)
         notificationService.forgetTargets("GROUP", List.of(groupId));
-        notificationService.forgetTargets("POST", postRepository.findIdsByGroupId(groupId));
+        List<Long> postIds = postRepository.findIdsByGroupId(groupId);
+        notificationService.forgetTargets("POST", postIds);
+        if (!postIds.isEmpty()) {
+            notificationService.forgetTargets("COMMENT", commentRepository.findIdsByPostIdIn(postIds));
+        }
     }
 
     // ---------- viewing and finding ----------
@@ -184,7 +192,11 @@ public class GroupService {
     }
 
     private void apply(StudyGroup group, GroupRequest req, Long me) {
-        group.setName(req.name().trim());
+        String name = req.name().trim();
+        if (name.length() < 3) {
+            throw bad("Tên nhóm phải có ít nhất 3 ký tự");
+        }
+        group.setName(name);
         group.setDescription(req.description() == null || req.description().isBlank()
                 ? null : req.description().trim());
         group.setCourse(req.courseId() == null ? null
@@ -195,13 +207,17 @@ public class GroupService {
         group.setPrivacy(req.privacy());
         group.setRequiresApproval(req.privacy() == GroupPrivacy.PRIVATE || req.requiresApproval());   // decision 1
         if (req.avatarFileId() != null) {
-            group.setAvatarUrl(fileStorageService.publicUrl(
-                    fileStorageService.getOwnedImage(req.avatarFileId(), me)));
+            group.setAvatarUrl(fileStorageService.publishAvatar(req.avatarFileId(), me));
         }
     }
 
     private void approveAllPending(StudyGroup group, Long ownerId) {
-        for (GroupMember m : memberRepository.findByIdGroupIdAndStatus(group.getId(), MemberStatus.PENDING)) {
+        List<GroupMember> pending = memberRepository.findByIdGroupIdAndStatus(group.getId(), MemberStatus.PENDING);
+        if (pending.isEmpty()) return;
+        java.util.Set<Long> active = new java.util.HashSet<>(accountRepository.findIdsByIdInAndStatus(
+                pending.stream().map(m -> m.getId().getAccountId()).toList(), AccountStatus.ACTIVE));
+        for (GroupMember m : pending) {
+            if (!active.contains(m.getId().getAccountId())) continue;
             m.setStatus(MemberStatus.JOINED);
             m.setJoinedAt(LocalDateTime.now());
             notificationService.notify(m.getId().getAccountId(), ownerId, NotificationType.GROUP, "GROUP",

@@ -79,6 +79,7 @@ export default function MentionField({ mention, inputRef: outerRef, onKeyDown, s
           ...slotProps,
           htmlInput: {
             ...slotProps?.htmlInput,
+            role: 'combobox',
             'aria-haspopup': 'listbox',
             'aria-expanded': open,
             'aria-controls': open ? listboxId : undefined,

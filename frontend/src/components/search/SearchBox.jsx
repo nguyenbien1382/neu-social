@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Avatar, Box, Button, ClickAwayListener, IconButton, InputBase, List, ListItem, ListItemAvatar,
@@ -11,6 +11,7 @@ import {
 } from '../../hooks/useSearch';
 
 export default function SearchBox() {
+  const popupId = useId();
   const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
@@ -53,7 +54,7 @@ export default function SearchBox() {
 
   return (
     <ClickAwayListener onClickAway={() => setOpen(false)}>
-      <Box component="search" sx={{
+      <Box component="search" onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }} sx={{
         position: 'relative', display: 'flex', alignItems: 'center', flex: 1, minWidth: 0, maxWidth: 440,
         minHeight: 40, px: 1.5, borderRadius: 20, border: 1.5,
         color: 'text.secondary',
@@ -70,7 +71,11 @@ export default function SearchBox() {
           placeholder="Tìm bạn bè, nhóm, bài viết..."
           value={text}
           inputProps={{
+            role: 'combobox',
             'aria-label': 'Tìm kiếm',
+            'aria-expanded': open,
+            'aria-controls': open ? popupId : undefined,
+            'aria-autocomplete': 'list',
             enterKeyHint: 'search',
             autoCorrect: 'off',
             autoCapitalize: 'none',
@@ -85,12 +90,11 @@ export default function SearchBox() {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               submit(text);
             }
-            if (e.key === 'Escape') setOpen(false);
           }}
         />
 
         {open && (
-          <Paper elevation={8} sx={{
+          <Paper id={popupId} elevation={8} sx={{
             position: 'absolute', top: '100%', left: 0, right: 0, mt: 1, p: 0.75,
             minWidth: { xs: 'min(calc(100dvw - 24px), 320px)', sm: 0 },
             maxHeight: 440, overflowY: 'auto', zIndex: 1, borderRadius: 3, border: 1, borderColor: 'divider',

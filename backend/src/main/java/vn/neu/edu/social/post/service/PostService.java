@@ -52,8 +52,8 @@ import vn.neu.edu.social.post.repository.PollRepository;
 import vn.neu.edu.social.post.repository.PollVoteRepository;
 
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -82,9 +82,6 @@ public class PostService {
     private final PollOptionRepository pollOptionRepository;
     private final PollVoteRepository pollVoteRepository;
 
-    private static final LocalDateTime EPOCH = LocalDateTime.of(1970, 1, 1, 0, 0);
-    private static final LocalDateTime FAR_FUTURE = LocalDateTime.of(9999, 12, 31, 0, 0);
-
     // ---------- UC03 main flow: create ----------
 
     @Transactional
@@ -107,6 +104,7 @@ public class PostService {
     @Transactional
     public PostResponse update(AuthUser me, Long postId, PostRequest req) {
         Post post = requireOwnPost(me, postId);
+        requireGroupWriteAccess(me, post);
         String oldContent = post.getContent();
 
         if (post.getPostType() == PostType.SHARE) {
@@ -121,6 +119,9 @@ public class PostService {
             post.setVisibility(req.visibility());
         } else {
             apply(post, req, me.id());          // still rejects postType SHARE (Phase 4)
+            if (post.getContent() == null && pollRepository.findByPostId(post.getId()).isPresent()) {
+                throw bad("Bình chọn cần có câu hỏi trong nội dung bài viết");
+            }
         }
         if (post.getGroupId() != null) {
             post.setVisibility(PostVisibility.PUBLIC);      // group posts are always public (decision 4)
@@ -133,20 +134,25 @@ public class PostService {
         return assembler.toResponse(post, me);
     }
 
-    /** The author, or the owner of the post's group, may delete (decision 5). Soft delete. */
+    /** The author, or a moderator of the post's active group, may delete VISIBLE posts (decision 5). Soft delete. */
     @Transactional
     public void delete(AuthUser me, Long postId) {
         Post post = postRepository.findById(postId)
                 .filter(p -> p.getStatus() != PostStatus.DELETED)
                 .orElseThrow(this::notFound);
+        boolean admin = me.role() == AccountRole.ADMIN;
+        if (post.getStatus() == PostStatus.HIDDEN && !admin) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Bài viết đã bị quản trị viên ẩn");
+        }
         boolean author = post.getAuthorId().equals(me.id());
         boolean groupModerator = post.getGroupId() != null && groupAccessChecker.isModerator(me.id(), post.getGroupId());
-        if (!author && !groupModerator) {
+        if (!author && !groupModerator && !admin) {
             throw new AppException(HttpStatus.FORBIDDEN, "Bạn không có quyền xóa bài viết này");
         }
         post.setStatus(PostStatus.DELETED);
         post.setPinnedAt(null);
         notificationService.forgetTargets("POST", List.of(postId));
+        notificationService.forgetTargets("COMMENT", commentRepository.findIdsByPostId(postId));
     }
 
     // ---------- Q&A: the asker picks the best answer ----------
@@ -154,24 +160,29 @@ public class PostService {
     @Transactional
     public PostResponse acceptAnswer(AuthUser me, Long postId, Long commentId) {
         Post post = requireOwnPost(me, postId);
+        requireGroupWriteAccess(me, post);
         if (post.getPostType() != PostType.QUESTION) {
             throw bad("Chỉ có thể chọn câu trả lời cho bài viết dạng câu hỏi");
         }
         Comment answer = commentRepository.findById(commentId)
                 .filter(c -> c.getPostId().equals(postId) && c.getStatus() == CommentStatus.VISIBLE)
+                .filter(c -> socialGuard.isActive(c.getAuthorId()))
+                .filter(c -> c.isAnonymous() || !socialGuard.isBlocked(me.id(), c.getAuthorId()))
                 .orElseThrow(() -> bad("Bình luận không tồn tại"));
         if (answer.getAuthorId().equals(me.id())) {
             throw bad("Không thể chọn bình luận của chính bạn");
         }
         if (!commentId.equals(post.getAcceptedCommentId())) {
             post.setAcceptedCommentId(commentId);
-            // The asker stays anonymous if the question was posted anonymously
-            if (post.isAnonymous()) {
-                notificationService.notify(answer.getAuthorId(), null, NotificationType.ANSWER_ACCEPTED, "POST", postId,
-                        "Câu trả lời của bạn đã được chọn là câu trả lời hay nhất");
-            } else {
-                notificationService.notify(answer.getAuthorId(), me.id(), NotificationType.ANSWER_ACCEPTED, "POST", postId,
-                        "đã chọn câu trả lời của bạn là câu trả lời hay nhất");
+            // Never push notifications across a block (possible if the answer was anonymous)
+            if (!socialGuard.isBlocked(me.id(), answer.getAuthorId())) {
+                if (post.isAnonymous()) {
+                    notificationService.notify(answer.getAuthorId(), null, NotificationType.ANSWER_ACCEPTED, "POST", postId,
+                            "Câu trả lời của bạn đã được chọn là câu trả lời hay nhất");
+                } else {
+                    notificationService.notify(answer.getAuthorId(), me.id(), NotificationType.ANSWER_ACCEPTED, "POST", postId,
+                            "đã chọn câu trả lời của bạn là câu trả lời hay nhất");
+                }
             }
         }
         return assembler.toResponse(post, me);
@@ -180,6 +191,7 @@ public class PostService {
     @Transactional
     public PostResponse clearAnswer(AuthUser me, Long postId) {
         Post post = requireOwnPost(me, postId);
+        requireGroupWriteAccess(me, post);
         post.setAcceptedCommentId(null);
         return assembler.toResponse(post, me);
     }
@@ -225,6 +237,7 @@ public class PostService {
             throw new AppException(HttpStatus.FORBIDDEN, "Chỉ quản trị nhóm mới ghim được bài viết");
         }
         if (pinned && post.getPinnedAt() == null) {
+            postRepository.lockGroupForPin(post.getGroupId());
             if (postRepository.countPinned(post.getGroupId(), PostStatus.VISIBLE) >= MAX_PINNED) {
                 throw bad("Mỗi nhóm ghim tối đa " + MAX_PINNED + " bài viết, hãy bỏ ghim một bài trước");
             }
@@ -255,7 +268,7 @@ public class PostService {
             throw bad("Bình chọn cần có câu hỏi trong nội dung bài viết");
         }
         List<String> options = req.options().stream().map(String::trim).toList();
-        if (options.stream().map(String::toLowerCase).distinct().count() != options.size()) {
+        if (options.stream().map(s -> s.toLowerCase(Locale.ROOT)).distinct().count() != options.size()) {
             throw bad("Các lựa chọn bình chọn không được trùng nhau");
         }
         if (req.closesAt() != null && (req.closesAt().isBefore(LocalDateTime.now().plusMinutes(5))
@@ -276,12 +289,14 @@ public class PostService {
     @Transactional
     public PostResponse vote(AuthUser me, Long postId, List<Long> optionIds) {
         socialGuard.requireActive(me.id());
-        Post post = postLookup.requireViewable(me, postId);
+        Post post = postLookup.requireInteractable(me, postId);
+        requireGroupWriteAccess(me, post);
         Poll poll = pollRepository.findByPostId(postId).orElseThrow(() -> bad("Bài viết không có bình chọn"));
         if (poll.isClosed()) {
             throw bad("Bình chọn đã kết thúc");
         }
-        List<Long> chosen = optionIds == null ? List.of() : optionIds.stream().distinct().toList();
+        List<Long> chosen = optionIds == null ? List.of()
+                : optionIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
         if (!poll.isMultipleChoice() && chosen.size() > 1) {
             throw bad("Bình chọn này chỉ được chọn một phương án");
         }
@@ -290,6 +305,8 @@ public class PostService {
         if (!valid.containsAll(chosen)) {
             throw bad("Phương án không hợp lệ");
         }
+        // Serialize concurrent votes per (poll, account) so single-choice polls cannot get duplicate votes
+        pollRepository.lockVoter(poll.getId(), me.id());
         pollRepository.deleteMyVotes(poll.getId(), me.id());
         chosen.forEach(optionId -> pollVoteRepository.save(new PollVote(optionId, me.id(), poll.getId())));
         return assembler.toResponse(post, me);
@@ -347,20 +364,18 @@ public class PostService {
         return toPage(rows, size, me);
     }
 
-    /** "Saved": most recently saved first. The cursor is the save time (see {@link #timeCursor}). */
+    /** "Saved": most recently saved first, keyed by monotonic saved_posts.id. */
     @Transactional(readOnly = true)
     public CursorPage<PostResponse> savedFeed(AuthUser me, Long before, int size) {
-        List<Post> rows = postRepository.findSaved(me.id(), timeCursor(before), size + 1);
-        return toTimePage(rows, size, me, last -> savedPostRepository
-                .findById(new SavedPostId(me.id(), last.getId())).map(SavedPost::getCreatedAt));
+        List<Post> rows = postRepository.findSaved(me.id(), positiveCursor(before), size + 1);
+        return toKeyPage(rows, size, me, last -> savedPostRepository.findCursorId(me.id(), last.getId()));
     }
 
-    /** "Liked": most recently liked first. The cursor is the like time (see {@link #timeCursor}). */
+    /** "Liked": most recently liked first, keyed by monotonic post_likes.id. */
     @Transactional(readOnly = true)
     public CursorPage<PostResponse> likedFeed(AuthUser me, Long before, int size) {
-        List<Post> rows = postRepository.findLiked(me.id(), timeCursor(before), size + 1);
-        return toTimePage(rows, size, me, last -> likeRepository
-                .findById(new PostLikeId(last.getId(), me.id())).map(PostLike::getCreatedAt));
+        List<Post> rows = postRepository.findLiked(me.id(), positiveCursor(before), size + 1);
+        return toKeyPage(rows, size, me, last -> likeRepository.findCursorId(last.getId(), me.id()));
     }
 
     @Transactional(readOnly = true)
@@ -442,6 +457,12 @@ public class PostService {
         return post;
     }
 
+    private void requireGroupWriteAccess(AuthUser me, Post post) {
+        if (post.getGroupId() != null && !groupAccessChecker.canPostInGroup(me.id(), post.getGroupId())) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Bạn cần là thành viên của nhóm để thực hiện thao tác này");
+        }
+    }
+
     private CursorPage<PostResponse> toPage(List<Post> rows, int size, AuthUser viewer) {
         boolean hasMore = rows.size() > size;              // we asked for size + 1 rows
         List<Post> posts = hasMore ? rows.subList(0, size) : rows;
@@ -453,24 +474,17 @@ public class PostService {
         return before == null ? Long.MAX_VALUE : before;
     }
 
-    /**
-     * Saved/liked feeds are ordered by when the user saved/liked, not by post id, so their cursor is
-     * that timestamp as microseconds since 1970-01-01 (the column's precision). The client just
-     * passes nextCursor back as "before", like on the other feeds.
-     */
-    private LocalDateTime timeCursor(Long before) {
-        return before == null ? FAR_FUTURE : EPOCH.plus(before, ChronoUnit.MICROS);
+    private long positiveCursor(Long before) {
+        if (before == null) return Long.MAX_VALUE;
+        if (before <= 0) throw bad("Con trỏ phân trang không hợp lệ");
+        return before;
     }
 
-    private CursorPage<PostResponse> toTimePage(List<Post> rows, int size, AuthUser viewer,
-                                                Function<Post, Optional<LocalDateTime>> actedAt) {
+    private CursorPage<PostResponse> toKeyPage(List<Post> rows, int size, AuthUser viewer,
+                                               Function<Post, Optional<Long>> keyOf) {
         boolean hasMore = rows.size() > size;
         List<Post> posts = hasMore ? rows.subList(0, size) : rows;
-        Long next = hasMore
-                ? actedAt.apply(posts.get(posts.size() - 1))
-                        .map(t -> ChronoUnit.MICROS.between(EPOCH, t))
-                        .orElse(null)           // un-saved/un-liked in between: just end the list
-                : null;
+        Long next = hasMore ? keyOf.apply(posts.get(posts.size() - 1)).orElse(null) : null;
         return new CursorPage<>(assembler.toResponses(posts, viewer), next);
     }
 

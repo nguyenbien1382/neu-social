@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Box, Button, ButtonBase, IconButton, InputAdornment, TextField, Typography,
 } from '@mui/material';
@@ -23,18 +23,37 @@ export default function MessageSearchPanel({ conversationId, messages, onClose }
   const q = useDebounce(text.trim(), 350);
   const results = useMessageSearch(conversationId, q);
   const items = results.data?.pages.flatMap((p) => p.items) ?? [];
+  const jumpSeqRef = useRef(0);
+
+  useEffect(() => () => { jumpSeqRef.current += 1; }, []);
 
   const open = async (id) => {
+    const seq = ++jumpSeqRef.current;
     setNote('');
     if (jumpToMessage(id)) return;
     let hasMore = messages.hasNextPage;
-    for (let i = 0; i < MAX_PAGES_TO_LOAD && hasMore; i += 1) {
-      const res = await messages.fetchNextPage();
-      await new Promise((r) => requestAnimationFrame(r));      // let the new page render first
-      if (jumpToMessage(id)) return;
-      hasMore = res.hasNextPage;
+    try {
+      for (let i = 0; i < MAX_PAGES_TO_LOAD && hasMore; i += 1) {
+        if (jumpSeqRef.current !== seq) return;
+        const res = await messages.fetchNextPage();
+        if (jumpSeqRef.current !== seq) return;
+        if (res.isError) {
+          setNote('Không thể tải thêm tin nhắn cũ hơn.');
+          return;
+        }
+        await new Promise((r) => requestAnimationFrame(r));      // let the new page render first
+        if (jumpSeqRef.current !== seq) return;
+        if (jumpToMessage(id)) return;
+        hasMore = res.hasNextPage;
+      }
+      if (jumpSeqRef.current === seq) {
+        setNote('Tin nhắn này quá cũ để hiển thị trong khung chat.');
+      }
+    } catch {
+      if (jumpSeqRef.current === seq) {
+        setNote('Không thể tải thêm tin nhắn cũ hơn.');
+      }
     }
-    setNote('Tin nhắn này quá cũ để hiển thị trong khung chat.');
   };
 
   return (
@@ -43,7 +62,10 @@ export default function MessageSearchPanel({ conversationId, messages, onClose }
         <TextField autoFocus fullWidth size="small" placeholder="Tìm tin nhắn (ít nhất 2 ký tự)" value={text}
                    onChange={(e) => setText(e.target.value)}
                    onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
-                   slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search size={16} /></InputAdornment> } }} />
+                   slotProps={{
+                     htmlInput: { 'aria-label': 'Tìm tin nhắn' },
+                     input: { startAdornment: <InputAdornment position="start"><Search size={16} /></InputAdornment> },
+                   }} />
         <IconButton size="small" aria-label="Đóng tìm kiếm" onClick={onClose}><X size={18} /></IconButton>
       </Box>
       {q.length >= 2 && (

@@ -13,6 +13,7 @@ import vn.neu.edu.social.auth.repository.AccountRepository;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.chat.service.ConversationService;
 import vn.neu.edu.social.common.AppException;
+import vn.neu.edu.social.common.realtime.WebSocketSessionRegistry;
 import vn.neu.edu.social.group.entity.GroupMember;
 import vn.neu.edu.social.group.entity.GroupRole;
 import vn.neu.edu.social.group.entity.GroupStatus;
@@ -50,6 +51,7 @@ public class AccountDeletionService {
     private final ConversationService conversationService;
     private final NotificationService notificationService;
     private final PasswordEncoder passwordEncoder;
+    private final WebSocketSessionRegistry sessionRegistry;
 
     @Transactional
     public void delete(AuthUser me, String password) {
@@ -70,13 +72,15 @@ public class AccountDeletionService {
             conversationService.leave(me, conversationId);
         }
 
-        // Own content. Notifications about the posts go too (likes, comments, shares...)
+        // Own content. Notifications about the posts & comments go too (likes, comments, shares...)
         List<Long> postIds = cleanup.findLivePostIds(id);
+        List<Long> commentIds = cleanup.findLiveCommentIds(id);
         cleanup.deletePosts(id);
         notificationService.forgetTargets("POST", postIds);
         cleanup.deleteComments(id);
         cleanup.deleteRepliesOfDeletedComments();
         cleanup.deleteRepliesOfDeletedComments();
+        notificationService.forgetTargets("COMMENT", commentIds);
 
         cleanup.deleteFriendships(id);
         cleanup.deleteFollows(id);
@@ -88,8 +92,11 @@ public class AccountDeletionService {
         cleanup.deletePollVotes(id);
         cleanup.deleteGroupMemberships(id);
         cleanup.deleteGroupInvites(id);
+        cleanup.deleteGroupBans(id);
+        cleanup.deleteReceivedNotifications(id);
         cleanup.deleteNotificationActors(id);
-        cleanup.deleteNotifications(id);
+        cleanup.reconcileGroupedNotifications(id);
+        cleanup.deleteOrphanedActorNotifications(id);
         cleanup.deleteNotificationPreferences(id);
         cleanup.deleteSearchHistory(id);
         cleanup.deleteVerificationCodes(id);
@@ -99,6 +106,8 @@ public class AccountDeletionService {
         account.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
         account.setStatus(AccountStatus.DELETED);
         account.setLockedUntil(null);
+        account.revokeTokens();
+        sessionRegistry.disconnectAccount(id);
     }
 
     /**

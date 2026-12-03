@@ -1,8 +1,9 @@
 import { useSearchParams } from 'react-router-dom';
-import { Badge, Box, Button, Paper, Tab, Tabs } from '@mui/material';
+import { Alert, Badge, Box, Button, Paper, Tab, Tabs } from '@mui/material';
 import { Ban, Send, UserRoundPlus, Users } from 'lucide-react';
 import { socialApi } from '../api/socialApi';
 import { useIncomingCount, useSocialAction, useUserList } from '../hooks/useSocial';
+import { getErrorMessage } from '../utils/errors';
 import PageHeader from '../components/ui/PageHeader';
 import UserRow from '../components/ui/UserRow';
 import SuggestionsCard from '../components/people/SuggestionsCard';
@@ -30,7 +31,8 @@ export default function FriendsPage() {
       <PageHeader title="Bạn bè" subtitle="Quản lý bạn bè, lời mời kết bạn và danh sách chặn." />
       <Paper sx={{ overflow: 'hidden' }}>
         <Tabs value={current.key} onChange={(_, v) => setSearchParams({ tab: v })} variant="scrollable"
-              allowScrollButtonsMobile sx={{ px: { xs: 0.5, sm: 1 }, borderBottom: 1, borderColor: 'divider' }}>
+              allowScrollButtonsMobile aria-label="Danh mục bạn bè"
+              sx={{ px: { xs: 0.5, sm: 1 }, borderBottom: 1, borderColor: 'divider' }}>
           {TABS.map((t) => (
             <Tab key={t.key} value={t.key}
                  label={t.key === 'incoming' && incomingCount > 0
@@ -87,7 +89,10 @@ function FriendRow({ item, tab }) {
   }[tab.key];
 
   return (
-    <UserRow user={user} actions={actions}
-             secondary={item.since && `${tab.since} ${new Date(item.since).toLocaleDateString('vi-VN')}`} />
+    <>
+      <UserRow user={user} actions={actions}
+               secondary={item.since && `${tab.since} ${new Date(item.since).toLocaleDateString('vi-VN')}`} />
+      {action.isError && <Alert severity="error" sx={{ mx: 2, mb: 1 }}>{getErrorMessage(action.error)}</Alert>}
+    </>
   );
 }

@@ -95,7 +95,9 @@ export default function GroupMembersTab({ group }) {
       })}
       {query.hasNextPage && (
         <Box sx={{ textAlign: 'center', py: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <Button onClick={() => query.fetchNextPage()}>Xem thêm</Button>
+          <Button onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>
+            {query.isFetchingNextPage ? 'Đang tải...' : 'Xem thêm'}
+          </Button>
         </Box>
       )}
 

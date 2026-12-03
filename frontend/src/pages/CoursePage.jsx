@@ -30,16 +30,18 @@ function Stat({ icon: Icon, value, label }) {
 export default function CoursePage() {
   const { id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { data: course, isLoading, isError, error } = useCourse(id);
+  const { data: course, isLoading, isError, error, refetch } = useCourse(id);
   const tab = TABS.some(([k]) => k === searchParams.get('tab')) ? searchParams.get('tab') : 'posts';
 
   if (isLoading) return <LoadingState />;
   if (isError) {
+    const notFound = error?.response?.status === 404;
     return (
       <Paper sx={{ maxWidth: 900, mx: 'auto' }}>
-        {error?.response?.status === 404
+        <PageTitle>{notFound ? 'Không tìm thấy học phần' : 'Lỗi tải học phần'}</PageTitle>
+        {notFound
           ? <EmptyState icon={SearchX} title="Không tìm thấy học phần" description="Học phần không tồn tại hoặc đã bị xóa." />
-          : <ErrorState error={error} />}
+          : <ErrorState error={error} onRetry={refetch} />}
       </Paper>
     );
   }
@@ -75,16 +77,17 @@ export default function CoursePage() {
           </Stack>
         </Box>
         <Tabs value={tab} onChange={(_, v) => setSearchParams(v === 'posts' ? {} : { tab: v })} variant="scrollable"
-              allowScrollButtonsMobile sx={{ px: { xs: 0.5, sm: 1.5 }, borderTop: 1, borderColor: 'divider' }}>
+              allowScrollButtonsMobile aria-label="Nội dung học phần"
+              sx={{ px: { xs: 0.5, sm: 1.5 }, borderTop: 1, borderColor: 'divider' }}>
           {TABS.map(([value, label]) => <Tab key={value} value={value} label={label} />)}
         </Tabs>
       </Paper>
 
       <Box sx={{ mt: 2, maxWidth: tab === 'groups' ? 'none' : 680, mx: 'auto' }}>
-        {tab === 'posts' && <PostsTab course={course} />}
-        {tab === 'questions' && <QuestionsBoard courseId={course.id} />}
-        {tab === 'documents' && <DocumentsTab course={course} />}
-        {tab === 'groups' && <GroupsTab course={course} />}
+        {tab === 'posts' && <PostsTab key={course.id} course={course} />}
+        {tab === 'questions' && <QuestionsBoard key={course.id} courseId={course.id} />}
+        {tab === 'documents' && <DocumentsTab key={course.id} course={course} />}
+        {tab === 'groups' && <GroupsTab key={course.id} course={course} />}
       </Box>
     </Box>
   );

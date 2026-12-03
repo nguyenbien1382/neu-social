@@ -141,7 +141,7 @@ export default function MainLayout() {
                 {user?.fullName?.[0]}
               </Avatar>
               <Box sx={{ minWidth: 0 }}>
-                <Typography variant="subtitle2" noWrap>{user?.fullName}</Typography>
+                <Typography variant="subtitle2" component="div" noWrap>{user?.fullName}</Typography>
                 <Typography variant="caption" color="text.secondary" noWrap component="div">{user?.email}</Typography>
               </Box>
             </Box>
@@ -186,7 +186,7 @@ export default function MainLayout() {
         {/* Desktop navigation */}
         <Box component="nav" aria-label="Điều hướng chính"
              sx={{ display: { xs: 'none', md: 'flex' }, flexDirection: 'column', gap: 0.5,
-                   width: SIDEBAR_WIDTH, flexShrink: 0, position: 'sticky', top: BAR_HEIGHT, py: 3,
+                   width: SIDEBAR_WIDTH + 12, pl: 1.5, ml: -1.5, flexShrink: 0, position: 'sticky', top: BAR_HEIGHT, py: 3,
                    height: `calc(100dvh - ${BAR_HEIGHT}px)`, overflowY: 'auto' }}>
           {navItems.map((item) => <NavItem key={item.key} item={item} active={item.active} />)}
           {user?.role === 'ADMIN' && (

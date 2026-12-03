@@ -2,7 +2,7 @@ import { useState } from 'react';
 import {
   Badge, Box, Button, IconButton, List, ListItemAvatar, ListItemButton, ListItemText, Tab, Tabs, Tooltip, Typography,
 } from '@mui/material';
-import { Inbox, MessagesSquare, SquarePen } from 'lucide-react';
+import { BellOff, Inbox, MessagesSquare, SquarePen } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useConversations, useRequestCount } from '../../hooks/useChat';
 import { useAuth } from '../../context/AuthContext';
@@ -67,10 +67,24 @@ export default function ConversationList({ activeId }) {
                 </Badge>
               </ListItemAvatar>
               <ListItemText
-                primary={c.name}
+                primary={(
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+                    <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                      {c.name}
+                    </Box>
+                    {c.muted && (
+                      <Tooltip title="Đã tắt thông báo">
+                        <Box component="span" aria-label="Đã tắt thông báo"
+                             sx={{ display: 'inline-flex', color: 'text.secondary', flexShrink: 0 }}>
+                          <BellOff size={14} aria-hidden="true" />
+                        </Box>
+                      </Tooltip>
+                    )}
+                  </Box>
+                )}
                 secondary={last ? prefix + last.text : 'Chưa có tin nhắn'}
                 slotProps={{
-                  primary: { noWrap: true, sx: { fontWeight: unread ? 700 : 600, color: 'secondary.main' } },
+                  primary: { component: 'div', sx: { fontWeight: unread ? 700 : 600, color: 'secondary.main' } },
                   // The preview line is bold and darker too, so the whole row stands out
                   secondary: { noWrap: true, variant: 'body2',
                                sx: unread ? { fontWeight: 600, color: 'text.primary' } : undefined },

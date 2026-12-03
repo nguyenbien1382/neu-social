@@ -40,28 +40,30 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             try {
                 Claims claims = jwtService.parse(header.substring(7));
                 Long accountId = Long.valueOf(claims.getSubject());
-                // A locked (or deleted) account stays unauthenticated -> 401. The client then tries
-                // /auth/refresh, which answers 403 "Tài khoản đã bị khóa", and the client logs out.
-                if ("access".equals(claims.get("type", String.class)) && isActive(accountId)) {
-                    AuthUser user = new AuthUser(
-                            accountId,
-                            claims.get("email", String.class),
-                            AccountRole.valueOf(claims.get("role", String.class)));
+                Integer ver = claims.get("ver", Integer.class);
+                // A locked, deleted, or token-revoked account stays unauthenticated -> 401.
+                // Role is read from DB so role updates take effect immediately.
+                if ("access".equals(claims.get("type", String.class))) {
+                    accountRepository.findAuthStateById(accountId)
+                            .filter(s -> s.getStatus() == AccountStatus.ACTIVE
+                                    && (ver == null ? s.getTokenVersion() == 0 : ver == s.getTokenVersion()))
+                            .ifPresent(state -> {
+                                AuthUser user = new AuthUser(
+                                        accountId,
+                                        claims.get("email", String.class),
+                                        state.getRole());
 
-                    var authentication = new UsernamePasswordAuthenticationToken(
-                            user, null,
-                            List.of(new SimpleGrantedAuthority("ROLE_" + user.role().name())));
-                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                                var authentication = new UsernamePasswordAuthenticationToken(
+                                        user, null,
+                                        List.of(new SimpleGrantedAuthority("ROLE_" + user.role().name())));
+                                SecurityContextHolder.getContext().setAuthentication(authentication);
+                            });
                 }
             } catch (JwtException | IllegalArgumentException e) {
                 // Invalid or expired token: stay unauthenticated, Security answers 401
             }
         }
         chain.doFilter(request, response);
-    }
-
-    private boolean isActive(Long accountId) {
-        return accountRepository.findStatusById(accountId).filter(s -> s == AccountStatus.ACTIVE).isPresent();
     }
 }
 

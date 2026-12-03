@@ -1,21 +1,25 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-export function useInfiniteScroll({ hasNextPage, isFetchingNextPage, fetchNextPage }) {
-  const sentinelRef = useRef(null);
+export function useInfiniteScroll({ hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage }) {
+  const [sentinel, setSentinel] = useState(null);
+  const fetchRef = useRef(fetchNextPage);
 
   useEffect(() => {
-    const el = sentinelRef.current;
-    if (!el || !hasNextPage) return undefined;
+    fetchRef.current = fetchNextPage;
+  }, [fetchNextPage]);
+
+  useEffect(() => {
+    if (!sentinel || !hasNextPage || isFetchingNextPage || isFetchNextPageError) return undefined;
 
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting && !isFetchingNextPage) fetchNextPage();
+        if (entry.isIntersecting) fetchRef.current();
       },
       { rootMargin: '400px' },
     );
-    observer.observe(el);
+    observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [sentinel, hasNextPage, isFetchingNextPage, isFetchNextPageError]);
 
-  return sentinelRef;
+  return setSentinel;
 }

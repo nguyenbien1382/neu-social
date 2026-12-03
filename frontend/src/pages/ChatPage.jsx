@@ -8,7 +8,10 @@ import PageTitle from '../components/ui/PageTitle';
 
 export default function ChatPage() {
   const { id } = useParams();
-  const conversationId = id ? Number(id) : null;
+  const hasParam = id !== undefined;
+  const isValidId = hasParam && /^\d+$/.test(id) && Number(id) > 0;
+  const conversationId = isValidId ? Number(id) : null;
+  const invalidId = hasParam && !isValidId;
 
   return (
     // Fills the space under the top bar; on phones also leaves room for the bottom navigation
@@ -19,15 +22,20 @@ export default function ChatPage() {
       {/* With a conversation open, ChatWindow sets the title to its name instead */}
       {!conversationId && <PageTitle>Tin nhắn</PageTitle>}
       {/* Phones show one pane at a time: the list, or the open conversation (which has a back button) */}
-      <Box sx={{ display: { xs: conversationId ? 'none' : 'block', md: 'block' },
+      <Box sx={{ display: { xs: hasParam ? 'none' : 'block', md: 'block' },
                  width: { xs: '100%', md: 320 }, borderRight: { md: 1 }, borderColor: { md: 'divider' },
                  overflowY: 'auto', flexShrink: 0 }}>
         <ConversationList activeId={conversationId} />
       </Box>
-      <Box sx={{ display: { xs: conversationId ? 'flex' : 'none', md: 'flex' }, flex: 1, minWidth: 0,
+      <Box sx={{ display: { xs: hasParam ? 'flex' : 'none', md: 'flex' }, flex: 1, minWidth: 0,
                  flexDirection: 'column' }}>
         {conversationId ? (
           <ChatWindow key={conversationId} conversationId={conversationId} />
+        ) : invalidId ? (
+          <Box sx={{ m: 'auto' }}>
+            <EmptyState icon={MessagesSquare} title="Không tìm thấy cuộc trò chuyện"
+                        description="Liên kết cuộc trò chuyện không hợp lệ." />
+          </Box>
         ) : (
           <Box sx={{ m: 'auto' }}>
             <EmptyState icon={MessagesSquare} title="Tin nhắn của bạn"

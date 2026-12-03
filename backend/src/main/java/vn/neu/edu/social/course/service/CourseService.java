@@ -24,6 +24,7 @@ import vn.neu.edu.social.social.service.SocialGuard;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -42,7 +43,7 @@ public class CourseService {
     @Transactional(readOnly = true)
     public PageResponse<CourseResponse> browse(AuthUser me, String q, Long facultyId, boolean followedOnly,
                                                int page, int size) {
-        String text = q == null ? "" : q.trim().toLowerCase();
+        String text = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
         String pattern = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
         Page<Course> p = followRepository.browse(me.id(), pattern, facultyId, followedOnly, PageRequest.of(page, size));
         return PageResponse.of(p, toResponses(p.getContent(), me));
@@ -64,7 +65,7 @@ public class CourseService {
         CourseFollow.Id id = new CourseFollow.Id(me.id(), courseId);
         if (follow) {
             socialGuard.requireActive(me.id());
-            if (!followRepository.existsById(id)) followRepository.save(new CourseFollow(me.id(), courseId));
+            followRepository.insertIgnore(me.id(), courseId);
         } else if (followRepository.existsById(id)) {
             followRepository.deleteById(id);
         }
@@ -81,7 +82,7 @@ public class CourseService {
         if (courses.isEmpty()) return List.of();
         List<Long> ids = courses.stream().map(Course::getId).toList();
         Map<Long, Long> followers = toMap(followRepository.countByCourseIds(ids));
-        Map<Long, Long> posts = toMap(postRepository.countByCourseIds(ids, PostStatus.VISIBLE));
+        Map<Long, Long> posts = toMap(postRepository.countPublicByCourseIds(ids));
         Map<Long, Long> groups = toMap(groupRepository.countByCourseIds(ids, GroupStatus.ACTIVE));
         Set<Long> mine = new HashSet<>(followRepository.findFollowedIds(me.id(), ids));
         return courses.stream().map(c -> new CourseResponse(c.getId(), c.getCode(), c.getName(), c.getCredits(),

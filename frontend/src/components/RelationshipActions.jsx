@@ -47,6 +47,7 @@ export default function RelationshipActions({ userId, extraButtons, onReport }) 
   };
 
   const blocked = rel.status === 'BLOCKED';
+  const hasMenu = rel.status === 'FRIENDS' || Boolean(onReport) || !blocked;
   const report = () => {
     setMenuAnchor(null);
     onReport();
@@ -82,37 +83,41 @@ export default function RelationshipActions({ userId, extraButtons, onReport }) 
 
         {extraButtons}
 
-        <IconButton aria-label="Tùy chọn khác" onClick={(e) => setMenuAnchor(e.currentTarget)} disabled={busy}
-                    sx={{ border: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
-          <Ellipsis size={20} />
-        </IconButton>
+        {hasMenu && (
+          <IconButton aria-label="Tùy chọn khác" onClick={(e) => setMenuAnchor(e.currentTarget)} disabled={busy}
+                      sx={{ border: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
+            <Ellipsis size={20} />
+          </IconButton>
+        )}
       </Stack>
 
       {rel.followedBy && !blocked && <Typography variant="caption" color="text.secondary">Đang theo dõi bạn</Typography>}
       {error && <Alert severity="error">{error}</Alert>}
 
-      <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}
-            anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-            transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
-        {rel.status === 'FRIENDS' && (
-          <MenuItem onClick={() => ask('unfriend')}>
-            <ListItemIcon><UserRoundMinus size={18} /></ListItemIcon>
-            Hủy kết bạn
-          </MenuItem>
-        )}
-        {onReport && (
-          <MenuItem onClick={report}>
-            <ListItemIcon><Flag size={18} /></ListItemIcon>
-            Báo cáo
-          </MenuItem>
-        )}
-        {!blocked && (
-          <MenuItem onClick={() => ask('block')} sx={{ color: 'error.main' }}>
-            <ListItemIcon sx={{ color: 'inherit' }}><Ban size={18} /></ListItemIcon>
-            Chặn
-          </MenuItem>
-        )}
-      </Menu>
+      {hasMenu && (
+        <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}
+              anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+              transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
+          {rel.status === 'FRIENDS' && (
+            <MenuItem onClick={() => ask('unfriend')}>
+              <ListItemIcon><UserRoundMinus size={18} /></ListItemIcon>
+              Hủy kết bạn
+            </MenuItem>
+          )}
+          {onReport && (
+            <MenuItem onClick={report}>
+              <ListItemIcon><Flag size={18} /></ListItemIcon>
+              Báo cáo
+            </MenuItem>
+          )}
+          {!blocked && (
+            <MenuItem onClick={() => ask('block')} sx={{ color: 'error.main' }}>
+              <ListItemIcon sx={{ color: 'inherit' }}><Ban size={18} /></ListItemIcon>
+              Chặn
+            </MenuItem>
+          )}
+        </Menu>
+      )}
 
       <Dialog open={Boolean(confirm)} onClose={() => setConfirm(null)}>
         {confirm && (

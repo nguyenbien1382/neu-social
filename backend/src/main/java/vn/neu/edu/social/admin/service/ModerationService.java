@@ -18,6 +18,7 @@ import vn.neu.edu.social.chat.repository.MessageRepository;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.common.realtime.RealtimeEvent;
 import vn.neu.edu.social.common.realtime.RealtimePublisher;
+import vn.neu.edu.social.common.realtime.WebSocketSessionRegistry;
 
 import java.time.LocalDateTime;
 import vn.neu.edu.social.group.entity.GroupStatus;
@@ -49,16 +50,25 @@ public class ModerationService {
     private final MessageRepository messageRepository;
     private final ConversationMemberRepository conversationMemberRepository;
     private final RealtimePublisher publisher;
+    private final WebSocketSessionRegistry sessionRegistry;
 
     // ---------- accounts ----------
 
     @Transactional
     public void lockAccount(AuthUser admin, Long accountId, String note, Long reportId) {
         Account a = requireUser(accountId);
-        if (a.getStatus() != AccountStatus.ACTIVE) throw bad("Chỉ khóa được tài khoản đang hoạt động");
+        boolean suspended = a.getStatus() == AccountStatus.LOCKED && a.getLockedUntil() != null;
+        if (a.getStatus() != AccountStatus.ACTIVE && !suspended) {
+            throw bad("Chỉ khóa được tài khoản đang hoạt động hoặc đang tạm khóa");
+        }
+        String reason = requireNote(note);
         a.setStatus(AccountStatus.LOCKED);
         a.setLockedUntil(null);
-        log(admin, AdminAction.LOCK_ACCOUNT, "USER", accountId, reportId, requireNote(note));
+        a.revokeTokens();
+        sessionRegistry.disconnectAccount(accountId);
+        notificationService.notify(accountId, null, NotificationType.WARNING, "USER", accountId,
+                "Tài khoản của bạn đã bị khóa. Lý do: " + reason);
+        log(admin, AdminAction.LOCK_ACCOUNT, "USER", accountId, reportId, reason);
     }
 
     /**
@@ -76,6 +86,8 @@ public class ModerationService {
         String reason = requireNote(note);
         a.setStatus(AccountStatus.LOCKED);
         a.setLockedUntil(LocalDateTime.now().plusDays(days));
+        a.revokeTokens();
+        sessionRegistry.disconnectAccount(accountId);
         // Kept for when they come back (a locked account cannot read notifications in the meantime)
         notificationService.notify(accountId, null, NotificationType.WARNING, "USER", accountId,
                 "Tài khoản của bạn đã bị tạm khóa " + days + " ngày. Lý do: " + reason);
@@ -122,7 +134,10 @@ public class ModerationService {
 
     @Transactional
     public void warnUser(AuthUser admin, Long accountId, String note, Long reportId) {
-        requireUser(accountId);
+        Account a = requireUser(accountId);
+        if (a.getStatus() == AccountStatus.DELETED || a.getStatus() == AccountStatus.INACTIVE) {
+            throw bad("Không thể cảnh cáo tài khoản chưa kích hoạt hoặc đã xóa");
+        }
         String reason = requireNote(note);
         notificationService.notify(accountId, null, NotificationType.WARNING, "USER", accountId,
                 "Cảnh cáo từ quản trị viên: " + reason);
@@ -159,9 +174,9 @@ public class ModerationService {
         if (c.getStatus() != CommentStatus.VISIBLE) throw bad("Bình luận không ở trạng thái hiển thị");
         String reason = requireNote(note);
         c.setStatus(CommentStatus.HIDDEN);
-        // The whole reply subtree goes with it, at any level: otherwise its replies stay VISIBLE,
-        // still count in the post's commentCount, and can no longer be reached.
-        commentRepository.moveDescendants(commentId, CommentStatus.VISIBLE, CommentStatus.HIDDEN);
+        c.setCascadeHidden(false);
+        // Cascade-hide VISIBLE descendants and mark them so unhiding never resurrects independently hidden replies
+        commentRepository.cascadeHideDescendants(commentId);
         notificationService.notify(c.getAuthorId(), null, NotificationType.WARNING, "POST", c.getPostId(),
                 "Bình luận của bạn đã bị ẩn do vi phạm quy định. Lý do: " + reason);
         log(admin, AdminAction.HIDE_COMMENT, "COMMENT", commentId, reportId, reason);
@@ -172,8 +187,16 @@ public class ModerationService {
         Comment c = commentRepository.findById(commentId)
                 .orElseThrow(() -> notFound("Bình luận không tồn tại"));
         if (c.getStatus() != CommentStatus.HIDDEN) throw bad("Bình luận không ở trạng thái bị ẩn");
+        if (c.getParentId() != null) {
+            boolean parentVisible = commentRepository.findById(c.getParentId())
+                    .filter(p -> p.getStatus() == CommentStatus.VISIBLE).isPresent();
+            if (!parentVisible) {
+                throw bad("Không thể khôi phục bình luận khi bình luận cha đang bị ẩn hoặc đã xóa");
+            }
+        }
         c.setStatus(CommentStatus.VISIBLE);
-        commentRepository.moveDescendants(commentId, CommentStatus.HIDDEN, CommentStatus.VISIBLE);
+        c.setCascadeHidden(false);
+        commentRepository.restoreCascadeHiddenDescendants(commentId);
         log(admin, AdminAction.UNHIDE_COMMENT, "COMMENT", commentId, null, note);
     }
 
@@ -207,6 +230,9 @@ public class ModerationService {
     public void log(AuthUser admin, AdminAction action, String targetType, Long targetId,
                     Long reportId, String note) {
         String clean = (note == null || note.isBlank()) ? null : note.trim();
+        if (clean != null && clean.length() > 500) {
+            clean = clean.substring(0, 500);
+        }
         adminLogRepository.save(new AdminLog(admin.id(), action, targetType, targetId, reportId, clean));
     }
 

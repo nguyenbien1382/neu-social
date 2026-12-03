@@ -13,7 +13,20 @@ import java.util.List;
 import java.util.Optional;
 
 public interface NotificationRepository extends JpaRepository<Notification, Long> {
+    @Query(value = "SELECT pg_advisory_xact_lock(hashtext('notif:' || :key))", nativeQuery = true)
+    void lockGroupKey(@Param("key") String key);
+
     void deleteByRecipientIdAndActorIdAndType(Long recipientId, Long actorId, NotificationType type);
+
+    @Modifying
+    @Query("""
+           delete from Notification n
+           where n.recipientId = :recipientId and n.actorId = :actorId
+             and n.type = :type and n.targetType = 'GROUP' and n.targetId = :groupId
+             and n.content like 'muốn tham gia nhóm%'
+           """)
+    int deleteGroupJoinRequest(@Param("recipientId") Long recipientId, @Param("actorId") Long actorId,
+                               @Param("type") NotificationType type, @Param("groupId") Long groupId);
 
     void deleteByRecipientIdAndActorIdAndTypeAndTargetTypeAndTargetId(
             Long recipientId, Long actorId, NotificationType type, String targetType, Long targetId);
@@ -22,14 +35,51 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     Optional<Notification> findFirstByRecipientIdAndTypeAndTargetTypeAndTargetIdAndReadFalseAndActorIdIsNotNullOrderByIdDesc(
             Long recipientId, NotificationType type, String targetType, Long targetId);
 
+    /** For FOLLOW grouping: collapse all unread FOLLOW notifications for the recipient into one row. */
+    Optional<Notification> findFirstByRecipientIdAndTypeAndReadFalseAndActorIdIsNotNullOrderByIdDesc(
+            Long recipientId, NotificationType type);
+
     List<Notification> findByRecipientIdAndTypeAndTargetTypeAndTargetId(
             Long recipientId, NotificationType type, String targetType, Long targetId);
 
-    List<Notification> findByRecipientIdOrderByIdDesc(Long recipientId, Pageable limit);
+    @Query("""
+           select n from Notification n
+           where n.recipientId = :recipientId
+             and (n.actorId is null or n.actorId not in :excluded)
+           order by n.createdAt desc, n.id desc
+           """)
+    List<Notification> findVisibleFirstPage(@Param("recipientId") Long recipientId,
+                                            @Param("excluded") Collection<Long> excluded,
+                                            Pageable limit);
 
-    List<Notification> findByRecipientIdAndIdLessThanOrderByIdDesc(Long recipientId, Long before, Pageable limit);
+    @Query("""
+           select n from Notification n
+           where n.recipientId = :recipientId and n.id < :before
+             and (n.actorId is null or n.actorId not in :excluded)
+           order by n.id desc
+           """)
+    List<Notification> findVisibleBefore(@Param("recipientId") Long recipientId,
+                                         @Param("before") Long before,
+                                         @Param("excluded") Collection<Long> excluded,
+                                         Pageable limit);
 
-    long countByRecipientIdAndReadFalse(Long recipientId);
+    @Query("""
+           select n from Notification n
+           where n.recipientId = :recipientId
+             and (n.actorId is null or n.actorId not in :excluded)
+           order by n.id desc
+           """)
+    List<Notification> findVisibleByIdDesc(@Param("recipientId") Long recipientId,
+                                           @Param("excluded") Collection<Long> excluded,
+                                           Pageable limit);
+
+    @Query("""
+           select count(n) from Notification n
+           where n.recipientId = :recipientId and n.read = false
+             and (n.actorId is null or n.actorId not in :excluded)
+           """)
+    long countVisibleUnread(@Param("recipientId") Long recipientId,
+                            @Param("excluded") Collection<Long> excluded);
 
     Optional<Notification> findByIdAndRecipientId(Long id, Long recipientId);
 

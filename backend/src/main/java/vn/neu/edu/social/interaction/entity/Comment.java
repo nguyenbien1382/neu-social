@@ -39,6 +39,9 @@ public class Comment {
     @Column(nullable = false, length = 20)
     private CommentStatus status = CommentStatus.VISIBLE;
 
+    @Column(name = "cascade_hidden", nullable = false)
+    private boolean cascadeHidden = false;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

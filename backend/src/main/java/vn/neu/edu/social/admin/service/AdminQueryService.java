@@ -27,6 +27,7 @@ import vn.neu.edu.social.post.entity.Post;
 import vn.neu.edu.social.post.entity.PostStatus;
 import vn.neu.edu.social.post.entity.PostType;
 import vn.neu.edu.social.post.repository.PostRepository;
+import vn.neu.edu.social.post.service.TextEntities;
 import vn.neu.edu.social.profile.entity.Profile;
 import vn.neu.edu.social.profile.repository.CourseRepository;
 import vn.neu.edu.social.profile.repository.ProfileRepository;
@@ -38,11 +39,14 @@ import vn.neu.edu.social.report.repository.ReportRepository;
 import vn.neu.edu.social.report.service.ReportTargetResolver;
 import vn.neu.edu.social.social.dto.UserCard;
 
+import java.time.LocalDate;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -68,7 +72,7 @@ public class AdminQueryService {
                 new DashboardResponse.Totals(t.getActiveUsers(), t.getLockedUsers(), t.getVisiblePosts(),
                         t.getHiddenPosts(), t.getComments(), t.getActiveGroups(), t.getLockedGroups(),
                         t.getPendingReports(), t.getHandledReports()),
-                statsRepository.daily().stream()
+                statsRepository.daily(LocalDate.now()).stream()
                         .map(d -> new DashboardResponse.Daily(d.getDay(), d.getNewUsers(),
                                 d.getNewPosts(), d.getNewReports()))
                         .toList());
@@ -81,20 +85,32 @@ public class AdminQueryService {
                 type == null ? EnumSet.allOf(ReportTargetType.class) : EnumSet.of(type),
                 PageRequest.of(page, size));
 
-        Map<Long, ReportTarget> targets = new HashMap<>();
+        Map<Long, ReportTarget> targets = resolver.resolveAll(p.getContent());
         Set<Long> accountIds = new HashSet<>();
+        Map<ReportTargetType, Set<Long>> targetIdsByType = new EnumMap<>(ReportTargetType.class);
         for (Report r : p) {
             accountIds.add(r.getReporterId());
             if (r.getHandlerId() != null) accountIds.add(r.getHandlerId());
-            resolver.resolve(r.getTargetType(), r.getTargetId()).ifPresent(t -> {
-                targets.put(r.getId(), t);
-                if (t.ownerId() != null) accountIds.add(t.ownerId());
-            });
+            targetIdsByType.computeIfAbsent(r.getTargetType(), k -> new HashSet<>()).add(r.getTargetId());
+            ReportTarget t = targets.get(r.getId());
+            if (t != null && t.ownerId() != null) accountIds.add(t.ownerId());
         }
         Map<Long, UserCard> cards = cards(accountIds);
 
+        // Batch pending counts per target type (at most 5 queries instead of N)
+        Map<ReportTargetType, Map<Long, Long>> pendingCounts = new EnumMap<>(ReportTargetType.class);
+        for (var entry : targetIdsByType.entrySet()) {
+            Map<Long, Long> counts = reportRepository.countByTargets(
+                            entry.getKey(), entry.getValue(), ReportStatus.PENDING).stream()
+                    .collect(Collectors.toMap(IdCount::getId, IdCount::getTotal));
+            pendingCounts.put(entry.getKey(), counts);
+        }
+
         List<AdminReportItem> items = p.stream().map(r -> {
             ReportTarget t = targets.get(r.getId());
+            long pendingForTarget = pendingCounts
+                    .getOrDefault(r.getTargetType(), Map.of())
+                    .getOrDefault(r.getTargetId(), 0L);
             return new AdminReportItem(r.getId(), r.getTargetType().name(), r.getTargetId(),
                     r.getReason().name(), r.getDescription(), r.getStatus().name(),
                     cards.get(r.getReporterId()),
@@ -102,8 +118,7 @@ public class AdminQueryService {
                     t == null ? "[Đối tượng không còn tồn tại]" : t.preview(),
                     t == null ? "MISSING" : t.state(),
                     t == null ? null : t.linkId(),
-                    reportRepository.countByTargetTypeAndTargetIdAndStatus(
-                            r.getTargetType(), r.getTargetId(), ReportStatus.PENDING),
+                    pendingForTarget,
                     r.getNote(),
                     r.getHandlerId() == null ? null : cards.get(r.getHandlerId()),
                     r.getCreatedAt(), r.getHandledAt());
@@ -139,7 +154,9 @@ public class AdminQueryService {
     /** reported: null = any, true = has pending reports, false = has none. DELETED posts never show. */
     public PageResponse<AdminPostItem> posts(String q, String author, PostStatus status, Boolean reported,
                                              int page, int size) {
-        if (status == PostStatus.DELETED) status = null;
+        if (status == PostStatus.DELETED) {
+            return new PageResponse<>(List.of(), page, size, 0, false);
+        }
         Page<Post> p = postRepository.searchForAdmin(
                 status == null ? EnumSet.of(PostStatus.VISIBLE, PostStatus.HIDDEN) : EnumSet.of(status),
                 pattern(q), pattern(author), reported == null ? 0 : reported ? 1 : 2,
@@ -170,7 +187,7 @@ public class AdminQueryService {
             return post.getPostType() == PostType.SHARE ? "[Bài viết được chia sẻ]"
                     : "[Bài viết không có nội dung văn bản]";
         }
-        text = text.strip().replaceAll("\\s+", " ");
+        text = TextEntities.plain(text).strip().replaceAll("\\s+", " ");
         return text.length() > 160 ? text.substring(0, 160) + "…" : text;
     }
 
@@ -200,7 +217,7 @@ public class AdminQueryService {
 
     /** LIKE pattern for "contains q". A typed %, _ or \ is matched literally (the queries use escape '\'). */
     private String pattern(String q) {
-        String text = q == null ? "" : q.trim().toLowerCase();
+        String text = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
         return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
     }
 }

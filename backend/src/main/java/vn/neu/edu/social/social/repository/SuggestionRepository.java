@@ -34,7 +34,15 @@ public interface SuggestionRepository extends Repository<Follow, FollowId> {
                          AND (CASE WHEN f2.sender_id = p.account_id THEN f2.receiver_id ELSE f2.sender_id END)
                            = (CASE WHEN f1.sender_id = :me THEN f1.receiver_id ELSE f1.sender_id END)
                          AND (f2.sender_id = p.account_id OR f2.receiver_id = p.account_id)
-                        WHERE f1.status = 'ACCEPTED' AND (f1.sender_id = :me OR f1.receiver_id = :me)) AS mutual,
+                        JOIN accounts ma ON ma.id = (CASE WHEN f1.sender_id = :me THEN f1.receiver_id ELSE f1.sender_id END)
+                         AND ma.status = 'ACTIVE'
+                        WHERE f1.status = 'ACCEPTED' AND (f1.sender_id = :me OR f1.receiver_id = :me)
+                          AND NOT EXISTS (SELECT 1 FROM blocks b1
+                                          WHERE (b1.blocker_id = f1.sender_id AND b1.blocked_id = f1.receiver_id)
+                                             OR (b1.blocker_id = f1.receiver_id AND b1.blocked_id = f1.sender_id))
+                          AND NOT EXISTS (SELECT 1 FROM blocks b2
+                                          WHERE (b2.blocker_id = f2.sender_id AND b2.blocked_id = f2.receiver_id)
+                                             OR (b2.blocker_id = f2.receiver_id AND b2.blocked_id = f2.sender_id))) AS mutual,
                        (me.class_name IS NOT NULL AND p.class_name = me.class_name
                         AND p.cohort IS NOT DISTINCT FROM me.cohort) AS same_class,
                        (me.major_id IS NOT NULL AND p.major_id = me.major_id) AS same_major,

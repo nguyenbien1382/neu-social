@@ -23,7 +23,12 @@ const MAX_TAGS = 5;
 // ---------- poll (backend: 2-10 options, closesAt between 5 minutes and 365 days ahead, or none) ----------
 const MIN_OPTIONS = 2;
 const MAX_OPTIONS = 10;
-const NEW_POLL = { options: ['', ''], multipleChoice: false, duration: 'NONE', customAt: '' };
+const makePoll = () => ({
+  options: [{ id: crypto.randomUUID(), text: '' }, { id: crypto.randomUUID(), text: '' }],
+  multipleChoice: false,
+  duration: 'NONE',
+  customAt: '',
+});
 const DURATIONS = [['NONE', 'Không giới hạn'], ['1', '1 ngày'], ['3', '3 ngày'], ['7', '1 tuần'], ['CUSTOM', 'Chọn thời điểm...']];
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -35,7 +40,7 @@ function closesAtOf(poll) {
 
 /** What is wrong with the poll, or null when it can be sent */
 function pollError(poll) {
-  const options = poll.options.map((o) => o.trim());
+  const options = poll.options.map((o) => o.text.trim());
   if (options.filter(Boolean).length < MIN_OPTIONS) return `Cần ít nhất ${MIN_OPTIONS} phương án`;
   if (options.some((o) => !o)) return 'Hãy điền hoặc xóa các phương án còn trống';
   if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) return 'Các phương án không được trùng nhau';
@@ -50,50 +55,59 @@ function pollError(poll) {
 }
 
 const pollBody = (poll) => ({
-  options: poll.options.map((o) => o.trim()),
+  options: poll.options.map((o) => o.text.trim()),
   multipleChoice: poll.multipleChoice,             // always sent: the backend rejects a missing boolean
   closesAt: closesAtOf(poll)?.toISOString() ?? null,
 });
 
-function PollEditor({ poll, onChange, problem, needsText, onRemove }) {
-  const setOption = (i, value) => onChange({ ...poll, options: poll.options.map((o, j) => (j === i ? value : o)) });
-  const removeOption = (i) => onChange({ ...poll, options: poll.options.filter((_, j) => j !== i) });
+function PollEditor({ poll, onChange, problem, needsText, onRemove, disabled }) {
+  const setOption = (id, text) =>
+    onChange({ ...poll, options: poll.options.map((o) => (o.id === id ? { ...o, text } : o)) });
+  const removeOption = (id) =>
+    onChange({ ...poll, options: poll.options.filter((o) => o.id !== id) });
 
   return (
     <Box sx={{ mt: 2, p: 1.5, border: 1, borderColor: 'divider', borderRadius: 3, bgcolor: 'surface.muted' }}>
       <Stack direction="row" sx={{ alignItems: 'center', mb: 1 }}>
         <Typography variant="subtitle2" sx={{ flex: 1 }}>Bình chọn</Typography>
-        <Button size="small" color="inherit" sx={{ color: 'text.secondary' }} onClick={onRemove}>Bỏ bình chọn</Button>
+        <Button size="small" color="inherit" sx={{ color: 'text.secondary' }} disabled={disabled} onClick={onRemove}>
+          Bỏ bình chọn
+        </Button>
       </Stack>
       <Stack spacing={1}>
         {poll.options.map((o, i) => (
-          <Stack key={i} direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-            <TextField fullWidth size="small" placeholder={`Phương án ${i + 1}`} value={o}
-                       onChange={(e) => setOption(i, e.target.value)}
-                       slotProps={{ htmlInput: { maxLength: 200 } }} sx={{ bgcolor: 'background.paper' }} />
-            <IconButton size="small" aria-label={`Xóa phương án ${i + 1}`} disabled={poll.options.length <= MIN_OPTIONS}
-                        onClick={() => removeOption(i)}>
+          <Stack key={o.id} direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+            <TextField fullWidth size="small" placeholder={`Phương án ${i + 1}`} value={o.text}
+                       disabled={disabled}
+                       onChange={(e) => setOption(o.id, e.target.value)}
+                       slotProps={{ htmlInput: { maxLength: 200, 'aria-label': `Phương án ${i + 1}` } }}
+                       sx={{ bgcolor: 'background.paper' }} />
+            <IconButton size="small" aria-label={`Xóa phương án ${i + 1}`}
+                        disabled={disabled || poll.options.length <= MIN_OPTIONS}
+                        onClick={() => removeOption(o.id)}>
               <Trash2 size={16} />
             </IconButton>
           </Stack>
         ))}
       </Stack>
-      <Button size="small" startIcon={<Plus size={16} />} sx={{ mt: 1 }} disabled={poll.options.length >= MAX_OPTIONS}
-              onClick={() => onChange({ ...poll, options: [...poll.options, ''] })}>
+      <Button size="small" startIcon={<Plus size={16} />} sx={{ mt: 1 }}
+              disabled={disabled || poll.options.length >= MAX_OPTIONS}
+              onClick={() => onChange({ ...poll, options: [...poll.options, { id: crypto.randomUUID(), text: '' }] })}>
         Thêm phương án ({poll.options.length}/{MAX_OPTIONS})
       </Button>
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mt: 1.5, alignItems: { sm: 'center' } }}>
         <FormControlLabel sx={{ flex: 1 }} label="Cho phép chọn nhiều phương án"
-                          control={<Switch checked={poll.multipleChoice}
+                          control={<Switch checked={poll.multipleChoice} disabled={disabled}
                                            onChange={(e) => onChange({ ...poll, multipleChoice: e.target.checked })} />} />
-        <TextField select size="small" label="Kết thúc sau" value={poll.duration} sx={{ minWidth: 170 }}
+        <TextField select size="small" label="Kết thúc sau" value={poll.duration} disabled={disabled} sx={{ minWidth: 170 }}
                    onChange={(e) => onChange({ ...poll, duration: e.target.value })}>
           {DURATIONS.map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
         </TextField>
       </Stack>
       {poll.duration === 'CUSTOM' && (
         <TextField type="datetime-local" size="small" label="Thời điểm kết thúc" value={poll.customAt}
+                   disabled={disabled}
                    onChange={(e) => onChange({ ...poll, customAt: e.target.value })}
                    slotProps={{ inputLabel: { shrink: true } }} sx={{ mt: 1.5, bgcolor: 'background.paper' }} />
       )}
@@ -152,8 +166,13 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
 
   const uploadedRef = useRef(new Map());   // item key -> file id, so a retry doesn't upload twice
   const itemsRef = useRef(items);
+  const mountedRef = useRef(true);
   useEffect(() => { itemsRef.current = items; });
-  useEffect(() => () => itemsRef.current.forEach((i) => i.preview && URL.revokeObjectURL(i.preview)), []);
+  useEffect(() => () => {
+    mountedRef.current = false;
+    itemsRef.current.forEach((i) => i.preview && URL.revokeObjectURL(i.preview));
+    itemsRef.current = [];
+  }, []);
 
   const isDirty =
     text.value !== initialText ||
@@ -201,8 +220,8 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
   const attachThumbnail = async (item) => {
     try {
       const url = await makeThumbnail(item.file);
-      if (!itemsRef.current.some((i) => i.key === item.key)) {
-        URL.revokeObjectURL(url);          // removed before the thumbnail was ready
+      if (!mountedRef.current || !itemsRef.current.some((i) => i.key === item.key)) {
+        URL.revokeObjectURL(url);          // unmounted or removed before the thumbnail was ready
         return;
       }
       setItems((cur) => cur.map((i) => (i.key === item.key ? { ...i, preview: url } : i)));
@@ -283,19 +302,19 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
         <DialogContent dividers>
           {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-          <ToggleButtonGroup exclusive size="small" value={form.postType} sx={{ mb: 2 }}
+          <ToggleButtonGroup exclusive size="small" value={form.postType} disabled={submitting} sx={{ mb: 2 }}
                              onChange={(_, v) => v && set('postType', v)}>
             <ToggleButton value="NORMAL">Bài viết</ToggleButton>
             <ToggleButton value="QUESTION">Câu hỏi</ToggleButton>
           </ToggleButtonGroup>
 
-          <MentionField mention={text} fullWidth multiline minRows={4} autoFocus
+          <MentionField mention={text} fullWidth multiline minRows={4} autoFocus disabled={submitting}
                         placeholder={poll ? 'Đặt câu hỏi cho cuộc bình chọn...'
                           : form.postType === 'QUESTION' ? 'Bạn muốn hỏi điều gì?' : 'Bạn đang nghĩ gì?'}
                         helperText="Gõ @ để nhắc đến bạn bè, # để gắn hashtag"
                         slotProps={{ htmlInput: { maxLength: 10000 } }} />
 
-          {poll && <PollEditor poll={poll} onChange={setPoll} problem={pollProblem}
+          {poll && <PollEditor poll={poll} onChange={setPoll} problem={pollProblem} disabled={submitting}
                                needsText={!hasContent} onRemove={() => setPoll(null)} />}
 
           {images.length > 0 && (
@@ -308,7 +327,7 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
                   ) : (
                     <Box sx={{ width: '100%', aspectRatio: '1', borderRadius: 1, bgcolor: 'action.hover' }} />
                   )}
-                  <IconButton size="small" aria-label="Bỏ ảnh" onClick={() => removeItem(i.key)}
+                  <IconButton size="small" aria-label="Bỏ ảnh" disabled={submitting} onClick={() => removeItem(i.key)}
                               sx={{ position: 'absolute', top: 4, right: 4, p: 0.5, bgcolor: 'background.paper', boxShadow: 1,
                                     '&:hover': { bgcolor: 'background.paper' } }}>
                     <X size={16} />
@@ -325,28 +344,28 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
                 const size = i.existing?.size ?? i.file.size;
                 return (
                   <Chip key={i.key} icon={<FileText size={16} />} label={`${name} (${formatSize(size)})`}
-                        onDelete={() => removeItem(i.key)} />
+                        onDelete={submitting ? undefined : () => removeItem(i.key)} />
                 );
               })}
             </Stack>
           )}
 
           <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 2, flexWrap: 'wrap' }}>
-            <Button variant="outlined" size="small" component="label" disabled={items.length >= MAX_FILES}
+            <Button variant="outlined" size="small" component="label" disabled={submitting || items.length >= MAX_FILES}
                     startIcon={<ImagePlus size={16} />}>
               Thêm ảnh
-              <input hidden multiple type="file" accept={IMAGE_TYPES.join(',')}
+              <input hidden multiple type="file" accept={IMAGE_TYPES.join(',')} disabled={submitting}
                      onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
             </Button>
-            <Button variant="outlined" size="small" component="label" disabled={items.length >= MAX_FILES}
+            <Button variant="outlined" size="small" component="label" disabled={submitting || items.length >= MAX_FILES}
                     startIcon={<Paperclip size={16} />}>
               Thêm tài liệu
-              <input hidden multiple type="file" accept={DOC_EXT.map((x) => `.${x}`).join(',')}
+              <input hidden multiple type="file" accept={DOC_EXT.map((x) => `.${x}`).join(',')} disabled={submitting}
                      onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
             </Button>
             {!isEdit && !poll && (
               <Button variant="outlined" size="small" startIcon={<ChartNoAxesColumn size={16} />}
-                      onClick={() => setPoll(NEW_POLL)}>
+                      disabled={submitting} onClick={() => setPoll(makePoll())}>
                 Thêm bình chọn
               </Button>
             )}
@@ -355,13 +374,13 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
             </Typography>
           </Stack>
 
-          <Autocomplete sx={{ mt: 2 }} options={courses}
+          <Autocomplete sx={{ mt: 2 }} options={courses} disabled={submitting}
                         getOptionLabel={(c) => `${c.code} - ${c.name}`}
                         value={courses.find((c) => c.id === form.courseId) ?? null}
                         onChange={(_, c) => set('courseId', c?.id ?? null)}
                         renderInput={(params) => <TextField {...params} label="Học phần (không bắt buộc)" />} />
 
-          <Autocomplete multiple sx={{ mt: 2 }} options={tags} getOptionLabel={(t) => t.name}
+          <Autocomplete multiple sx={{ mt: 2 }} options={tags} disabled={submitting} getOptionLabel={(t) => t.name}
                         value={tags.filter((t) => form.tagIds.includes(t.id))}
                         onChange={(_, list) => set('tagIds', list.map((t) => t.id))}
                         getOptionDisabled={(t) => form.tagIds.length >= MAX_TAGS && !form.tagIds.includes(t.id)}
@@ -375,7 +394,7 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
               {!isEdit && (
                 <>
                   <FormControlLabel sx={{ mt: 1 }}
-                                    control={<Switch checked={form.anonymous}
+                                    control={<Switch checked={form.anonymous} disabled={submitting}
                                                      onChange={(e) => set('anonymous', e.target.checked)} />}
                                     label="Đăng ẩn danh" />
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
@@ -385,7 +404,7 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
               )}
             </>
           ) : (
-            <TextField select fullWidth sx={{ mt: 2 }} label="Ai có thể xem"
+            <TextField select fullWidth sx={{ mt: 2 }} label="Ai có thể xem" disabled={submitting}
                        value={form.visibility} onChange={(e) => set('visibility', e.target.value)}>
               {Object.entries(POST_VISIBILITY).map(([value, label]) => (
                 <MenuItem key={value} value={value}>{label}</MenuItem>

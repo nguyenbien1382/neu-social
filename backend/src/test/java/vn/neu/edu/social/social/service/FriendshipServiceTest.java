@@ -118,6 +118,7 @@ class FriendshipServiceTest {
         Friendship theirs = friendship(OTHER, ME, FriendshipStatus.PENDING);
         when(friendshipRepository.findBySenderIdAndReceiverIdAndStatus(OTHER, ME, FriendshipStatus.PENDING))
                 .thenReturn(Optional.of(theirs));
+        when(socialGuard.isActive(OTHER)).thenReturn(true);
         when(socialGuard.isBlocked(ME, OTHER)).thenReturn(true);
 
         AppException e = assertThrows(AppException.class, () -> service.accept(ME, OTHER));
@@ -125,5 +126,27 @@ class FriendshipServiceTest {
         assertEquals(HttpStatus.NOT_FOUND, e.getStatus());
         assertEquals(FriendshipStatus.PENDING, theirs.getStatus());
         verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    void reject_removesFriendRequestNotification() {
+        Friendship theirs = friendship(OTHER, ME, FriendshipStatus.PENDING);
+        when(friendshipRepository.findBySenderIdAndReceiverIdAndStatus(OTHER, ME, FriendshipStatus.PENDING))
+                .thenReturn(Optional.of(theirs));
+
+        service.reject(ME, OTHER);
+
+        verify(friendshipRepository).delete(theirs);
+        verify(notificationService).removeFriendRequest(ME, OTHER);
+    }
+
+    @Test
+    void unfriend_whenBlocked_isNotFound() {
+        when(socialGuard.isBlocked(ME, OTHER)).thenReturn(true);
+
+        AppException e = assertThrows(AppException.class, () -> service.unfriend(ME, OTHER));
+
+        assertEquals(HttpStatus.NOT_FOUND, e.getStatus());
+        verifyNoInteractions(friendshipRepository);
     }
 }

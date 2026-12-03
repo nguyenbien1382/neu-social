@@ -60,28 +60,28 @@ public class RelationshipController {
     public ApiResponse<PageResponse<UserListItem>> friendsOf(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
                                                              @RequestParam(defaultValue = "0") int page,
                                                              @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(listService.friendsOf(user, id, page, cap(size)));
+        return ApiResponse.ok(listService.friendsOf(user, id, Math.max(0, page), cap(size)));
     }
 
     @GetMapping("/{id:\\d+}/followers")
     public ApiResponse<PageResponse<UserListItem>> followers(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
                                                              @RequestParam(defaultValue = "0") int page,
                                                              @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(listService.followersOf(user, id, page, cap(size)));
+        return ApiResponse.ok(listService.followersOf(user, id, Math.max(0, page), cap(size)));
     }
 
     @GetMapping("/{id:\\d+}/following")
     public ApiResponse<PageResponse<UserListItem>> following(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
                                                              @RequestParam(defaultValue = "0") int page,
                                                              @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(listService.followingOf(user, id, page, cap(size)));
+        return ApiResponse.ok(listService.followingOf(user, id, Math.max(0, page), cap(size)));
     }
 
     @GetMapping("/{id:\\d+}/mutual-friends")
     public ApiResponse<PageResponse<UserListItem>> mutual(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
                                                           @RequestParam(defaultValue = "0") int page,
                                                           @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(listService.mutualFriends(user, id, page, cap(size)));
+        return ApiResponse.ok(listService.mutualFriends(user, id, Math.max(0, page), cap(size)));
     }
 
     /** "Có thể bạn biết": people to add, for new users with an empty feed. */
@@ -97,6 +97,6 @@ public class RelationshipController {
     public ApiResponse<PageResponse<UserListItem>> blocks(@AuthenticationPrincipal AuthUser user,
                                                           @RequestParam(defaultValue = "0") int page,
                                                           @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(blockService.blockedUsers(user.id(), page, Math.max(1, Math.min(size, 50))));
+        return ApiResponse.ok(blockService.blockedUsers(user.id(), Math.max(0, page), Math.max(1, Math.min(size, 50))));
     }
 }

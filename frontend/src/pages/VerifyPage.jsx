@@ -15,6 +15,7 @@ export default function VerifyPage() {
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
   const [cooldown, setCooldown] = useState(0);
 
   // Count down one second at a time while cooldown > 0
@@ -51,18 +52,22 @@ export default function VerifyPage() {
   };
 
   const handleResend = async () => {
+    if (resending || cooldown > 0) return;
     setError('');
     setInfo('');
     if (!email.trim()) {
       setError('Vui lòng nhập email');
       return;
     }
+    setResending(true);
     try {
       await authApi.resendCode(email.trim());
       setInfo('Đã gửi mã mới, vui lòng kiểm tra email');
       setCooldown(RESEND_SECONDS);
     } catch (err) {
       setError(getErrorMessage(err));
+    } finally {
+      setResending(false);
     }
   };
 
@@ -90,8 +95,8 @@ export default function VerifyPage() {
           </Button>
         </Box>
 
-        <Button fullWidth sx={{ mt: 1 }} onClick={handleResend} disabled={cooldown > 0}>
-          {cooldown > 0 ? `Gửi lại mã sau ${cooldown}s` : 'Gửi lại mã'}
+        <Button fullWidth sx={{ mt: 1 }} onClick={handleResend} disabled={resending || cooldown > 0}>
+          {resending ? 'Đang gửi lại...' : cooldown > 0 ? `Gửi lại mã sau ${cooldown}s` : 'Gửi lại mã'}
         </Button>
     </AuthLayout>
   );

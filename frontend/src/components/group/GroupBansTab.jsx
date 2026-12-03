@@ -1,6 +1,7 @@
-import { Box, Button } from '@mui/material';
+import { Alert, Box, Button } from '@mui/material';
 import { ShieldCheck } from 'lucide-react';
 import { useGroupAction, useGroupBans } from '../../hooks/useGroups';
+import { getErrorMessage } from '../../utils/errors';
 import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import UserRow from '../ui/UserRow';
 
@@ -19,6 +20,7 @@ export default function GroupBansTab({ group }) {
 
   return (
     <>
+      {action.isError && <Alert severity="error" sx={{ m: 2, mb: 0 }}>{getErrorMessage(action.error)}</Alert>}
       {items.map((item) => (
         <UserRow key={item.user.id} user={item.user}
                  secondary={item.since && `Bị cấm từ ${new Date(item.since).toLocaleDateString('vi-VN')}`}
@@ -31,7 +33,9 @@ export default function GroupBansTab({ group }) {
       ))}
       {query.hasNextPage && (
         <Box sx={{ textAlign: 'center', py: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <Button onClick={() => query.fetchNextPage()}>Xem thêm</Button>
+          <Button onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>
+            {query.isFetchingNextPage ? 'Đang tải...' : 'Xem thêm'}
+          </Button>
         </Box>
       )}
     </>

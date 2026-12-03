@@ -43,6 +43,11 @@ public interface PollRepository extends JpaRepository<Poll, Long> {
     @Query("delete from PollVote v where v.pollId = :pollId and v.id.accountId = :me")
     int deleteMyVotes(@Param("pollId") Long pollId, @Param("me") Long me);
 
+    /** Transaction-scoped advisory lock serializing votes per (poll, account) so single-choice polls stay consistent. */
+    @Query(value = "SELECT pg_advisory_xact_lock(hashtext('poll:' || CAST(:pollId AS TEXT) || ':' || CAST(:accountId AS TEXT)))",
+           nativeQuery = true)
+    void lockVoter(@Param("pollId") long pollId, @Param("accountId") long accountId);
+
     @Query("select o from PollOption o where o.pollId = :pollId")
     List<PollOption> findOptionsOf(@Param("pollId") Long pollId);
 }

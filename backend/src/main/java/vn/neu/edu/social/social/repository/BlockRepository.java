@@ -5,12 +5,18 @@ import vn.neu.edu.social.social.entity.BlockId;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 
 public interface BlockRepository extends JpaRepository<Block, BlockId> {
+
+    @Modifying
+    @Query(value = "INSERT INTO blocks (blocker_id, blocked_id) VALUES (:blockerId, :blockedId) ON CONFLICT (blocker_id, blocked_id) DO NOTHING",
+           nativeQuery = true)
+    int insertIgnore(@Param("blockerId") Long blockerId, @Param("blockedId") Long blockedId);
 
     @Query("""
            select count(b) > 0 from Block b

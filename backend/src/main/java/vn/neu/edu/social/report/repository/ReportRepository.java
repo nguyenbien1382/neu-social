@@ -15,6 +15,10 @@ import java.util.List;
 
 public interface ReportRepository extends JpaRepository<Report, Long> {
 
+    @Query(value = "SELECT pg_advisory_xact_lock(hashtext('report:' || :type || ':' || CAST(:targetId AS TEXT)))",
+           nativeQuery = true)
+    void lockTarget(@Param("type") String type, @Param("targetId") long targetId);
+
     boolean existsByReporterIdAndTargetTypeAndTargetIdAndStatus(
             Long reporterId, ReportTargetType targetType, Long targetId, ReportStatus status);
 

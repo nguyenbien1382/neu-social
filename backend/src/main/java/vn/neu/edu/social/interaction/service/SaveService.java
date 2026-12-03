@@ -23,12 +23,9 @@ public class SaveService {
     @Transactional
     public SaveResponse save(AuthUser me, Long postId) {
         socialGuard.requireActive(me.id());
-        postLookup.requireViewable(me, postId);
+        postLookup.requireInteractable(me, postId);
 
-        SavedPostId id = new SavedPostId(me.id(), postId);
-        if (!savedPostRepository.existsById(id)) {
-            savedPostRepository.save(new SavedPost(id));
-        }
+        savedPostRepository.insertIgnore(me.id(), postId);
         return new SaveResponse(true);
     }
 

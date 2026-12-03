@@ -8,7 +8,7 @@ import jakarta.validation.constraints.Size;
 import java.util.List;
 
 public record HandleReportRequest(@NotNull ReportDecision decision,
-                                  List<ModerationMeasure> measures,
+                                  List<@NotNull ModerationMeasure> measures,
                                   @Size(max = 500) String note,
                                   @Min(1) @Max(365) Integer suspendDays) {    // required with SUSPEND_ACCOUNT
 

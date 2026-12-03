@@ -1,6 +1,7 @@
 package vn.neu.edu.social.interaction.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import vn.neu.edu.social.common.IdCount;
@@ -10,6 +11,11 @@ import java.util.Collection;
 import java.util.List;
 
 public interface CommentLikeRepository extends JpaRepository<CommentLike, CommentLike.Id> {
+
+    @Modifying
+    @Query(value = "INSERT INTO comment_likes (comment_id, account_id) VALUES (:commentId, :accountId) ON CONFLICT (comment_id, account_id) DO NOTHING",
+           nativeQuery = true)
+    int insertIgnore(@Param("commentId") Long commentId, @Param("accountId") Long accountId);
 
     long countByIdCommentId(Long commentId);
 

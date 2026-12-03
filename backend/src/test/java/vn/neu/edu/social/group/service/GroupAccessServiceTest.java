@@ -85,5 +85,7 @@ class GroupAccessServiceTest {
 
         assertFalse(service.canViewGroupContent(USER, GROUP));
         assertFalse(service.canPostInGroup(USER, GROUP));
+        assertFalse(service.isModerator(USER, GROUP));
+        assertFalse(service.isOwner(USER, GROUP));
     }
 }

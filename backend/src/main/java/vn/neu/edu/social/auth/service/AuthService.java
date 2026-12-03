@@ -17,6 +17,7 @@ import vn.neu.edu.social.profile.repository.MajorRepository;
 import vn.neu.edu.social.profile.repository.ProfileRepository;
 import vn.neu.edu.social.auth.security.JwtService;
 import vn.neu.edu.social.common.AppException;
+import vn.neu.edu.social.common.realtime.WebSocketSessionRegistry;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -32,6 +33,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final VerificationService verificationService;
     private final RegistrationPolicy registrationPolicy;
+    private final WebSocketSessionRegistry sessionRegistry;
 
     private static final DateTimeFormatter UNTIL = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy");
 
@@ -105,6 +107,10 @@ public class AuthService {
         }
         Account account = accountRepository.findById(Long.valueOf(claims.getSubject()))
                 .orElseThrow(() -> new AppException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã hết hạn"));
+        Integer ver = claims.get("ver", Integer.class);
+        if (ver == null ? account.getTokenVersion() != 0 : ver != account.getTokenVersion()) {
+            throw new AppException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã hết hạn");
+        }
         checkCanLogin(account);   // a locked account can no longer refresh
         return buildAuthResponse(account);
     }
@@ -120,9 +126,12 @@ public class AuthService {
     @Transactional
     public void resetPassword(ResetPasswordRequest req) {
         Account account = accountRepository.findByEmail(normalize(req.email()))
+                .filter(a -> a.getStatus() == AccountStatus.ACTIVE)
                 .orElseThrow(() -> new AppException(HttpStatus.BAD_REQUEST, "Mã xác thực không đúng hoặc đã hết hạn"));
         verificationService.verify(account, VerificationType.RESET_PASSWORD, req.code());
         account.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        account.revokeTokens();
+        sessionRegistry.disconnectAccount(account.getId());
     }
 
     /** Changing the password while logged in: the current password must be given again. */
@@ -137,6 +146,8 @@ public class AuthService {
             throw new AppException(HttpStatus.BAD_REQUEST, "Mật khẩu mới phải khác mật khẩu hiện tại");
         }
         account.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        account.revokeTokens();
+        sessionRegistry.disconnectAccount(account.getId());
     }
 
     @Transactional(readOnly = true)

@@ -21,6 +21,7 @@ public interface AdminReportStatsRepository extends Repository<AdminLog, Long> {
         Long getNewUsers();
         Long getActiveUsers();
         Long getLockedUsers();
+        Long getInactiveUsers();
     }
 
     interface MonthlyRow {
@@ -29,13 +30,14 @@ public interface AdminReportStatsRepository extends Repository<AdminLog, Long> {
     }
 
     /**
-     * New = created inside the period. Active / locked = the current status of accounts that existed
-     * by the end of the period (there is no status history, so this is the state at report time).
+     * New = created inside the period. Active / locked / inactive = the current status of accounts that
+     * existed by the end of the period (there is no status history, so this is the state at report time).
      */
     @Query(value = """
             SELECT count(*) FILTER (WHERE a.created_at >= :start) AS "newUsers",
                    count(*) FILTER (WHERE a.status = 'ACTIVE')     AS "activeUsers",
-                   count(*) FILTER (WHERE a.status = 'LOCKED')     AS "lockedUsers"
+                   count(*) FILTER (WHERE a.status = 'LOCKED')     AS "lockedUsers",
+                   count(*) FILTER (WHERE a.status = 'INACTIVE')   AS "inactiveUsers"
             FROM accounts a
             LEFT JOIN profiles p ON p.account_id = a.id
             WHERE a.role = 'USER'
@@ -46,18 +48,27 @@ public interface AdminReportStatsRepository extends Repository<AdminLog, Long> {
                              @Param("end") LocalDateTime end,
                              @Param("majorId") long majorId);
 
-    /** One row per calendar month touched by the period, including months with no new users. */
+    /** One row per calendar month touched by the period, single-pass aggregation. */
     @Query(value = """
+            WITH months AS (
+                SELECT generate_series(date_trunc('month', CAST(:start AS timestamp)),
+                                       CAST(:end AS timestamp) - INTERVAL '1 day',
+                                       INTERVAL '1 month') AS month
+            ),
+            counts AS (
+                SELECT date_trunc('month', a.created_at) AS month, count(*) AS cnt
+                FROM accounts a
+                LEFT JOIN profiles p ON p.account_id = a.id
+                WHERE a.role = 'USER'
+                  AND a.created_at >= CAST(:start AS timestamp)
+                  AND a.created_at <  CAST(:end AS timestamp)
+                  AND (:majorId = -1 OR p.major_id = :majorId)
+                GROUP BY 1
+            )
             SELECT to_char(m.month, 'YYYY-MM') AS "month",
-                   (SELECT count(*) FROM accounts a
-                    LEFT JOIN profiles p ON p.account_id = a.id
-                    WHERE a.role = 'USER'
-                      AND a.created_at >= GREATEST(m.month, CAST(:start AS timestamp))
-                      AND a.created_at <  LEAST(m.month + INTERVAL '1 month', CAST(:end AS timestamp))
-                      AND (:majorId = -1 OR p.major_id = :majorId)) AS "count"
-            FROM generate_series(date_trunc('month', CAST(:start AS timestamp)),
-                                 CAST(:end AS timestamp) - INTERVAL '1 day',
-                                 INTERVAL '1 month') AS m(month)
+                   coalesce(c.cnt, 0)          AS "count"
+            FROM months m
+            LEFT JOIN counts c ON c.month = m.month
             ORDER BY m.month
             """, nativeQuery = true)
     List<MonthlyRow> newUsersByMonth(@Param("start") LocalDateTime start,
@@ -87,32 +98,60 @@ public interface AdminReportStatsRepository extends Repository<AdminLog, Long> {
     }
 
     /**
-     * Deleted posts, comments and groups are not counted. documentCount = files attached to the
-     * course's posts (any type). interactionCount = likes + comments + shares on those posts.
+     * Deleted posts, comments and groups are not counted. documentCount = DOCUMENT files attached to the
+     * course's posts. interactionCount = likes + comments + shares on those posts. Single-pass CTEs.
      */
     @Query(value = """
+            WITH pc AS (
+                SELECT course_id, count(*) AS cnt FROM posts
+                WHERE course_id IS NOT NULL AND status <> 'DELETED'
+                GROUP BY course_id
+            ),
+            dc AS (
+                SELECT p.course_id, count(*) AS cnt
+                FROM post_attachments pa
+                JOIN files fl ON fl.id = pa.file_id AND fl.file_type = 'DOCUMENT'
+                JOIN posts p ON p.id = pa.post_id
+                WHERE p.course_id IS NOT NULL AND p.status <> 'DELETED'
+                GROUP BY p.course_id
+            ),
+            gc AS (
+                SELECT course_id, count(*) AS cnt FROM study_groups
+                WHERE course_id IS NOT NULL AND status <> 'DELETED'
+                GROUP BY course_id
+            ),
+            lc AS (
+                SELECT p.course_id, count(*) AS cnt
+                FROM post_likes l JOIN posts p ON p.id = l.post_id
+                WHERE p.course_id IS NOT NULL AND p.status <> 'DELETED'
+                GROUP BY p.course_id
+            ),
+            cc AS (
+                SELECT p.course_id, count(*) AS cnt
+                FROM comments cm JOIN posts p ON p.id = cm.post_id
+                WHERE p.course_id IS NOT NULL AND p.status <> 'DELETED' AND cm.status <> 'DELETED'
+                GROUP BY p.course_id
+            ),
+            sc AS (
+                SELECT p.course_id, count(*) AS cnt
+                FROM posts s JOIN posts p ON p.id = s.original_post_id
+                WHERE p.course_id IS NOT NULL AND p.status <> 'DELETED' AND s.status <> 'DELETED'
+                GROUP BY p.course_id
+            )
             SELECT c.id   AS "id",
                    c.code AS "code",
                    c.name AS "name",
-                   (SELECT count(*) FROM posts p
-                     WHERE p.course_id = c.id AND p.status <> 'DELETED') AS "postCount",
-                   (SELECT count(*) FROM post_attachments pa
-                      JOIN posts p ON p.id = pa.post_id
-                     WHERE p.course_id = c.id AND p.status <> 'DELETED') AS "documentCount",
-                   (SELECT count(*) FROM study_groups g
-                     WHERE g.course_id = c.id AND g.status <> 'DELETED') AS "groupCount",
-                   (SELECT count(*) FROM post_likes l
-                      JOIN posts p ON p.id = l.post_id
-                     WHERE p.course_id = c.id AND p.status <> 'DELETED')
-                 + (SELECT count(*) FROM comments cm
-                      JOIN posts p ON p.id = cm.post_id
-                     WHERE p.course_id = c.id AND p.status <> 'DELETED'
-                       AND cm.status <> 'DELETED')
-                 + (SELECT count(*) FROM posts s
-                      JOIN posts p ON p.id = s.original_post_id
-                     WHERE p.course_id = c.id AND p.status <> 'DELETED'
-                       AND s.status <> 'DELETED') AS "interactionCount"
+                   coalesce(pc.cnt, 0) AS "postCount",
+                   coalesce(dc.cnt, 0) AS "documentCount",
+                   coalesce(gc.cnt, 0) AS "groupCount",
+                   coalesce(lc.cnt, 0) + coalesce(cc.cnt, 0) + coalesce(sc.cnt, 0) AS "interactionCount"
             FROM courses c
+            LEFT JOIN pc ON pc.course_id = c.id
+            LEFT JOIN dc ON dc.course_id = c.id
+            LEFT JOIN gc ON gc.course_id = c.id
+            LEFT JOIN lc ON lc.course_id = c.id
+            LEFT JOIN cc ON cc.course_id = c.id
+            LEFT JOIN sc ON sc.course_id = c.id
             ORDER BY "postCount" DESC, c.code ASC
             """, nativeQuery = true)
     List<CourseRow> courseActivity();

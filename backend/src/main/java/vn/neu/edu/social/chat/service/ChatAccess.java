@@ -12,6 +12,7 @@ import vn.neu.edu.social.chat.repository.ConversationMemberRepository;
 import vn.neu.edu.social.chat.repository.ConversationRepository;
 import vn.neu.edu.social.chat.repository.MessageRepository;
 import vn.neu.edu.social.common.AppException;
+import vn.neu.edu.social.social.service.SocialGuard;
 
 import java.time.LocalDateTime;
 
@@ -25,6 +26,7 @@ public class ChatAccess {
     private final ConversationMemberRepository memberRepository;
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
+    private final SocialGuard socialGuard;
 
     /** Non-members get 404, so they can't tell whether the conversation exists. */
     public ConversationMember requireMember(Long conversationId, Long me) {
@@ -39,6 +41,23 @@ public class ChatAccess {
             throw new AppException(HttpStatus.FORBIDDEN, "Chỉ quản trị viên nhóm chat mới được thực hiện");
         }
         return m;
+    }
+
+    /** True if this is a DIRECT conversation and there is a block between me and the other person. */
+    public boolean isBlockedInDirect(Long conversationId, Long me) {
+        boolean direct = conversationRepository.findById(conversationId)
+                .map(c -> c.getType() == ConversationType.DIRECT)
+                .orElse(false);
+        if (!direct) return false;
+        return memberRepository.findAccountIds(conversationId).stream()
+                .anyMatch(id -> !id.equals(me) && socialGuard.isBlocked(me, id));
+    }
+
+    /** Rejects write/interaction actions in a DIRECT chat when either side has blocked the other. */
+    public void requireNotBlockedInDirect(Long conversationId, Long me) {
+        if (isBlockedInDirect(conversationId, me)) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Bạn không thể tương tác với người dùng này");
+        }
     }
 
     /**

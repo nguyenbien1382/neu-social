@@ -48,7 +48,7 @@ public class GroupController {
                                                              @RequestParam(required = false) Short cohort,
                                                              @RequestParam(defaultValue = "0") int page,
                                                              @RequestParam(defaultValue = "12") int size) {
-        return ApiResponse.ok(groupService.discover(user, q, courseId, majorId, cohort, page, cap(size)));
+        return ApiResponse.ok(groupService.discover(user, q, courseId, majorId, cohort, Math.max(0, page), cap(size)));
     }
 
     @GetMapping("/mine")
@@ -56,7 +56,7 @@ public class GroupController {
                                                          @RequestParam(defaultValue = "JOINED") MemberStatus status,
                                                          @RequestParam(defaultValue = "0") int page,
                                                          @RequestParam(defaultValue = "12") int size) {
-        return ApiResponse.ok(groupService.mine(user, status, page, Math.max(1, Math.min(size, 100))));
+        return ApiResponse.ok(groupService.mine(user, status, Math.max(0, page), Math.max(1, Math.min(size, 100))));
     }
 
     /** Groups to join: by followed courses, my major and cohort, and where my friends are. */
@@ -70,7 +70,7 @@ public class GroupController {
     public ApiResponse<PageResponse<GroupInviteItem>> invites(@AuthenticationPrincipal AuthUser user,
                                                               @RequestParam(defaultValue = "0") int page,
                                                               @RequestParam(defaultValue = "12") int size) {
-        return ApiResponse.ok(membershipService.myInvites(user, page, cap(size)));
+        return ApiResponse.ok(membershipService.myInvites(user, Math.max(0, page), cap(size)));
     }
 
     /** My coming deadlines in every group I joined (next 30 days). */
@@ -139,7 +139,7 @@ public class GroupController {
                                                                   @PathVariable Long id,
                                                                   @RequestParam(defaultValue = "0") int page,
                                                                   @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(groupService.documents(user, id, page, cap(size)));
+        return ApiResponse.ok(groupService.documents(user, id, Math.max(0, page), cap(size)));
     }
 
     private int cap(int size) { return Math.max(1, Math.min(size, 50)); }

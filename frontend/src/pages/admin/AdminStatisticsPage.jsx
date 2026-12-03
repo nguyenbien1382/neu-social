@@ -1,11 +1,15 @@
 import { useId, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Box, MenuItem, Paper, Tab, Table, TableBody, TableCell, TableFooter, TableHead, TableRow, Tabs, TextField,
+  Alert, Box, Button, CircularProgress, MenuItem, Paper, Tab, Table, TableBody, TableCell, TableFooter, TableHead,
+  TableRow, Tabs, TextField,
 } from '@mui/material';
+import { FileDown } from 'lucide-react';
+import { adminApi } from '../../api/adminApi';
 import { useAdminStats } from '../../hooks/useAdmin';
 import { useMajors } from '../../hooks/useProfile';
 import { REASON_LABEL } from '../../utils/adminLabels';
+import { getErrorMessage } from '../../utils/errors';
 import PageHeader from '../../components/ui/PageHeader';
 import { ErrorState, LoadingState } from '../../components/ui/States';
 import { BarList, MonthlyBars, PeriodFilter, StatTiles } from '../../components/admin/StatsParts';
@@ -41,13 +45,49 @@ function Loaded({ query, children }) {
   return children(query.data);
 }
 
+async function exportErrorMessage(err) {
+  const data = err?.response?.data;
+  if (data instanceof Blob && data.type?.includes('json')) {
+    try {
+      const parsed = JSON.parse(await data.text());
+      if (parsed?.message) return parsed.message;
+    } catch { /* fallback below */ }
+  }
+  return getErrorMessage(err);
+}
+
+function ExportPdfButton({ type, params = {}, disabled = false, label = 'Xuất PDF', variant = 'outlined', sx, onError }) {
+  const [busy, setBusy] = useState(false);
+
+  const handleClick = async () => {
+    setBusy(true);
+    onError?.('');
+    try {
+      await adminApi.exportStats(type, params);
+    } catch (err) {
+      onError?.(await exportErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Button variant={variant} size="medium" disabled={disabled || busy} onClick={handleClick}
+            startIcon={busy ? <CircularProgress size={16} color="inherit" /> : <FileDown size={18} />}
+            sx={{ whiteSpace: 'nowrap', height: 40, ...sx }}>
+      {busy ? 'Đang xuất...' : label}
+    </Button>
+  );
+}
+
 // 3.5.1 - new, active and locked accounts in a period, optionally for one major
-function UserStats() {
+function UserStats({ onExportError }) {
   const [period, setPeriod] = useState(() => presetPeriod('year'));
   const [majorId, setMajorId] = useState('');
   const { data: majors = [] } = useMajors();
   const invalid = periodInvalid(period);
-  const query = useAdminStats('users', { ...periodParams(period), ...(majorId !== '' && { majorId }) }, !invalid);
+  const params = { ...periodParams(period), ...(majorId !== '' && { majorId }) };
+  const query = useAdminStats('users', params, !invalid);
 
   return (
     <>
@@ -57,6 +97,8 @@ function UserStats() {
           <MenuItem value="">Tất cả chuyên ngành</MenuItem>
           {majors.map((m) => <MenuItem key={m.id} value={m.id}>{m.name}</MenuItem>)}
         </TextField>
+        <ExportPdfButton type="users" params={params} disabled={invalid} onError={onExportError}
+                         sx={{ ml: { sm: 'auto' } }} />
       </PeriodFilter>
 
       {!invalid && (
@@ -67,6 +109,7 @@ function UserStats() {
                 { label: 'Tài khoản mới', value: d.newUsers, hint: 'Đăng ký trong kỳ' },
                 { label: 'Đang hoạt động', value: d.activeUsers },
                 { label: 'Bị khóa', value: d.lockedUsers },
+                { label: 'Chưa kích hoạt', value: d.inactiveUsers, hint: 'Chưa xác thực email' },
               ]} />
               <MonthlyBars title="Người dùng mới theo tháng" unit="tài khoản"
                            rows={(d.monthly ?? []).map((r) => ({
@@ -97,12 +140,16 @@ const cell = (row, names) => {
   return name ? row[name] : null;
 };
 
-function CourseStats() {
+function CourseStats({ onExportError }) {
   const captionId = useId();
   const query = useAdminStats('courses', {});
 
   return (
-    <Loaded query={query}>
+    <>
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
+        <ExportPdfButton type="courses" onError={onExportError} />
+      </Box>
+      <Loaded query={query}>
       {(d) => {
         // The list itself, or the first list inside the response ({ items }, { rows }, { courses }, ...)
         const list = Array.isArray(d) ? d : Object.values(d ?? {}).find(Array.isArray) ?? [];
@@ -152,19 +199,24 @@ function CourseStats() {
           </Paper>
         );
       }}
-    </Loaded>
+      </Loaded>
+    </>
   );
 }
 
 // 3.5.3 - reports received in a period, how they ended, and counts per reason and per measure
-function ViolationStats() {
+function ViolationStats({ onExportError }) {
   const [period, setPeriod] = useState(() => presetPeriod('month'));
   const invalid = periodInvalid(period);
-  const query = useAdminStats('violations', periodParams(period), !invalid);
+  const params = periodParams(period);
+  const query = useAdminStats('violations', params, !invalid);
 
   return (
     <>
-      <PeriodFilter value={period} onChange={setPeriod} />
+      <PeriodFilter value={period} onChange={setPeriod}>
+        <ExportPdfButton type="violations" params={params} disabled={invalid} onError={onExportError}
+                         sx={{ ml: { sm: 'auto' } }} />
+      </PeriodFilter>
       {!invalid && (
         <Loaded query={query}>
           {(d) => {
@@ -179,7 +231,7 @@ function ViolationStats() {
                   { label: 'Đã bác bỏ', value: d.rejected },
                   { label: 'Còn chờ xử lý', value: d.pending },
                 ]} />
-                <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
+                <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))' }}>
                   <BarList title="Theo lý do báo cáo" total={total} missing={!reasons}
                            rows={countRows(reasons, REASON_LABEL)} />
                   <BarList title="Theo biện pháp xử lý"
@@ -199,19 +251,30 @@ function ViolationStats() {
 
 export default function AdminStatisticsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const [exportError, setExportError] = useState('');
   const tab = TABS.some(([k]) => k === searchParams.get('tab')) ? searchParams.get('tab') : 'users';
 
   return (
     <>
-      <PageHeader title="Thống kê" subtitle="Báo cáo người dùng, nội dung theo học phần và tình hình xử lý vi phạm." sx={{ mb: 1.5 }} />
-      <Tabs value={tab} onChange={(_, v) => setSearchParams({ tab: v }, { replace: true })}
-            variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2.5, borderBottom: 1, borderColor: 'divider' }}>
+      <PageHeader title="Thống kê"
+                  subtitle="Báo cáo người dùng, nội dung theo học phần và tình hình xử lý vi phạm."
+                  action={(
+                    <ExportPdfButton type="all" label="Xuất báo cáo tổng hợp (.pdf)" variant="contained"
+                                     onError={setExportError} />
+                  )}
+                  sx={{ mb: 1.5 }} />
+      {exportError && (
+        <Alert severity="error" onClose={() => setExportError('')} sx={{ mb: 2 }}>{exportError}</Alert>
+      )}
+      <Tabs value={tab} onChange={(_, v) => { setExportError(''); setSearchParams({ tab: v }, { replace: true }); }}
+            variant="scrollable" allowScrollButtonsMobile aria-label="Loại thống kê"
+            sx={{ mb: 2.5, borderBottom: 1, borderColor: 'divider' }}>
         {TABS.map(([value, label]) => <Tab key={value} value={value} label={label} />)}
       </Tabs>
 
-      {tab === 'users' && <UserStats />}
-      {tab === 'courses' && <CourseStats />}
-      {tab === 'violations' && <ViolationStats />}
+      {tab === 'users' && <UserStats onExportError={setExportError} />}
+      {tab === 'courses' && <CourseStats onExportError={setExportError} />}
+      {tab === 'violations' && <ViolationStats onExportError={setExportError} />}
     </>
   );
 }

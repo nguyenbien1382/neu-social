@@ -100,11 +100,12 @@ public class MessageService {
     /** Copies a message into each chosen conversation, marked as forwarded. */
     @Transactional
     public void forward(AuthUser me, Long messageId, ForwardRequest req) {
+        socialGuard.requireActive(me.id());
         Message source = chatAccess.requireMessage(messageId, me.id());
         if (source.isGone()) throw bad("Không thể chuyển tiếp tin nhắn đã bị thu hồi");
 
         for (Long conversationId : new LinkedHashSet<>(req.conversationIds())) {
-            Target target = openForWriting(me, conversationId);
+            Target target = openForWriting(me, conversationId, false);
             Message copy = new Message();
             copy.setConversationId(conversationId);
             copy.setSenderId(me.id());
@@ -135,15 +136,20 @@ public class MessageService {
     // ---------- helpers ----------
 
     private Target openForWriting(AuthUser me, Long conversationId) {
-        socialGuard.requireActive(me.id());
+        return openForWriting(me, conversationId, true);
+    }
+
+    private Target openForWriting(AuthUser me, Long conversationId, boolean checkSelfActive) {
+        if (checkSelfActive) socialGuard.requireActive(me.id());
         ConversationMember mine = chatAccess.requireMember(conversationId, me.id());
         Conversation c = conversationRepository.findById(conversationId).orElseThrow();
         List<Long> memberIds = memberRepository.findAccountIds(conversationId);
 
         if (c.getType() == ConversationType.DIRECT) {
-            boolean blocked = memberIds.stream()
-                    .anyMatch(id -> !id.equals(me.id()) && socialGuard.isBlocked(me.id(), id));
-            if (blocked) {
+            boolean unreachable = memberIds.stream()
+                    .filter(id -> !id.equals(me.id()))
+                    .anyMatch(id -> !socialGuard.isActive(id) || socialGuard.isBlocked(me.id(), id));
+            if (unreachable) {
                 throw new AppException(HttpStatus.FORBIDDEN, "Bạn không thể nhắn tin cho người dùng này");
             }
         }
@@ -154,6 +160,7 @@ public class MessageService {
         messageRepository.save(m);
         target.conversation().setLastMessageAt(m.getCreatedAt());
         target.mine().setLastReadAt(m.getCreatedAt());   // writing means I have read the conversation
+        target.mine().setLastReadMessageId(m.getId());
         target.mine().setRequestPending(false);          // replying to a message request accepts it
         publisher.publish(target.memberIds(), RealtimeEvent.message(m.getConversationId()));
     }
@@ -165,6 +172,7 @@ public class MessageService {
     public MessageResponse edit(AuthUser me, Long messageId, String content) {
         socialGuard.requireActive(me.id());
         Message m = chatAccess.requireMessage(messageId, me.id());
+        chatAccess.requireNotBlockedInDirect(m.getConversationId(), me.id());
         if (!m.getSenderId().equals(me.id())) {
             throw new AppException(HttpStatus.FORBIDDEN, "Bạn chỉ có thể chỉnh sửa tin nhắn của mình");
         }

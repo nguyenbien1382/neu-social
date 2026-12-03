@@ -24,7 +24,7 @@ export default function SettingsPage() {
       <PageHeader title="Cài đặt" subtitle="Mật khẩu, thông báo và tài khoản của bạn." />
       <Paper sx={{ overflow: 'hidden' }}>
         <Tabs value={section} onChange={(_, v) => setParams({ section: v }, { replace: true })}
-              variant="scrollable" allowScrollButtonsMobile
+              variant="scrollable" allowScrollButtonsMobile aria-label="Mục cài đặt"
               sx={{ px: { xs: 0.5, sm: 1 }, borderBottom: 1, borderColor: 'divider' }}>
           {SECTIONS.map(([value, label]) => <Tab key={value} value={value} label={label} />)}
         </Tabs>

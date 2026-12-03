@@ -4,11 +4,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import vn.neu.edu.social.auth.entity.AccountRole;
-import vn.neu.edu.social.auth.entity.AccountStatus;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.AppException;
-import vn.neu.edu.social.file.entity.StoredFile;
 import vn.neu.edu.social.file.service.FileStorageService;
 import vn.neu.edu.social.profile.dto.LookupItem;
 import vn.neu.edu.social.profile.dto.ProfileResponse;
@@ -61,8 +58,7 @@ public class ProfileService {
         }
 
         if (req.avatarFileId() != null) {
-            StoredFile image = fileStorageService.getOwnedImage(req.avatarFileId(), me.id());
-            p.setAvatarUrl(fileStorageService.publicUrl(image));
+            p.setAvatarUrl(fileStorageService.publishAvatar(req.avatarFileId(), me.id()));
         }
         return toFull(p, true);   // changes are flushed when the transaction ends
     }

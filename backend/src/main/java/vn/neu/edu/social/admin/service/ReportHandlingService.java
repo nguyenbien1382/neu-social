@@ -23,6 +23,8 @@ import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 @Service
@@ -46,19 +48,28 @@ public class ReportHandlingService {
     public void handle(AuthUser admin, Long reportId, HandleReportRequest req) {
         Report report = reportRepository.findById(reportId)
                 .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Báo cáo không tồn tại"));
+        // Serialize concurrent admins handling reports for the same target
+        reportRepository.lockTarget(report.getTargetType().name(), report.getTargetId());
         if (report.getStatus() != ReportStatus.PENDING) {
             throw new AppException(HttpStatus.CONFLICT, "Báo cáo này đã được xử lý");
         }
         String note = (req.note() == null || req.note().isBlank()) ? null : req.note().trim();
         Set<ModerationMeasure> measures = EnumSet.noneOf(ModerationMeasure.class);
-        if (req.measures() != null) measures.addAll(req.measures());
+        if (req.measures() != null) {
+            if (req.measures().stream().anyMatch(Objects::isNull)) {
+                throw bad("Hình thức xử lý không hợp lệ");
+            }
+            measures.addAll(req.measures());
+        }
 
         // ---------- not a violation ----------
         if (req.decision() == ReportDecision.REJECT) {
             if (!measures.isEmpty()) throw bad("Báo cáo bị bác bỏ thì không kèm hình thức xử lý");
             close(report, admin, ReportStatus.REJECTED, note);
             moderation.log(admin, AdminAction.REJECT_REPORT, "REPORT", reportId, reportId, note);
-            notifyReporter(report, "đã được xem xét: chưa phát hiện vi phạm.", pointerAfterHandling(report));
+            Optional<Pointer> targetLink = liveTargetPointer(report.getTargetType(), report.getTargetId());
+            notifyReporter(report, "đã được xem xét: chưa phát hiện vi phạm.",
+                    targetLink.orElse(new Pointer("REPORT", report.getId())));
             return;
         }
 
@@ -97,9 +108,11 @@ public class ReportHandlingService {
         // Close this report and every other pending report on the same target (decision 2)
         List<Report> pending = reportRepository.findByTargetTypeAndTargetIdAndStatus(
                 report.getTargetType(), report.getTargetId(), ReportStatus.PENDING);
-        Pointer pointer = pointerAfterHandling(report);          // same target for every pending report
+        Optional<Pointer> targetLink = liveTargetPointer(report.getTargetType(), report.getTargetId());
         for (Report r : pending) {
             close(r, admin, ReportStatus.RESOLVED, note);
+            // Each reporter gets their own report id when the target is no longer openable directly
+            Pointer pointer = targetLink.orElseGet(() -> new Pointer("REPORT", r.getId()));
             notifyReporter(r, "đã được xử lý: nội dung vi phạm đã bị xử lý theo quy định.", pointer);
         }
         moderation.log(admin, AdminAction.RESOLVE_REPORT, "REPORT", reportId, reportId, note);
@@ -116,22 +129,19 @@ public class ReportHandlingService {
     private record Pointer(String type, Long id) {}
 
     /**
-     * Lets the reporter open the reported content from the notification, but only if it is still
-     * viewable after handling (rejected, or just a warning). If it was hidden or locked, or has no
-     * page (a message), the notification points at the report itself and has no link.
-     * Whether the reporter may really open it is still decided by the normal access checks.
+     * Returns a direct link pointer when the target is still viewable after handling (rejected, or
+     * just a warning). Empty when hidden, locked, or a message — callers then point to each reporter's
+     * own report id.
      */
-    private Pointer pointerAfterHandling(Report report) {
-        Pointer none = new Pointer("REPORT", report.getId());
-        return resolver.resolve(report.getTargetType(), report.getTargetId())
+    private Optional<Pointer> liveTargetPointer(ReportTargetType type, Long targetId) {
+        return resolver.resolve(type, targetId)
                 .filter(t -> t.linkId() != null && ("VISIBLE".equals(t.state()) || "ACTIVE".equals(t.state())))
-                .map(t -> switch (t.type()) {
-                    case POST, COMMENT -> new Pointer("POST", t.linkId());      // a comment opens its post
-                    case GROUP -> new Pointer("GROUP", t.linkId());
-                    case USER -> new Pointer("USER", t.linkId());
-                    case MESSAGE -> none;
-                })
-                .orElse(none);
+                .flatMap(t -> switch (t.type()) {
+                    case POST, COMMENT -> Optional.of(new Pointer("POST", t.linkId()));
+                    case GROUP -> Optional.of(new Pointer("GROUP", t.linkId()));
+                    case USER -> Optional.of(new Pointer("USER", t.linkId()));
+                    case MESSAGE -> Optional.empty();
+                });
     }
 
     private void notifyReporter(Report r, String result, Pointer pointer) {

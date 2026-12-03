@@ -36,6 +36,14 @@ public class Account {
     @Column(name = "locked_until")
     private LocalDateTime lockedUntil;
 
+    /** Incremented on password change/reset and lock/suspend to immediately revoke existing JWTs. */
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 0;
+
+    public void revokeTokens() {
+        this.tokenVersion++;
+    }
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

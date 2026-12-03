@@ -11,22 +11,26 @@ import GroupRequestsTab from '../components/group/GroupRequestsTab';
 import GroupDocumentsTab from '../components/group/GroupDocumentsTab';
 import GroupDeadlinesTab from '../components/group/GroupDeadlinesTab';
 import GroupBansTab from '../components/group/GroupBansTab';
-import { EmptyState, LoadingState } from '../components/ui/States';
+import { EmptyState, ErrorState, LoadingState } from '../components/ui/States';
 import PageTitle from '../components/ui/PageTitle';
 import { PRIVACY_LABEL } from '../utils/format';
 
 export default function GroupPage() {
   const { id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { data: group, isLoading, isError } = useGroup(id);
+  const { data: group, isLoading, isError, error, refetch } = useGroup(id);
   const posts = useGroupPosts(id, Boolean(group?.canViewContent));
   const { data: pinned = [] } = useGroupPinned(id, Boolean(group?.canViewContent));
 
   if (isLoading) return <LoadingState />;
   if (isError || !group) {
+    const notFound = !error || error?.response?.status === 404;
     return (
       <Paper sx={{ maxWidth: 900, mx: 'auto' }}>
-        <EmptyState icon={SearchX} title="Không tìm thấy nhóm" description="Nhóm không tồn tại hoặc đã bị xóa." />
+        <PageTitle>{notFound ? 'Không tìm thấy nhóm' : 'Lỗi tải nhóm'}</PageTitle>
+        {notFound
+          ? <EmptyState icon={SearchX} title="Không tìm thấy nhóm" description="Nhóm không tồn tại hoặc đã bị xóa." />
+          : <ErrorState error={error} onRetry={refetch} />}
       </Paper>
     );
   }
@@ -51,12 +55,11 @@ export default function GroupPage() {
                      bgcolor: 'secondary.main', opacity: 0.08 }} />
         </Box>
 
-        <Box sx={{ px: { xs: 2, sm: 3 }, pb: 3 }}>
+        <Box sx={{ px: { xs: 2, sm: 3 }, pt: { xs: 2, sm: 2.5 }, pb: 3 }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={{ xs: 1.5, sm: 2.5 }}
-                 sx={{ alignItems: { xs: 'flex-start', sm: 'flex-end' }, mt: '-44px' }}>
+                 sx={{ alignItems: { xs: 'flex-start', sm: 'center' } }}>
             <Avatar variant="rounded" src={group.avatarUrl ?? undefined}
-                    sx={{ width: 96, height: 96, fontSize: 38, borderRadius: 4, border: 4,
-                          borderColor: 'background.paper', boxShadow: 1, flexShrink: 0 }}>
+                    sx={{ width: 84, height: 84, fontSize: 34, borderRadius: 3.5, flexShrink: 0 }}>
               {group.name[0]}
             </Avatar>
             <Box sx={{ flexGrow: 1, minWidth: 0 }}>
@@ -64,7 +67,7 @@ export default function GroupPage() {
               <Stack direction="row" spacing={1.5} useFlexGap
                      sx={{ flexWrap: 'wrap', alignItems: 'center', mt: 0.5, color: 'text.secondary' }}>
                 <Typography variant="body2" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
-                  <PrivacyIcon size={15} /> Nhóm {PRIVACY_LABEL[group.privacy].toLowerCase()}
+                  <PrivacyIcon size={15} /> Nhóm {(PRIVACY_LABEL[group.privacy] ?? '').toLowerCase()}
                 </Typography>
                 <Typography variant="body2" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
                   <Users size={15} /> {group.memberCount} thành viên
@@ -73,7 +76,7 @@ export default function GroupPage() {
               </Stack>
             </Box>
             <Box sx={{ flexShrink: 0, width: { xs: '100%', sm: 'auto' } }}>
-              <GroupActions group={group} />
+              <GroupActions key={group.id} group={group} />
             </Box>
           </Stack>
 
@@ -95,7 +98,8 @@ export default function GroupPage() {
 
         {group.canViewContent && (
           <Tabs value={tab} onChange={(_, v) => setSearchParams({ tab: v })} variant="scrollable"
-                allowScrollButtonsMobile sx={{ px: { xs: 0.5, sm: 1.5 }, borderTop: 1, borderColor: 'divider' }}>
+                allowScrollButtonsMobile aria-label="Nội dung nhóm"
+                sx={{ px: { xs: 0.5, sm: 1.5 }, borderTop: 1, borderColor: 'divider' }}>
             <Tab value="posts" label="Bài viết" />
             <Tab value="members" label="Thành viên" />
             <Tab value="documents" label="Tài liệu" />
@@ -127,11 +131,11 @@ export default function GroupPage() {
                         exclude={pinnedIds.size ? pinnedIds : undefined} />
             </Stack>
           )}
-          {tab === 'members' && <Paper sx={{ overflow: 'hidden' }}><GroupMembersTab group={group} /></Paper>}
-          {tab === 'documents' && <Paper sx={{ overflow: 'hidden' }}><GroupDocumentsTab group={group} /></Paper>}
-          {tab === 'deadlines' && <Paper sx={{ overflow: 'hidden' }}><GroupDeadlinesTab group={group} /></Paper>}
-          {tab === 'requests' && <Paper sx={{ overflow: 'hidden' }}><GroupRequestsTab group={group} /></Paper>}
-          {tab === 'bans' && <Paper sx={{ overflow: 'hidden' }}><GroupBansTab group={group} /></Paper>}
+          {tab === 'members' && <Paper sx={{ overflow: 'hidden' }}><GroupMembersTab key={group.id} group={group} /></Paper>}
+          {tab === 'documents' && <Paper sx={{ overflow: 'hidden' }}><GroupDocumentsTab key={group.id} group={group} /></Paper>}
+          {tab === 'deadlines' && <Paper sx={{ overflow: 'hidden' }}><GroupDeadlinesTab key={group.id} group={group} /></Paper>}
+          {tab === 'requests' && <Paper sx={{ overflow: 'hidden' }}><GroupRequestsTab key={group.id} group={group} /></Paper>}
+          {tab === 'bans' && <Paper sx={{ overflow: 'hidden' }}><GroupBansTab key={group.id} group={group} /></Paper>}
         </Box>
       )}
     </Box>

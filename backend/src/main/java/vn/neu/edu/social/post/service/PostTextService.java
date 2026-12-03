@@ -3,15 +3,19 @@ package vn.neu.edu.social.post.service;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import vn.neu.edu.social.auth.entity.AccountRole;
+import vn.neu.edu.social.auth.entity.AccountStatus;
+import vn.neu.edu.social.auth.repository.AccountRepository;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.notification.entity.NotificationType;
 import vn.neu.edu.social.notification.service.NotificationService;
 import vn.neu.edu.social.post.entity.Post;
 import vn.neu.edu.social.post.repository.PostHashtagRepository;
-import vn.neu.edu.social.social.service.SocialGuard;
+import vn.neu.edu.social.social.repository.BlockRepository;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * What happens to the text of a post or comment after it is saved: the post's #hashtags are indexed,
@@ -24,7 +28,8 @@ public class PostTextService {
     private final PostHashtagRepository hashtagRepository;
     private final NotificationService notificationService;
     private final PostAccessPolicy accessPolicy;
-    private final SocialGuard socialGuard;
+    private final AccountRepository accountRepository;
+    private final BlockRepository blockRepository;
 
     /** After creating or editing a post. oldContent = the text before the edit (null when creating). */
     public void afterPostSaved(AuthUser me, Post post, String oldContent) {
@@ -51,9 +56,17 @@ public class PostTextService {
     private void notifyMentions(AuthUser me, Post post, String content, String oldContent, boolean anonymous,
                                 String where, Collection<Long> skip) {
         Set<Long> before = TextEntities.mentionedIds(oldContent);
-        for (Long id : TextEntities.mentionedIds(content)) {
-            if (before.contains(id) || skip.contains(id) || id.equals(me.id())) continue;
-            if (!socialGuard.isActive(id) || socialGuard.isBlocked(me.id(), id)) continue;
+        Set<Long> candidates = TextEntities.mentionedIds(content).stream()
+                .filter(id -> !before.contains(id) && !skip.contains(id) && !id.equals(me.id()))
+                .collect(Collectors.toSet());
+        if (candidates.isEmpty()) return;
+
+        // Batch-load active accounts and blocks once instead of per mentioned user
+        Set<Long> active = new HashSet<>(accountRepository.findIdsByIdInAndStatus(candidates, AccountStatus.ACTIVE));
+        Set<Long> blocked = new HashSet<>(blockRepository.findIdsBlockedWith(me.id()));
+
+        for (Long id : candidates) {
+            if (!active.contains(id) || blocked.contains(id)) continue;
             if (!accessPolicy.canView(new AuthUser(id, null, AccountRole.USER), post)) continue;
             if (anonymous) {
                 notificationService.notify(id, null, NotificationType.MENTION, "POST", post.getId(),

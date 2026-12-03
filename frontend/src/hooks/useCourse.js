@@ -10,14 +10,21 @@ export const useCourseList = (params) =>
 export const useFollowedCourses = (enabled = true) =>
   useQuery({ queryKey: ['courses', 'followed'], queryFn: courseApi.followed, enabled });
 
+const isValidId = (id) => Number.isInteger(Number(id)) && Number(id) > 0;
+
 export const useCourse = (id) =>
-  useQuery({ queryKey: ['course', Number(id)], queryFn: () => courseApi.get(id), retry: false });
+  useQuery({
+    queryKey: ['course', Number(id)],
+    queryFn: () => courseApi.get(id),
+    enabled: isValidId(id),
+    retry: false,
+  });
 
 export const useCoursePosts = (id) =>
-  useCursorList(['coursePosts', Number(id)], (before) => courseApi.posts(id, before));
+  useCursorList(['coursePosts', Number(id)], (before) => courseApi.posts(id, before), isValidId(id));
 
 export const useCourseDocuments = (id, q) =>
-  useUserList(['courseDocuments', Number(id), q], (page) => courseApi.documents(id, q ? { q } : {}, page));
+  useUserList(['courseDocuments', Number(id), q], (page) => courseApi.documents(id, q ? { q } : {}, page), isValidId(id));
 
 /** follow.mutate(course) follows or unfollows, whichever it isn't */
 export function useToggleFollowCourse() {
@@ -30,6 +37,7 @@ export function useToggleFollowCourse() {
         ...data,
         pages: data.pages.map((p) => ({ ...p, items: p.items.map((c) => (c.id === course.id ? course : c)) })),
       });
+      queryClient.invalidateQueries({ queryKey: ['courseList'] });
       queryClient.invalidateQueries({ queryKey: ['courses', 'followed'] });
       // the home feed also shows public posts about followed courses
       queryClient.invalidateQueries({ queryKey: ['feed'] });

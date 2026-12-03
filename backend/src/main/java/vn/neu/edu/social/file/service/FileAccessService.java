@@ -15,6 +15,7 @@ import vn.neu.edu.social.interaction.entity.CommentStatus;
 import vn.neu.edu.social.interaction.repository.CommentRepository;
 import vn.neu.edu.social.post.repository.PostRepository;
 import vn.neu.edu.social.post.service.PostAccessPolicy;
+import vn.neu.edu.social.social.service.SocialGuard;
 
 import java.util.Optional;
 
@@ -27,6 +28,7 @@ public class FileAccessService {
     private final PostAccessPolicy postAccessPolicy;
     private final CommentRepository commentRepository;
     private final MessageRepository messageRepository;
+    private final SocialGuard socialGuard;
 
     /** The viewer may download a file they uploaded, or one attached to a post they can see. */
     @Transactional(readOnly = true)
@@ -37,10 +39,12 @@ public class FileAccessService {
         }
         boolean viaPost = postRepository.findByAttachmentId(fileId).stream()
                 .anyMatch(p -> postAccessPolicy.canView(viewer, p));
-        // An image in a comment is readable by whoever can see that comment's post
+        // An image in a comment is readable by whoever can see both the comment and its post
         boolean viaComment = !viaPost
-                && commentRepository.findPostIdsByImageFileId(fileId, CommentStatus.VISIBLE).stream()
-                        .map(postRepository::findById)
+                && commentRepository.findByImageFileIdAndStatus(fileId, CommentStatus.VISIBLE).stream()
+                        .filter(c -> socialGuard.isActive(c.getAuthorId()))
+                        .filter(c -> c.isAnonymous() || !socialGuard.isBlocked(viewer.id(), c.getAuthorId()))
+                        .map(c -> postRepository.findById(c.getPostId()))
                         .flatMap(Optional::stream)
                         .anyMatch(p -> postAccessPolicy.canView(viewer, p));
         // A file sent in chat is readable by every member of that conversation

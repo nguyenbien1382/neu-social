@@ -120,8 +120,23 @@ class ReportHandlingServiceTest {
         assertEquals(ReportStatus.RESOLVED, first.getStatus());
         assertEquals(ReportStatus.RESOLVED, second.getStatus());
         assertEquals(admin.id(), second.getHandlerId());
-        verify(notificationService, times(2)).notify(any(), isNull(), eq(NotificationType.REPORT_RESULT),
-                eq("REPORT"), any(), anyString());
+        // Each reporter gets their OWN report id so GET /api/reports/{id}/content succeeds
+        verify(notificationService).notify(eq(5L), isNull(), eq(NotificationType.REPORT_RESULT),
+                eq("REPORT"), eq(1L), anyString());
+        verify(notificationService).notify(eq(6L), isNull(), eq(NotificationType.REPORT_RESULT),
+                eq("REPORT"), eq(2L), anyString());
+    }
+
+    @Test
+    void resolve_withNullMeasureElement_isRefused() {
+        when(reportRepository.findById(1L)).thenReturn(Optional.of(report(1L, 5L)));
+        HandleReportRequest request = new HandleReportRequest(
+                ReportDecision.RESOLVE, java.util.Arrays.asList((ModerationMeasure) null), "Lý do");
+
+        AppException e = assertThrows(AppException.class, () -> service.handle(admin, 1L, request));
+
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
+        verifyNoInteractions(moderation);
     }
 
     @Test

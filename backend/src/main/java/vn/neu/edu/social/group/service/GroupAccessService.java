@@ -41,16 +41,18 @@ public class GroupAccessService implements GroupAccessChecker {
 
     @Override
     public boolean isOwner(Long accountId, Long groupId) {
-        return membership(accountId, groupId)
-                .map(m -> m.getStatus() == MemberStatus.JOINED && m.getRole() == GroupRole.OWNER)
-                .orElse(false);
+        return activeGroup(groupId).isPresent()
+                && membership(accountId, groupId)
+                        .map(m -> m.getStatus() == MemberStatus.JOINED && m.getRole() == GroupRole.OWNER)
+                        .orElse(false);
     }
 
     @Override
     public boolean isModerator(Long accountId, Long groupId) {
-        return membership(accountId, groupId)
-                .map(m -> m.getStatus() == MemberStatus.JOINED && m.getRole().canModerate())
-                .orElse(false);
+        return activeGroup(groupId).isPresent()
+                && membership(accountId, groupId)
+                        .map(m -> m.getStatus() == MemberStatus.JOINED && m.getRole().canModerate())
+                        .orElse(false);
     }
 
     public boolean isJoined(Long accountId, Long groupId) {

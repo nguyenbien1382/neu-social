@@ -22,13 +22,18 @@ export default function LoginPage() {
     e.preventDefault();
     setError('');
     setSubmitting(true);
+    const email = form.email.trim();
+    const from = location.state?.from;
+    const target = from?.pathname?.startsWith('/') && !from.pathname.startsWith('//')
+      ? `${from.pathname}${from.search ?? ''}${from.hash ?? ''}`
+      : '/';
     try {
-      await login(form.email, form.password);
-      navigate('/');
+      await login(email, form.password);
+      navigate(target, { replace: true });
     } catch (err) {
       const message = getErrorMessage(err);
       if (message === 'ACCOUNT_NOT_ACTIVATED') {
-        navigate(`/verify?email=${encodeURIComponent(form.email)}`);
+        navigate(`/verify?email=${encodeURIComponent(email)}`);
       } else {
         setError(message);
       }

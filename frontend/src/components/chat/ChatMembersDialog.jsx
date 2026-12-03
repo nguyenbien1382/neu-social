@@ -34,6 +34,13 @@ export default function ChatMembersDialog({ open, onClose, conversation }) {
   const action = useChatAction(conversation.id);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState('');
+  const [memberError, setMemberError] = useState('');
+
+  const handleClose = () => {
+    setAvatarError('');
+    setMemberError('');
+    onClose();
+  };
 
   // Admins can set a group picture, or remove it to go back to the members' avatars
   const pickAvatar = async (e) => {
@@ -60,9 +67,10 @@ export default function ChatMembersDialog({ open, onClose, conversation }) {
   const candidates = friends.filter((f) => !memberIds.has(f.id));
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" scroll="paper">
+    <Dialog open={open} onClose={handleClose} fullWidth maxWidth="xs" scroll="paper">
       <DialogTitle>Thành viên ({members.length})</DialogTitle>
       <DialogContent dividers sx={{ px: 1.5, pt: 1.5 }}>
+        {memberError && <Alert severity="error" onClose={() => setMemberError('')} sx={{ mb: 1 }}>{memberError}</Alert>}
         {isAdmin && (
           <>
             <Stack direction="row" spacing={2} useFlexGap
@@ -92,7 +100,13 @@ export default function ChatMembersDialog({ open, onClose, conversation }) {
                    secondary={m.role === 'ADMIN' ? 'Quản trị viên' : null}
                    action={isAdmin && m.user.id !== user.id && (
                      <Button size="small" color="error" disabled={action.isPending}
-                             onClick={() => action.mutate({ action: 'removeMember', accountId: m.user.id })}>
+                             onClick={() => {
+                               setMemberError('');
+                               action.mutate(
+                                 { action: 'removeMember', accountId: m.user.id },
+                                 { onError: (err) => setMemberError(getErrorMessage(err)) },
+                               );
+                             }}>
                        Xóa
                      </Button>
                    )} />
@@ -106,7 +120,13 @@ export default function ChatMembersDialog({ open, onClose, conversation }) {
                        action={(
                          <Button size="small" variant="outlined" startIcon={<UserRoundPlus size={15} />}
                                  disabled={action.isPending}
-                                 onClick={() => action.mutate({ action: 'addMembers', memberIds: [f.id] })}>
+                                 onClick={() => {
+                                   setMemberError('');
+                                   action.mutate(
+                                     { action: 'addMembers', memberIds: [f.id] },
+                                     { onError: (err) => setMemberError(getErrorMessage(err)) },
+                                   );
+                                 }}>
                            Thêm
                          </Button>
                        )} />
@@ -120,7 +140,7 @@ export default function ChatMembersDialog({ open, onClose, conversation }) {
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Đóng</Button>
+        <Button onClick={handleClose}>Đóng</Button>
       </DialogActions>
     </Dialog>
   );

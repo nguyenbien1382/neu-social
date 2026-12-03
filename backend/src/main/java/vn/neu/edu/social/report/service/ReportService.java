@@ -8,6 +8,9 @@ import vn.neu.edu.social.auth.entity.AccountRole;
 import vn.neu.edu.social.auth.entity.AccountStatus;
 import vn.neu.edu.social.auth.repository.AccountRepository;
 import vn.neu.edu.social.auth.security.AuthUser;
+import vn.neu.edu.social.chat.entity.Message;
+import vn.neu.edu.social.chat.entity.MessageHiddenId;
+import vn.neu.edu.social.chat.repository.MessageHiddenRepository;
 import vn.neu.edu.social.chat.service.ChatAccess;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.group.entity.GroupStatus;
@@ -38,6 +41,7 @@ public class ReportService {
     private final StudyGroupRepository groupRepository;
     private final AccountRepository accountRepository;
     private final ChatAccess chatAccess;
+    private final MessageHiddenRepository messageHiddenRepository;
 
     @Transactional
     public void create(AuthUser me, ReportRequest req) {
@@ -66,24 +70,32 @@ public class ReportService {
         r.setTargetId(req.targetId());
         r.setReason(req.reason());
         r.setDescription(description);
+        String snap = target.preview();
+        r.setTargetPreview(snap != null && snap.length() > 500 ? snap.substring(0, 500) : snap);
         reportRepository.save(r);
     }
 
     /**
-     * The reporter may always look at what they reported, read-only, even after the content was hidden
-     * or locked (normal access rules would now return 404). Only the author of the report gets this,
-     * and it is a snapshot of text, not access to the post: they still cannot like, comment or share.
+     * Returns the immutable snapshot captured when the report was submitted, so reporters never gain
+     * access to future edits after being removed/blocked or read recalled/deleted content.
      */
     @Transactional(readOnly = true)
     public ReportedContentResponse reportedContent(AuthUser me, Long reportId) {
         Report r = reportRepository.findById(reportId)
                 .filter(x -> x.getReporterId().equals(me.id()))     // someone else's report looks like a missing one
                 .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Báo cáo không tồn tại"));
-        return resolver.resolve(r.getTargetType(), r.getTargetId())
-                .map(t -> new ReportedContentResponse(r.getId(), r.getTargetType().name(), t.preview(),
-                        t.state(), r.getStatus().name(), r.getCreatedAt()))
-                .orElseGet(() -> new ReportedContentResponse(r.getId(), r.getTargetType().name(),
-                        "[Đối tượng không còn tồn tại]", "MISSING", r.getStatus().name(), r.getCreatedAt()));
+        var live = resolver.resolve(r.getTargetType(), r.getTargetId());
+        String state = live.map(ReportTarget::state).orElse("MISSING");
+        String preview;
+        if (r.getTargetPreview() != null) {
+            preview = r.getTargetPreview();
+        } else if (live.isEmpty() || "DELETED".equals(state) || "RECALLED".equals(state)) {
+            preview = "[Nội dung không còn tồn tại]";
+        } else {
+            preview = live.get().preview();
+        }
+        return new ReportedContentResponse(r.getId(), r.getTargetType().name(), preview,
+                state, r.getStatus().name(), r.getCreatedAt());
     }
 
     private ReportTarget requireReportable(AuthUser me, ReportTargetType type, Long id) {
@@ -92,6 +104,8 @@ public class ReportService {
             case COMMENT -> {
                 Comment c = commentRepository.findById(id)
                         .filter(x -> x.getStatus() == CommentStatus.VISIBLE)
+                        .filter(x -> socialGuard.isActive(x.getAuthorId()))
+                        .filter(x -> x.isAnonymous() || !socialGuard.isBlocked(me.id(), x.getAuthorId()))
                         .orElseThrow(this::notFound);
                 postLookup.requireViewable(me, c.getPostId());
             }
@@ -100,8 +114,14 @@ public class ReportService {
                     .orElseThrow(this::notFound);
             case USER -> accountRepository.findById(id)
                     .filter(a -> a.getStatus() == AccountStatus.ACTIVE && a.getRole() == AccountRole.USER)
+                    .filter(a -> !socialGuard.hasBlocked(id, me.id()))
                     .orElseThrow(this::notFound);
-            case MESSAGE -> chatAccess.requireMessage(id, me.id());   // member, and sent after I joined
+            case MESSAGE -> {
+                Message m = chatAccess.requireMessage(id, me.id());
+                if (m.isGone() || messageHiddenRepository.existsById(new MessageHiddenId(id, me.id()))) {
+                    throw notFound();
+                }
+            }
         }
         return resolver.resolve(type, id).orElseThrow(this::notFound);
     }

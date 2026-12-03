@@ -87,6 +87,7 @@ class CommentServiceTest {
     void delete_byTheGroupOwner_isAllowed() {
         Comment c = comment();
         when(commentRepository.findById(COMMENT)).thenReturn(Optional.of(c));
+        when(commentRepository.findDescendantIds(COMMENT)).thenReturn(List.of(201L));
         when(postLookup.requireViewable(any(), eq(POST))).thenReturn(post(GROUP));
         when(groupAccessChecker.isModerator(GROUP_OWNER, GROUP)).thenReturn(true);
 
@@ -94,6 +95,7 @@ class CommentServiceTest {
 
         assertEquals(CommentStatus.DELETED, c.getStatus());
         verify(commentRepository).updateStatusOfDescendants(COMMENT, CommentStatus.DELETED);
+        verify(notificationService).forgetTargets(eq("COMMENT"), eq(List.of(COMMENT, 201L)));
     }
 
     @Test
@@ -109,8 +111,9 @@ class CommentServiceTest {
 
     @Test
     void reply_notifiesTheCommenterWithReplyAndThePostAuthorWithComment() {
-        when(postLookup.requireViewable(any(), eq(POST))).thenReturn(post(null));
+        when(postLookup.requireInteractable(any(), eq(POST))).thenReturn(post(null));
         when(commentRepository.findById(COMMENT)).thenReturn(Optional.of(comment()));
+        when(socialGuard.isActive(COMMENTER)).thenReturn(true);
         when(userCards.load(anyCollection())).thenReturn(Map.of(REPLIER, new UserCard(REPLIER, "Replier", null)));
         when(fileRepository.findAllById(anyCollection())).thenReturn(List.of());
         when(commentRepository.save(any())).thenAnswer(inv -> {     // the database would assign the id
@@ -126,5 +129,27 @@ class CommentServiceTest {
         // Several comments on one post group into "A và N người khác đã bình luận về bài viết của bạn"
         verify(notificationService).notify(eq(POST_AUTHOR), eq(REPLIER), eq(NotificationType.COMMENT),
                 eq("POST"), eq(POST), startsWith("đã bình luận"), eq("đã bình luận về bài viết của bạn"));
+    }
+
+    @Test
+    void unlike_onHiddenComment_isNotFound() {
+        Comment hidden = comment();
+        hidden.setStatus(CommentStatus.HIDDEN);
+        when(commentRepository.findById(COMMENT)).thenReturn(Optional.of(hidden));
+
+        AppException e = assertThrows(AppException.class, () -> service.unlike(user(REPLIER), COMMENT));
+
+        assertEquals(HttpStatus.NOT_FOUND, e.getStatus());
+    }
+
+    @Test
+    void create_inGroupByNonMember_isForbidden() {
+        when(postLookup.requireInteractable(any(), eq(POST))).thenReturn(post(GROUP));
+        when(groupAccessChecker.canPostInGroup(REPLIER, GROUP)).thenReturn(false);
+
+        AppException e = assertThrows(AppException.class,
+                () -> service.create(user(REPLIER), POST, new CommentRequest("Hi", null, false, null)));
+
+        assertEquals(HttpStatus.FORBIDDEN, e.getStatus());
     }
 }
