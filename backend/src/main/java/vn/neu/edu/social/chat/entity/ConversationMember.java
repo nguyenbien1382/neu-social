@@ -40,6 +40,5 @@ public class ConversationMember {
     public ConversationMember(Long conversationId, Long accountId, ConversationRole role) {
         this.id = new ConversationMemberId(conversationId, accountId);
         this.role = role;
-        this.lastReadAt = LocalDateTime.now();   // older messages don't count as unread for a new member
     }
 }

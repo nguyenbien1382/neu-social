@@ -37,7 +37,10 @@ export default function CommentInput({
   const mountedRef = useRef(true);
   const pickSeqRef = useRef(0);
 
-  useEffect(() => () => { mountedRef.current = false; }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   // Free the preview when it changes or the box goes away
   useEffect(() => () => image && URL.revokeObjectURL(image.preview), [image]);
 

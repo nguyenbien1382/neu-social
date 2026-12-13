@@ -14,13 +14,16 @@ import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.chat.service.ConversationService;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.common.realtime.WebSocketSessionRegistry;
+import vn.neu.edu.social.file.service.FileStorageService;
 import vn.neu.edu.social.group.entity.GroupMember;
 import vn.neu.edu.social.group.entity.GroupRole;
 import vn.neu.edu.social.group.entity.GroupStatus;
 import vn.neu.edu.social.group.entity.MemberStatus;
 import vn.neu.edu.social.group.entity.StudyGroup;
+import vn.neu.edu.social.group.repository.GroupInviteRepository;
 import vn.neu.edu.social.group.repository.GroupMemberRepository;
 import vn.neu.edu.social.group.repository.StudyGroupRepository;
+import vn.neu.edu.social.interaction.repository.CommentRepository;
 import vn.neu.edu.social.notification.service.NotificationService;
 import vn.neu.edu.social.post.repository.PostRepository;
 import vn.neu.edu.social.profile.entity.Profile;
@@ -28,7 +31,9 @@ import vn.neu.edu.social.profile.entity.ProfileVisibility;
 import vn.neu.edu.social.profile.repository.ProfileRepository;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -46,10 +51,13 @@ public class AccountDeletionService {
     private final ProfileRepository profileRepository;
     private final AccountCleanupRepository cleanup;
     private final GroupMemberRepository groupMemberRepository;
+    private final GroupInviteRepository groupInviteRepository;
     private final StudyGroupRepository groupRepository;
     private final PostRepository postRepository;
+    private final CommentRepository commentRepository;
     private final ConversationService conversationService;
     private final NotificationService notificationService;
+    private final FileStorageService fileStorageService;
     private final PasswordEncoder passwordEncoder;
     private final WebSocketSessionRegistry sessionRegistry;
 
@@ -72,15 +80,25 @@ public class AccountDeletionService {
             conversationService.leave(me, conversationId);
         }
 
-        // Own content. Notifications about the posts & comments go too (likes, comments, shares...)
+        // Own content. Notifications about the posts, their comments, own comments, and cascade-deleted replies go too
         List<Long> postIds = cleanup.findLivePostIds(id);
-        List<Long> commentIds = cleanup.findLiveCommentIds(id);
+        Set<Long> commentIdsToForget = new LinkedHashSet<>(cleanup.findLiveCommentIds(id));
+        if (!postIds.isEmpty()) {
+            commentIdsToForget.addAll(commentRepository.findIdsByPostIdIn(postIds));
+            commentRepository.softDeleteByPostIdIn(postIds);
+        }
         cleanup.deletePosts(id);
         notificationService.forgetTargets("POST", postIds);
         cleanup.deleteComments(id);
-        cleanup.deleteRepliesOfDeletedComments();
-        cleanup.deleteRepliesOfDeletedComments();
-        notificationService.forgetTargets("COMMENT", commentIds);
+        // Cascade-delete up to two levels of replies below deleted comments and forget their notifications
+        for (int pass = 0; pass < 2; pass++) {
+            List<Long> cascadeIds = cleanup.findVisibleRepliesOfDeletedComments();
+            if (cascadeIds.isEmpty()) break;
+            commentIdsToForget.addAll(cascadeIds);
+            cleanup.deleteRepliesOfDeletedComments();
+        }
+        cleanup.clearDeletedAcceptedAnswers();
+        notificationService.forgetTargets("COMMENT", commentIdsToForget);
 
         cleanup.deleteFriendships(id);
         cleanup.deleteFollows(id);
@@ -90,6 +108,7 @@ public class AccountDeletionService {
         cleanup.deleteCommentLikes(id);
         cleanup.deleteSavedPosts(id);
         cleanup.deletePollVotes(id);
+        cleanup.deleteMessageReactions(id);
         cleanup.deleteGroupMemberships(id);
         cleanup.deleteGroupInvites(id);
         cleanup.deleteGroupBans(id);
@@ -111,31 +130,64 @@ public class AccountDeletionService {
     }
 
     /**
-     * A group I own goes with me only if nobody else is in it. Otherwise the owner must hand it over
-     * first, so a group full of people is never left without an owner or deleted by surprise.
+     * An ACTIVE group I own goes with me only if no other active member is in it; otherwise the owner
+     * must hand it over first. A LOCKED group cannot be transferred via the UI, so if active members
+     * exist ownership automatically moves to the earliest moderator/member so deletion never deadlocks.
      */
     private void deleteOwnedGroups(Long me) {
         List<String> blocking = new ArrayList<>();
         List<StudyGroup> empty = new ArrayList<>();
+        List<GroupMember> lockedTransfers = new ArrayList<>();
         for (GroupMember m : groupMemberRepository.findByIdAccountIdAndRole(me, GroupRole.OWNER)) {
             StudyGroup g = groupRepository.findById(m.getId().getGroupId()).orElse(null);
             if (g == null || g.getStatus() == GroupStatus.DELETED) continue;
-            long others = groupMemberRepository.countByIdGroupIdAndStatus(g.getId(), MemberStatus.JOINED) - 1;
-            if (others > 0) blocking.add(g.getName());
-            else empty.add(g);
+            long activeOthers = Math.max(0,
+                    groupMemberRepository.countActiveByGroupIdAndStatus(g.getId(), MemberStatus.JOINED) - 1);
+            if (activeOthers > 0) {
+                if (g.getStatus() == GroupStatus.LOCKED) {
+                    lockedTransfers.add(m);
+                } else {
+                    blocking.add(g.getName());
+                }
+            } else {
+                empty.add(g);
+            }
         }
         if (!blocking.isEmpty()) {
             throw new AppException(HttpStatus.CONFLICT,
                     "Hãy chuyển quyền quản trị các nhóm sau trước khi xóa tài khoản: " + String.join(", ", blocking));
         }
+        for (GroupMember ownerRow : lockedTransfers) {
+            List<GroupMember> successors = groupMemberRepository.findActiveSuccessors(ownerRow.getId().getGroupId(), me);
+            if (!successors.isEmpty()) {
+                ownerRow.setRole(GroupRole.MEMBER);
+                groupMemberRepository.saveAndFlush(ownerRow);
+                successors.get(0).setRole(GroupRole.OWNER);
+                groupMemberRepository.saveAndFlush(successors.get(0));
+            }
+        }
         for (StudyGroup g : empty) {
+            String oldAvatar = g.getAvatarUrl();
             g.setStatus(GroupStatus.DELETED);
+            g.setAvatarUrl(null);
+            if (oldAvatar != null) {
+                fileStorageService.unpublishAvatar(oldAvatar);
+            }
+            groupInviteRepository.deleteByGroupId(g.getId());
             notificationService.forgetTargets("GROUP", List.of(g.getId()));
-            notificationService.forgetTargets("POST", postRepository.findIdsByGroupId(g.getId()));
+            List<Long> groupPostIds = postRepository.findIdsByGroupId(g.getId());
+            postRepository.softDeleteByGroupId(g.getId());
+            notificationService.forgetTargets("POST", groupPostIds);
+            if (!groupPostIds.isEmpty()) {
+                List<Long> groupCommentIds = commentRepository.findIdsByPostIdIn(groupPostIds);
+                commentRepository.softDeleteByPostIdIn(groupPostIds);
+                notificationService.forgetTargets("COMMENT", groupCommentIds);
+            }
         }
     }
 
     private void anonymise(Profile p) {
+        String oldAvatar = p.getAvatarUrl();
         p.setFullName("Người dùng đã xóa");
         p.setAvatarUrl(null);
         p.setBio(null);
@@ -144,5 +196,8 @@ public class AccountDeletionService {
         p.setMajor(null);
         p.setCohort(null);
         p.setVisibility(ProfileVisibility.PRIVATE);
+        if (oldAvatar != null) {
+            fileStorageService.unpublishAvatar(oldAvatar);
+        }
     }
 }

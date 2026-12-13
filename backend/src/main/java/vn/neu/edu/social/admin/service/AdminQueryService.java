@@ -111,11 +111,13 @@ public class AdminQueryService {
             long pendingForTarget = pendingCounts
                     .getOrDefault(r.getTargetType(), Map.of())
                     .getOrDefault(r.getTargetId(), 0L);
+            String preview = r.getTargetPreview() != null ? r.getTargetPreview()
+                    : (t == null ? "[Đối tượng không còn tồn tại]" : t.preview());
             return new AdminReportItem(r.getId(), r.getTargetType().name(), r.getTargetId(),
                     r.getReason().name(), r.getDescription(), r.getStatus().name(),
                     cards.get(r.getReporterId()),
                     t == null || t.ownerId() == null ? null : cards.get(t.ownerId()),
-                    t == null ? "[Đối tượng không còn tồn tại]" : t.preview(),
+                    preview,
                     t == null ? "MISSING" : t.state(),
                     t == null ? null : t.linkId(),
                     pendingForTarget,

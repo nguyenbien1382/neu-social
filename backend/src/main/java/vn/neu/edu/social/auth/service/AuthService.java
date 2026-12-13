@@ -97,15 +97,17 @@ public class AuthService {
     @Transactional
     public AuthResponse refresh(String refreshToken) {
         Claims claims;
+        Long accountId;
         try {
             claims = jwtService.parse(refreshToken);
+            if (!"refresh".equals(claims.get("type", String.class))) {
+                throw new AppException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã hết hạn");
+            }
+            accountId = Long.valueOf(claims.getSubject());
         } catch (JwtException | IllegalArgumentException e) {
             throw new AppException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã hết hạn");
         }
-        if (!"refresh".equals(claims.get("type", String.class))) {
-            throw new AppException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã hết hạn");
-        }
-        Account account = accountRepository.findById(Long.valueOf(claims.getSubject()))
+        Account account = accountRepository.findById(accountId)
                 .orElseThrow(() -> new AppException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập đã hết hạn"));
         Integer ver = claims.get("ver", Integer.class);
         if (ver == null ? account.getTokenVersion() != 0 : ver != account.getTokenVersion()) {

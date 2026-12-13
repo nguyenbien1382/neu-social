@@ -80,7 +80,7 @@ export default function GroupMembersTab({ group }) {
     <>
       {error && <Alert severity="error" onClose={() => setError('')} sx={{ m: 1.5 }}>{error}</Alert>}
       {members.map((m) => {
-        const options = m.user.id === user.id ? [] : actionsFor(group.myRole, m);
+        const options = m.user.id === user?.id ? [] : actionsFor(group.myRole, m);
         return (
           <UserRow key={m.user.id} user={m.user}
                    badge={ROLE_CHIP[m.role]}
@@ -113,7 +113,7 @@ export default function GroupMembersTab({ group }) {
         })}
       </Menu>
 
-      <Dialog open={Boolean(confirm)} onClose={() => setConfirm(null)} fullWidth maxWidth="xs">
+      <Dialog open={Boolean(confirm)} onClose={() => !action.isPending && setConfirm(null)} fullWidth maxWidth="xs">
         {confirm && (
           <>
             <DialogTitle>
@@ -137,7 +137,7 @@ export default function GroupMembersTab({ group }) {
               )}
             </DialogContent>
             <DialogActions>
-              <Button onClick={() => setConfirm(null)}>Hủy</Button>
+              <Button disabled={action.isPending} onClick={() => setConfirm(null)}>Hủy</Button>
               <Button color={confirm.type === 'removeMember' ? 'error' : 'primary'} variant="contained"
                       disabled={action.isPending} onClick={runConfirmed}>
                 {confirm.type === 'removeMember' && ban ? 'Xóa và cấm' : 'Xác nhận'}

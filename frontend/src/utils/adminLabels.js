@@ -18,7 +18,7 @@ export const REPORT_STATUS_LABEL = { PENDING: 'Chờ xử lý', RESOLVED: 'Đã 
 export const STATE_LABEL = {
   VISIBLE: 'Đang hiển thị', HIDDEN: 'Đã bị ẩn', DELETED: 'Đã xóa',
   ACTIVE: 'Đang hoạt động', LOCKED: 'Đã bị khóa', INACTIVE: 'Chưa kích hoạt',
-  SENT: 'Đã gửi', MISSING: 'Không còn tồn tại',
+  SENT: 'Đã gửi', RECALLED: 'Đã thu hồi', MISSING: 'Không còn tồn tại',
 };
 
 export const ACTION_LABEL = {

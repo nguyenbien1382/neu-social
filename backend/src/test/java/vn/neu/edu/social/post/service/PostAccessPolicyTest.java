@@ -111,4 +111,22 @@ class PostAccessPolicyTest {
 
         assertFalse(policy.canView(author, p));
     }
+
+    @Test
+    void deletedGroupPost_isGoneForEveryone_includingAdmin() {
+        when(groupAccessChecker.isDeletedGroup(7L)).thenReturn(true);
+        Post p = post(PostVisibility.PUBLIC, PostStatus.VISIBLE);
+        p.setGroupId(7L);
+
+        assertFalse(policy.canView(admin, p));
+        assertFalse(policy.canView(author, p));
+    }
+
+    @Test
+    void lockedAuthorPost_isNotShareable() {
+        when(socialGuard.isActive(AUTHOR)).thenReturn(false);
+        Post p = post(PostVisibility.PUBLIC, PostStatus.VISIBLE);
+
+        assertFalse(policy.isShareable(p));
+    }
 }

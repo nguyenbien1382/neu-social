@@ -135,7 +135,8 @@ export default function AdminAccountsPage() {
         </Box>
       )}
 
-      <NoteDialog request={pending && ACTIONS[pending.action]} onClose={() => setPending(null)} onSubmit={run} />
+      <NoteDialog request={pending && ACTIONS[pending.action]} busy={moderate.isPending}
+                  onClose={() => setPending(null)} onSubmit={run} />
     </>
   );
 }

@@ -5,15 +5,22 @@ const POST_LISTS = [
 
 /** patch(post) returns the fields to change, e.g. (p) => ({ likeCount: p.likeCount + 1 }) */
 export function patchPost(queryClient, postId, patch) {
-  const apply = (p) => (p.id === postId ? { ...p, ...patch(p) } : p);
+  const numId = Number(postId);
+  const apply = (p) => {
+    let next = p.id === numId ? { ...p, ...patch(p) } : p;
+    if (next.originalPost?.id === numId) {
+      next = { ...next, originalPost: { ...next.originalPost, ...patch(next.originalPost) } };
+    }
+    return next;
+  };
   const applyToPages = (data) =>
     data && { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.map(apply) })) };
 
   POST_LISTS.forEach((queryKey) => queryClient.setQueriesData({ queryKey }, applyToPages));
   queryClient.setQueriesData({ queryKey: ['search', 'all'] }, (data) =>
-    data && { ...data, posts: { ...data.posts, items: data.posts.items.map(apply) } });
+    data?.posts?.items ? { ...data, posts: { ...data.posts, items: data.posts.items.map(apply) } } : data);
   queryClient.setQueriesData({ queryKey: ['groupPinned'] }, (list) => list && list.map(apply));
-  queryClient.setQueryData(['post', postId], (p) => p && apply(p));
+  queryClient.setQueryData(['post', numId], (p) => p && apply(p));
 }
 
 /** Puts a fresh PostResponse from the server everywhere the post is shown. */

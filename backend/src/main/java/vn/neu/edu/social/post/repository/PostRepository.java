@@ -4,6 +4,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import vn.neu.edu.social.auth.entity.AccountStatus;
@@ -128,7 +129,15 @@ public interface PostRepository extends JpaRepository<Post, Long> {
               AND (:state = 0
                 OR (:state = 1 AND NOT EXISTS (SELECT 1 FROM comments c
                                                JOIN accounts ca ON ca.id = c.author_id AND ca.status = 'ACTIVE'
-                                               WHERE c.post_id = p.id AND c.status = 'VISIBLE'))
+                                               WHERE c.post_id = p.id AND c.status = 'VISIBLE'
+                                                 AND (c.parent_id IS NULL OR EXISTS (
+                                                       SELECT 1 FROM comments p1
+                                                       JOIN accounts a1 ON a1.id = p1.author_id AND a1.status = 'ACTIVE'
+                                                       WHERE p1.id = c.parent_id AND p1.status = 'VISIBLE'
+                                                         AND (p1.parent_id IS NULL OR EXISTS (
+                                                               SELECT 1 FROM comments p2
+                                                               JOIN accounts a2 ON a2.id = p2.author_id AND a2.status = 'ACTIVE'
+                                                               WHERE p2.id = p1.parent_id AND p2.status = 'VISIBLE'))))))
                 OR (:state = 2 AND NOT EXISTS (SELECT 1 FROM comments c
                                                JOIN accounts ca ON ca.id = c.author_id AND ca.status = 'ACTIVE'
                                                WHERE c.id = p.accepted_comment_id AND c.status = 'VISIBLE'))
@@ -173,8 +182,23 @@ public interface PostRepository extends JpaRepository<Post, Long> {
            """)
     List<Post> findPinned(@Param("groupId") Long groupId, @Param("status") PostStatus status);
 
-    @Query("select count(p) from Post p where p.groupId = :groupId and p.status = :status and p.pinnedAt is not null")
+    @Query("""
+           select count(p) from Post p
+           where p.groupId = :groupId and p.status = :status and p.pinnedAt is not null
+             and exists (select 1 from Account a where a.id = p.authorId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
+           """)
     long countPinned(@Param("groupId") Long groupId, @Param("status") PostStatus status);
+
+    @Modifying
+    @Query("""
+           update Post p
+           set p.status = vn.neu.edu.social.post.entity.PostStatus.DELETED,
+               p.pinnedAt = null
+           where p.groupId = :groupId
+             and p.status <> vn.neu.edu.social.post.entity.PostStatus.DELETED
+           """)
+    int softDeleteByGroupId(@Param("groupId") Long groupId);
 
     @Query(value = "SELECT pg_advisory_xact_lock(hashtext('group_pin:' || CAST(:groupId AS TEXT)))", nativeQuery = true)
     void lockGroupForPin(@Param("groupId") long groupId);
@@ -266,6 +290,10 @@ public interface PostRepository extends JpaRepository<Post, Long> {
            select p.originalPostId as id, count(p) as total
            from Post p
            where p.originalPostId in :ids and p.status = :status
+             and exists (select 1 from Account a where a.id = p.authorId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
+             and (p.groupId is null or exists (select 1 from StudyGroup g where g.id = p.groupId
+                         and g.status = vn.neu.edu.social.group.entity.GroupStatus.ACTIVE))
            group by p.originalPostId
            """)
     List<IdCount> countSharesByPostIds(@Param("ids") Collection<Long> ids, @Param("status") PostStatus status);
@@ -289,6 +317,17 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                               @Param("accountStatus") AccountStatus accountStatus,
                               Limit limit);
 
+    /** Group posts for an ADMIN viewer (includes locked authors and ignores personal blocks). */
+    @Query("""
+           select p from Post p
+           where p.groupId = :groupId and p.status = :status and p.id < :before
+           order by p.id desc
+           """)
+    List<Post> findGroupPostsForAdmin(@Param("groupId") Long groupId,
+                                      @Param("status") PostStatus status,
+                                      @Param("before") Long before,
+                                      Limit limit);
+
     /**
      * Files attached to visible posts of a group (the group's "documents" tab). Same author rules as
      * {@link #findGroupPosts}: no authors in :excluded (blocked with the viewer; never for anonymous
@@ -301,7 +340,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
            where p.groupId = :groupId and p.status = :status and f.fileType = :fileType
              and (p.anonymous = true or p.authorId not in :excluded)
              and exists (select 1 from Account a where a.id = p.authorId and a.status = :accountStatus)
-           order by f.id desc
+           order by f.id desc, p.id desc
            """,
            countQuery = """
            select count(f) from Post p join p.attachments f
@@ -319,11 +358,13 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     /**
      * Admin post table, newest first. :pattern matches the content, :author the author's name, email
      * or student code (both "%%" for no filter). :reported is 0 = any, 1 = has pending reports,
-     * 2 = has none.
+     * 2 = has none. Posts inside DELETED groups are excluded.
      */
     @Query("""
            select p from Post p
            where p.status in :statuses
+             and (p.groupId is null or exists (select 1 from StudyGroup g
+                  where g.id = p.groupId and g.status <> vn.neu.edu.social.group.entity.GroupStatus.DELETED))
              and lower(coalesce(p.content, '')) like :pattern escape '\\'
              and exists (select 1 from Profile pr join pr.account a
                          where pr.accountId = p.authorId

@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.*;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.ApiResponse;
 import vn.neu.edu.social.common.PageResponse;
+import vn.neu.edu.social.common.Paging;
 import vn.neu.edu.social.interaction.dto.LikeResponse;
 import vn.neu.edu.social.interaction.dto.SaveResponse;
 import vn.neu.edu.social.interaction.dto.ShareRequest;
@@ -50,7 +51,7 @@ public class InteractionController {
                                                           @PathVariable Long id,
                                                           @RequestParam(defaultValue = "0") int page,
                                                           @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(likeService.likers(user, id, Math.max(0, page), Math.max(1, Math.min(size, 50))));
+        return ApiResponse.ok(likeService.likers(user, id, Paging.page(page), Paging.size(size, 50)));
     }
 
     @PostMapping("/{id:\\d+}/share")

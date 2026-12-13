@@ -4,6 +4,7 @@ import {
   Divider, IconButton, ListItemIcon, Menu, MenuItem,
 } from '@mui/material';
 import { Bookmark, Ellipsis, Flag, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { useDeletePost, usePinPost } from '../../hooks/usePosts';
 import { useToggleSave } from '../../hooks/useInteractions';
 import { getErrorMessage } from '../../utils/errors';
@@ -21,7 +22,11 @@ const ShareDialog = lazy(() => import('./ShareDialog'));
 const ReportDialog = lazy(() => import('../report/ReportDialog'));
 
 export default function PostCard({ post, detail = false, onDeleted, hideGroup = false, priority = false, deferRender = false }) {
+  const { user } = useAuth();
   const isShare = post.postType === 'SHARE';
+  const isHidden = post.status === 'HIDDEN';
+  const canEdit = post.mine && !isHidden;
+  const canDelete = post.canDelete && (!isHidden || user?.role === 'ADMIN');
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -102,7 +107,7 @@ export default function PostCard({ post, detail = false, onDeleted, hideGroup = 
             {post.pinned ? 'Bỏ ghim khỏi nhóm' : 'Ghim lên đầu nhóm'}
           </MenuItem>
         )}
-        {post.mine && (
+        {canEdit && (
           <MenuItem onClick={() => { setMenuAnchor(null); setEditing(true); }}>
             <ListItemIcon><Pencil size={18} /></ListItemIcon>
             Chỉnh sửa
@@ -114,7 +119,7 @@ export default function PostCard({ post, detail = false, onDeleted, hideGroup = 
             Báo cáo bài viết
           </MenuItem>
         )}
-        {post.canDelete && (
+        {canDelete && (
           <MenuItem onClick={() => { setMenuAnchor(null); setConfirmDelete(true); }} sx={{ color: 'error.main' }}>
             <ListItemIcon sx={{ color: 'inherit' }}><Trash2 size={18} /></ListItemIcon>
             Xóa
@@ -132,7 +137,7 @@ export default function PostCard({ post, detail = false, onDeleted, hideGroup = 
           : <PostComposerDialog open={editing} post={post} onClose={() => setEditing(false)} />}
       </LoadOnOpen>
 
-      <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)}>
+      <Dialog open={confirmDelete} onClose={() => { if (!deletePost.isPending) { setConfirmDelete(false); deletePost.reset(); } }}>
         <DialogTitle>Xóa bài viết?</DialogTitle>
         <DialogContent>
           {post.mine
@@ -141,7 +146,7 @@ export default function PostCard({ post, detail = false, onDeleted, hideGroup = 
           {deletePost.isError && <Alert severity="error" sx={{ mt: 2 }}>{getErrorMessage(deletePost.error)}</Alert>}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setConfirmDelete(false)}>Hủy</Button>
+          <Button disabled={deletePost.isPending} onClick={() => { setConfirmDelete(false); deletePost.reset(); }}>Hủy</Button>
           <Button color="error" onClick={handleDelete} disabled={deletePost.isPending}>Xóa</Button>
         </DialogActions>
       </Dialog>

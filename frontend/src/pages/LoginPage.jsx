@@ -49,7 +49,7 @@ export default function LoginPage() {
       footer={<>Chưa có tài khoản? <Link component={RouterLink} to="/register">Tạo tài khoản</Link></>}
     >
 
-        {successMessage && <Alert severity="success" sx={{ mb: 2 }}>{successMessage}</Alert>}
+        {successMessage && !error && <Alert severity="success" sx={{ mb: 2 }}>{successMessage}</Alert>}
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
         <Box component="form" onSubmit={handleSubmit}>

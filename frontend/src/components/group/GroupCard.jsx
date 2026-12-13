@@ -16,7 +16,7 @@ export default function GroupCard({ group }) {
         <Box sx={{ px: 2, pb: 2, flex: 1, display: 'flex', flexDirection: 'column' }}>
           <Avatar variant="rounded" src={group.avatarUrl ?? undefined}
                   sx={{ width: 52, height: 52, mt: '-26px', borderRadius: 3, border: 3, borderColor: 'background.paper' }}>
-            {group.name[0]}
+            {group.name?.[0]}
           </Avatar>
           <Typography variant="subtitle1" component="h3"
                       sx={{ mt: 1, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',

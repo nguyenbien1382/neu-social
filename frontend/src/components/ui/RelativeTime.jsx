@@ -6,6 +6,7 @@ const FULL = { weekday: 'long', hour: '2-digit', minute: '2-digit', day: '2-digi
 export default function RelativeTime({ value }) {
   if (!value) return null;
   const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
   return (
     <time dateTime={date.toISOString()} title={date.toLocaleString('vi-VN', FULL)}>
       {formatRelative(value)}

@@ -25,7 +25,8 @@ public interface CourseRepository extends JpaRepository<Course, Long> {
     @Query(value = """
            select new vn.neu.edu.social.admin.dto.AdminCourseItem(
                   c.id, c.code, c.name, c.credits, f.id, f.name,
-                  (select count(p) from Post p where p.course = c and p.status <> :deletedPost),
+                  (select count(p) from Post p where p.course = c and p.status <> :deletedPost
+                   and (p.groupId is null or exists (select 1 from StudyGroup pg where pg.id = p.groupId and pg.status <> :deletedGroup))),
                   (select count(g) from StudyGroup g where g.course = c and g.status <> :deletedGroup))
            from Course c join c.faculty f
            where (lower(c.code) like :pattern escape '\\' or lower(c.name) like :pattern escape '\\')

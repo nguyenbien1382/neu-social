@@ -50,7 +50,8 @@ public class FileController {
                                              @RequestParam(defaultValue = "false") boolean inline) {
         StoredFile f = fileAccessService.requireReadable(id, user);
         Resource resource = fileStorageService.loadAsResource(f);
-        MediaType type = MediaTypeFactory.getMediaType(f.getOriginalName()).orElse(MediaType.APPLICATION_OCTET_STREAM);
+        // Derive Content-Type and inline eligibility from the server-validated storagePath, not user filename
+        MediaType type = MediaTypeFactory.getMediaType(f.getStoragePath()).orElse(MediaType.APPLICATION_OCTET_STREAM);
         boolean showInline = inline && MediaType.APPLICATION_PDF.equalsTypeAndSubtype(type);
 
         return ResponseEntity.ok()

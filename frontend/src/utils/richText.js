@@ -66,6 +66,13 @@ export function toMarkup(plain, mentions) {
   return plain.replace(pattern, (_, name) => `@[${name}](${ids.get(name)})`);
 }
 
+const safeSlice = (text, end) => {
+  if (end <= 0) return '';
+  // Avoid cutting a UTF-16 surrogate pair (e.g. emoji) in half
+  const code = text.charCodeAt(end - 1);
+  return text.slice(0, code >= 0xD800 && code <= 0xDBFF ? end - 1 : end);
+};
+
 /**
  * The first `limit` characters of rich text, never cutting a mention in half. Returns null when the
  * text is already short enough.
@@ -76,14 +83,14 @@ export function truncateRich(text, limit) {
   let last = 0;
   for (const m of text.matchAll(MENTION)) {
     const before = m.index - last;
-    if (before >= budget) return `${text.slice(0, last + budget)}…`;
+    if (before >= budget) return `${safeSlice(text, last + budget)}…`;
     budget -= before;
     // A mention is kept whole even if it goes a little past the limit
     budget -= m[1].length + 1;
     last = m.index + m[0].length;
     if (budget <= 0) return `${text.slice(0, last)}…`;
   }
-  return `${text.slice(0, last + budget)}…`;
+  return `${safeSlice(text, last + budget)}…`;
 }
 
 /** Lower case, no Vietnamese accents: "Đức Anh" -> "duc anh". For matching names while typing. */

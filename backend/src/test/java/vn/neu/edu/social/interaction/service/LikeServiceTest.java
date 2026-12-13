@@ -15,6 +15,7 @@ import vn.neu.edu.social.interaction.repository.PostLikeRepository;
 import vn.neu.edu.social.notification.entity.NotificationType;
 import vn.neu.edu.social.notification.service.NotificationService;
 import vn.neu.edu.social.post.entity.Post;
+import vn.neu.edu.social.post.service.PostAccessPolicy;
 import vn.neu.edu.social.post.service.PostLookup;
 import vn.neu.edu.social.social.repository.BlockRepository;
 import vn.neu.edu.social.social.service.SocialGuard;
@@ -43,6 +44,7 @@ class LikeServiceTest {
 
     @Mock PostLikeRepository likeRepository;
     @Mock PostLookup postLookup;
+    @Mock PostAccessPolicy postAccessPolicy;
     @Mock SocialGuard socialGuard;
     @Mock GroupAccessChecker groupAccessChecker;
     @Mock BlockRepository blockRepository;
@@ -66,9 +68,11 @@ class LikeServiceTest {
 
     @Test
     void like_firstTime_savesTheLikeAndNotifiesTheAuthor() {
-        interactablePost();
+        Post p = interactablePost();
         when(likeRepository.insertIgnore(POST_ID, me.id())).thenReturn(1);
         when(likeRepository.countByIdPostId(POST_ID)).thenReturn(1L);
+        when(socialGuard.isActive(AUTHOR)).thenReturn(true);
+        when(postAccessPolicy.canView(any(), eq(p))).thenReturn(true);
 
         LikeResponse result = service.like(me, POST_ID);
 
@@ -94,11 +98,11 @@ class LikeServiceTest {
     @Test
     void unlike_whenNotLiked_changesNothing() {
         viewablePost();
-        when(likeRepository.existsById(any())).thenReturn(false);
+        when(likeRepository.deleteIfExists(any())).thenReturn(0);
 
         LikeResponse result = service.unlike(me, POST_ID);
 
-        verify(likeRepository, never()).deleteById(any());
+        verifyNoInteractions(notificationService);
         assertFalse(result.liked());
     }
 

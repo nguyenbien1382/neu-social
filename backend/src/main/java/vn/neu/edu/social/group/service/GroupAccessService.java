@@ -55,6 +55,13 @@ public class GroupAccessService implements GroupAccessChecker {
                         .orElse(false);
     }
 
+    @Override
+    public boolean isDeletedGroup(Long groupId) {
+        return groupRepository.findById(groupId)
+                .map(g -> g.getStatus() == GroupStatus.DELETED)
+                .orElse(true);
+    }
+
     public boolean isJoined(Long accountId, Long groupId) {
         return membership(accountId, groupId).map(m -> m.getStatus() == MemberStatus.JOINED).orElse(false);
     }

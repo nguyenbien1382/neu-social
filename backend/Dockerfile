@@ -17,7 +17,10 @@ RUN ./gradlew bootJar -x test --no-daemon \
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 
-RUN groupadd --system appuser && useradd --system --gid appuser appuser \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-liberation \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system appuser && useradd --system --gid appuser appuser \
     && mkdir -p /data/uploads \
     && chown -R appuser:appuser /app /data/uploads
 

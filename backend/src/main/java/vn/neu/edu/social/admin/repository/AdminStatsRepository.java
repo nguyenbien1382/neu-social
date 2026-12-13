@@ -34,9 +34,15 @@ public interface AdminStatsRepository extends Repository<AdminLog, Long> {
             SELECT
               (SELECT count(*) FROM accounts WHERE role = 'USER' AND status = 'ACTIVE') AS "activeUsers",
               (SELECT count(*) FROM accounts WHERE role = 'USER' AND status = 'LOCKED') AS "lockedUsers",
-              (SELECT count(*) FROM posts WHERE status = 'VISIBLE')                     AS "visiblePosts",
-              (SELECT count(*) FROM posts WHERE status = 'HIDDEN')                      AS "hiddenPosts",
-              (SELECT count(*) FROM comments WHERE status = 'VISIBLE')                  AS "comments",
+              (SELECT count(*) FROM posts p LEFT JOIN study_groups g ON g.id = p.group_id
+               WHERE p.status = 'VISIBLE' AND (p.group_id IS NULL OR g.status <> 'DELETED')) AS "visiblePosts",
+              (SELECT count(*) FROM posts p LEFT JOIN study_groups g ON g.id = p.group_id
+               WHERE p.status = 'HIDDEN' AND (p.group_id IS NULL OR g.status <> 'DELETED'))  AS "hiddenPosts",
+              (SELECT count(*) FROM comments c
+               JOIN posts p ON p.id = c.post_id
+               LEFT JOIN study_groups g ON g.id = p.group_id
+               WHERE c.status = 'VISIBLE' AND p.status <> 'DELETED'
+                 AND (p.group_id IS NULL OR g.status <> 'DELETED'))                     AS "comments",
               (SELECT count(*) FROM study_groups WHERE status = 'ACTIVE')               AS "activeGroups",
               (SELECT count(*) FROM study_groups WHERE status = 'LOCKED')               AS "lockedGroups",
               (SELECT count(*) FROM reports WHERE status = 'PENDING')                   AS "pendingReports",
@@ -52,15 +58,19 @@ public interface AdminStatsRepository extends Repository<AdminLog, Long> {
             u AS (
                 SELECT date_trunc('day', created_at) AS day, count(*) AS cnt
                 FROM accounts
-                WHERE role = 'USER' AND created_at >= CAST(:today AS date) - 13
+                WHERE role = 'USER' AND status <> 'DELETED'
+                  AND created_at >= CAST(:today AS date) - 13
                   AND created_at < CAST(:today AS date) + INTERVAL '1 day'
                 GROUP BY 1
             ),
             p AS (
-                SELECT date_trunc('day', created_at) AS day, count(*) AS cnt
-                FROM posts
-                WHERE status <> 'DELETED' AND created_at >= CAST(:today AS date) - 13
-                  AND created_at < CAST(:today AS date) + INTERVAL '1 day'
+                SELECT date_trunc('day', p.created_at) AS day, count(*) AS cnt
+                FROM posts p
+                LEFT JOIN study_groups g ON g.id = p.group_id
+                WHERE p.status <> 'DELETED'
+                  AND (p.group_id IS NULL OR g.status <> 'DELETED')
+                  AND p.created_at >= CAST(:today AS date) - 13
+                  AND p.created_at < CAST(:today AS date) + INTERVAL '1 day'
                 GROUP BY 1
             ),
             r AS (

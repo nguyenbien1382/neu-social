@@ -45,6 +45,11 @@ export default function GroupPage() {
   return (
     <Box sx={{ maxWidth: 900, mx: 'auto' }}>
       <PageTitle>{group.name}</PageTitle>
+      {group.status === 'LOCKED' && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          Nhóm này đang bị quản trị viên khóa. Chỉ quản trị viên mới nhìn thấy trang này.
+        </Alert>
+      )}
       <Paper sx={{ overflow: 'hidden' }}>
         {/* Cover: sage, so a group never looks like a person's profile (navy) */}
         <Box aria-hidden sx={{ height: { xs: 84, sm: 112 }, position: 'relative', overflow: 'hidden',
@@ -60,7 +65,7 @@ export default function GroupPage() {
                  sx={{ alignItems: { xs: 'flex-start', sm: 'center' } }}>
             <Avatar variant="rounded" src={group.avatarUrl ?? undefined}
                     sx={{ width: 84, height: 84, fontSize: 34, borderRadius: 3.5, flexShrink: 0 }}>
-              {group.name[0]}
+              {group.name?.[0]}
             </Avatar>
             <Box sx={{ flexGrow: 1, minWidth: 0 }}>
               <Typography variant="h5" component="h1" sx={{ overflowWrap: 'anywhere' }}>{group.name}</Typography>
@@ -124,7 +129,7 @@ export default function GroupPage() {
         <Box sx={{ mt: 2 }}>
           {tab === 'posts' && (
             <Stack spacing={2} sx={{ maxWidth: 680, mx: 'auto' }}>
-              {group.myStatus === 'JOINED' && <ComposerTrigger groupId={group.id} />}
+              {group.myStatus === 'JOINED' && group.status !== 'LOCKED' && <ComposerTrigger groupId={group.id} />}
               {/* Pinned announcements first (at most 3), then everything else without repeating them */}
               {pinned.map((post) => <PostCard key={`pinned-${post.id}`} post={post} hideGroup />)}
               <PostList query={posts} hideGroup emptyText="Nhóm chưa có bài viết nào."

@@ -28,6 +28,7 @@ import vn.neu.edu.social.common.PageResponse;
 import vn.neu.edu.social.file.service.FileStorageService;
 import vn.neu.edu.social.common.realtime.RealtimeEvent;
 import vn.neu.edu.social.common.realtime.RealtimePublisher;
+import vn.neu.edu.social.notification.service.NotificationService;
 import vn.neu.edu.social.social.dto.UserCard;
 import vn.neu.edu.social.social.repository.FriendshipRepository;
 import vn.neu.edu.social.social.service.SocialGuard;
@@ -56,6 +57,7 @@ public class ConversationService {
     private final UserCardMapper userCards;
     private final RealtimePublisher publisher;
     private final FileStorageService fileStorageService;
+    private final NotificationService notificationService;
     private final FriendshipRepository friendshipRepository;
     private final AccountRepository accountRepository;
 
@@ -84,6 +86,8 @@ public class ConversationService {
     @Transactional
     public ConversationResponse acceptRequest(AuthUser me, Long id) {
         ConversationMember mine = chatAccess.requireMember(id, me.id());
+        chatAccess.requireNotBlockedInDirect(id, me.id());
+        chatAccess.requireDirectPeerActive(id, me.id());
         if (mine.isRequestPending()) {
             mine.setRequestPending(false);
             notifyMembers(id);
@@ -94,10 +98,13 @@ public class ConversationService {
     /** Declining a request deletes the conversation for both people (the sender may write again later). */
     @Transactional
     public void declineRequest(AuthUser me, Long id) {
+        Conversation c = conversationRepository.findByIdForUpdate(id).orElseThrow(() ->
+                new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy cuộc trò chuyện"));
         ConversationMember mine = chatAccess.requireMember(id, me.id());
         if (!mine.isRequestPending()) throw bad("Cuộc trò chuyện này không phải tin nhắn chờ");
         List<Long> everyone = memberRepository.findAccountIds(id);
-        conversationRepository.delete(load(id));          // members and messages go with it (ON DELETE CASCADE)
+        notificationService.forgetTargets("CONVERSATION", List.of(id));
+        conversationRepository.delete(c);                 // members and messages go with it (ON DELETE CASCADE)
         publisher.publish(everyone, RealtimeEvent.conversation(id));
     }
 
@@ -107,6 +114,9 @@ public class ConversationService {
     @Transactional(readOnly = true)
     public List<ReadReceipt> readReceipts(AuthUser me, Long id) {
         chatAccess.requireMember(id, me.id());
+        if (chatAccess.isBlockedInDirect(id, me.id())) {
+            return List.of();
+        }
         List<ConversationMember> others = memberRepository.findByIdConversationIdOrderByJoinedAtAsc(id).stream()
                 .filter(m -> !m.getId().getAccountId().equals(me.id())
                         && !m.isRequestPending()
@@ -122,8 +132,10 @@ public class ConversationService {
     /** "An đang nhập...": pushed to the other members, nothing is stored. The client sends it every few seconds. */
     @Transactional(readOnly = true)
     public void typing(AuthUser me, Long id) {
-        chatAccess.requireMember(id, me.id());
+        ConversationMember mine = chatAccess.requireMember(id, me.id());
+        chatAccess.requireRequestAccepted(mine);
         chatAccess.requireNotBlockedInDirect(id, me.id());
+        chatAccess.requireDirectPeerActive(id, me.id());
         String name = userCards.load(List.of(me.id())).getOrDefault(me.id(), new UserCard(me.id(), "Ai đó", null)).fullName();
         List<Long> others = memberRepository.findAccountIds(id).stream().filter(a -> !a.equals(me.id())).toList();
         publisher.publish(others, RealtimeEvent.typing(id, me.id(), name));
@@ -166,10 +178,8 @@ public class ConversationService {
             n.setDirectKey(key);
             conversationRepository.save(n);
             memberRepository.save(new ConversationMember(n.getId(), me.id(), ConversationRole.MEMBER));
-            ConversationMember other = new ConversationMember(n.getId(), otherId, ConversationRole.MEMBER);
-            // Not friends: it lands in their "Tin nhắn chờ" until they accept or reply
-            other.setRequestPending(!friends);
-            memberRepository.save(other);
+            // requestPending is set on the actual recipient only when the first message is sent
+            memberRepository.save(new ConversationMember(n.getId(), otherId, ConversationRole.MEMBER));
             return n;
         });
         if (friends) memberRepository.clearRequests(key);
@@ -212,16 +222,23 @@ public class ConversationService {
     public ConversationResponse changeAvatar(AuthUser me, Long id, ChatAvatarRequest req) {
         chatAccess.requireAdmin(id, me.id());
         Conversation c = requireGroup(id);
-        c.setAvatarUrl(req.avatarFileId() == null ? null
-                : fileStorageService.publishAvatar(req.avatarFileId(), me.id()));
+        String oldAvatar = c.getAvatarUrl();
+        String nextAvatar = req.avatarFileId() == null ? null
+                : fileStorageService.publishAvatar(req.avatarFileId(), me.id());
+        c.setAvatarUrl(nextAvatar);
+        if (oldAvatar != null && !oldAvatar.equals(nextAvatar)) {
+            fileStorageService.unpublishAvatar(oldAvatar);
+        }
         notifyMembers(id);
         return assembler.toResponse(c, me.id());
     }
 
     @Transactional
     public void addMembers(AuthUser me, Long id, AddMembersRequest req) {
+        Conversation c = conversationRepository.findByIdForUpdate(id).orElseThrow(() ->
+                new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy cuộc trò chuyện"));
         chatAccess.requireAdmin(id, me.id());
-        requireGroupForUpdate(id);
+        if (c.getType() != ConversationType.GROUP) throw bad("Thao tác chỉ áp dụng cho nhóm chat");
 
         Set<Long> current = new HashSet<>(memberRepository.findAccountIds(id));
         Set<Long> added = new LinkedHashSet<>(req.memberIds());
@@ -237,8 +254,10 @@ public class ConversationService {
 
     @Transactional
     public void removeMember(AuthUser me, Long id, Long accountId) {
+        Conversation c = conversationRepository.findByIdForUpdate(id).orElseThrow(() ->
+                new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy cuộc trò chuyện"));
         chatAccess.requireAdmin(id, me.id());
-        requireGroupForUpdate(id);
+        if (c.getType() != ConversationType.GROUP) throw bad("Thao tác chỉ áp dụng cho nhóm chat");
         if (accountId.equals(me.id())) throw bad("Hãy dùng chức năng rời nhóm");
         ConversationMember target = chatAccess.requireMember(id, accountId);
 
@@ -249,14 +268,23 @@ public class ConversationService {
 
     @Transactional
     public void leave(AuthUser me, Long id) {
+        Conversation c = conversationRepository.findByIdForUpdate(id).orElseThrow(() ->
+                new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy cuộc trò chuyện"));
         ConversationMember mine = chatAccess.requireMember(id, me.id());
-        Conversation c = requireGroupForUpdate(id);
+        if (c.getType() != ConversationType.GROUP) throw bad("Thao tác chỉ áp dụng cho nhóm chat");
         memberRepository.delete(mine);
         memberRepository.flush();
 
         List<ConversationMember> rest = memberRepository.findByIdConversationIdOrderByJoinedAtAsc(id);
         if (rest.isEmpty()) {
+            String oldAvatar = c.getAvatarUrl();
+            c.setAvatarUrl(null);
+            notificationService.forgetTargets("CONVERSATION", List.of(id));
             conversationRepository.delete(c);          // messages go with it (ON DELETE CASCADE)
+            if (oldAvatar != null) {
+                fileStorageService.unpublishAvatar(oldAvatar);
+            }
+            publisher.publish(List.of(me.id()), RealtimeEvent.conversation(id));
             return;
         }
         if (rest.stream().noneMatch(m -> m.getRole() == ConversationRole.ADMIN)) {
@@ -268,7 +296,9 @@ public class ConversationService {
                     .orElse(rest.get(0));
             nextAdmin.setRole(ConversationRole.ADMIN);
         }
-        notifyMembers(id);
+        List<Long> toNotify = new java.util.ArrayList<>(memberRepository.findAccountIds(id));
+        toNotify.add(me.id());
+        publisher.publish(toNotify, RealtimeEvent.conversation(id));
     }
 
     // ---------- per-member settings ----------
@@ -282,21 +312,23 @@ public class ConversationService {
     @Transactional
     public void markRead(AuthUser me, Long id) {
         ConversationMember mine = chatAccess.requireMember(id, me.id());
-        messageRepository.findFirstByConversationIdOrderByIdDesc(id).ifPresent(last -> {
-            boolean advanced = mine.getLastReadMessageId() == null
-                    ? (mine.getLastReadAt() == null || last.getCreatedAt().isAfter(mine.getLastReadAt()))
-                    : last.getId() > mine.getLastReadMessageId();
-            if (advanced) {
-                mine.setLastReadAt(last.getCreatedAt());                 // decision 6
-                mine.setLastReadMessageId(last.getId());
-                publisher.publish(List.of(me.id()), RealtimeEvent.conversation(id));  // other tabs
-                // The others' "Đã xem" marks move (suppressed for unaccepted message requests and blocked direct chats)
-                if (!mine.isRequestPending() && !chatAccess.isBlockedInDirect(id, me.id())) {
-                    publisher.publish(memberRepository.findAccountIds(id).stream()
-                            .filter(a -> !a.equals(me.id())).toList(), RealtimeEvent.read(id));
-                }
-            }
-        });
+        messageRepository.findFirstByConversationIdOrderByIdDesc(id)
+                .filter(last -> chatAccess.canSee(mine, last))
+                .ifPresent(last -> {
+                    boolean advanced = mine.getLastReadMessageId() == null
+                            ? (mine.getLastReadAt() == null || last.getCreatedAt().isAfter(mine.getLastReadAt()))
+                            : last.getId() > mine.getLastReadMessageId();
+                    if (advanced) {
+                        mine.setLastReadAt(last.getCreatedAt());                 // decision 6
+                        mine.setLastReadMessageId(last.getId());
+                        publisher.publish(List.of(me.id()), RealtimeEvent.conversation(id));  // other tabs
+                        // The others' "Đã xem" marks move (suppressed for unaccepted message requests and blocked direct chats)
+                        if (!mine.isRequestPending() && !chatAccess.isBlockedInDirect(id, me.id())) {
+                            publisher.publish(memberRepository.findAccountIds(id).stream()
+                                    .filter(a -> !a.equals(me.id())).toList(), RealtimeEvent.read(id));
+                        }
+                    }
+                });
     }
 
     // ---------- helpers ----------

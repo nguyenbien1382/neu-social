@@ -3,16 +3,21 @@ package vn.neu.edu.social.report.service;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import vn.neu.edu.social.auth.entity.AccountStatus;
+import vn.neu.edu.social.auth.repository.AccountRepository;
 import vn.neu.edu.social.chat.entity.Message;
 import vn.neu.edu.social.chat.repository.MessageRepository;
 import vn.neu.edu.social.group.entity.GroupMember;
 import vn.neu.edu.social.group.entity.GroupRole;
+import vn.neu.edu.social.group.entity.GroupStatus;
 import vn.neu.edu.social.group.entity.StudyGroup;
 import vn.neu.edu.social.group.repository.GroupMemberRepository;
 import vn.neu.edu.social.group.repository.StudyGroupRepository;
 import vn.neu.edu.social.interaction.entity.Comment;
+import vn.neu.edu.social.interaction.entity.CommentStatus;
 import vn.neu.edu.social.interaction.repository.CommentRepository;
 import vn.neu.edu.social.post.entity.Post;
+import vn.neu.edu.social.post.entity.PostStatus;
 import vn.neu.edu.social.post.repository.PostRepository;
 import vn.neu.edu.social.post.service.TextEntities;
 import vn.neu.edu.social.profile.entity.Profile;
@@ -44,6 +49,7 @@ public class ReportTargetResolver {
     private final StudyGroupRepository groupRepository;
     private final GroupMemberRepository groupMemberRepository;
     private final ProfileRepository profileRepository;
+    private final AccountRepository accountRepository;
     private final MessageRepository messageRepository;
 
     @Transactional(readOnly = true)
@@ -104,6 +110,41 @@ public class ReportTargetResolver {
             if (t != null) result.put(r.getId(), t);
         }
         return result;
+    }
+
+    /**
+     * True when the target (and its owning author, post, and group) is still live and directly openable
+     * by regular users — used to avoid emitting dead 404 direct links in REPORT_RESULT notifications.
+     */
+    @Transactional(readOnly = true)
+    public boolean isDirectlyOpenable(ReportTarget t) {
+        if (t == null || t.linkId() == null) return false;
+        return switch (t.type()) {
+            case MESSAGE -> false;
+            case USER -> "ACTIVE".equals(t.state());
+            case GROUP -> "ACTIVE".equals(t.state());
+            case POST -> "VISIBLE".equals(t.state())
+                    && postRepository.findById(t.id()).filter(this::isPostLive).isPresent();
+            case COMMENT -> "VISIBLE".equals(t.state())
+                    && commentRepository.findById(t.id())
+                            .filter(c -> c.getStatus() == CommentStatus.VISIBLE && isActiveAccount(c.getAuthorId()))
+                            .flatMap(c -> postRepository.findById(c.getPostId()))
+                            .filter(this::isPostLive)
+                            .isPresent();
+        };
+    }
+
+    private boolean isPostLive(Post p) {
+        if (p.getStatus() != PostStatus.VISIBLE || !isActiveAccount(p.getAuthorId())) {
+            return false;
+        }
+        return p.getGroupId() == null
+                || groupRepository.findById(p.getGroupId()).filter(g -> g.getStatus() == GroupStatus.ACTIVE).isPresent();
+    }
+
+    private boolean isActiveAccount(Long accountId) {
+        return accountId != null && accountRepository.findStatusById(accountId)
+                .filter(s -> s == AccountStatus.ACTIVE).isPresent();
     }
 
     private ReportTarget fromPost(Post p) {

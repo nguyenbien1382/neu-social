@@ -24,6 +24,8 @@ import vn.neu.edu.social.interaction.entity.Comment;
 import vn.neu.edu.social.interaction.entity.CommentStatus;
 import vn.neu.edu.social.interaction.repository.CommentRepository;
 import vn.neu.edu.social.notification.service.NotificationService;
+import vn.neu.edu.social.post.entity.Post;
+import vn.neu.edu.social.post.entity.PostStatus;
 import vn.neu.edu.social.post.repository.PostRepository;
 import vn.neu.edu.social.report.service.ReportTargetResolver;
 
@@ -96,14 +98,54 @@ class ModerationServiceTest {
     void unhideComment_whenParentIsHidden_isRefused() {
         Comment child = new Comment();
         child.setId(20L);
+        child.setPostId(100L);
         child.setParentId(10L);
         child.setStatus(CommentStatus.HIDDEN);
         Comment parent = new Comment();
         parent.setId(10L);
+        parent.setPostId(100L);
         parent.setStatus(CommentStatus.HIDDEN);
+        Post post = new Post();
+        post.setId(100L);
+        post.setStatus(PostStatus.VISIBLE);
 
+        when(commentRepository.findPostIdById(20L)).thenReturn(Optional.of(100L));
         when(commentRepository.findById(20L)).thenReturn(Optional.of(child));
+        when(postRepository.findById(100L)).thenReturn(Optional.of(post));
         when(commentRepository.findById(10L)).thenReturn(Optional.of(parent));
+
+        AppException e = assertThrows(AppException.class, () -> service.unhideComment(admin, 20L, "ok"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
+    }
+
+    @Test
+    void hidePost_clearsPinnedAt() {
+        Post post = new Post();
+        post.setId(100L);
+        post.setAuthorId(5L);
+        post.setStatus(PostStatus.VISIBLE);
+        post.setPinnedAt(LocalDateTime.now());
+        when(postRepository.findById(100L)).thenReturn(Optional.of(post));
+
+        service.hidePost(admin, 100L, "Vi phạm", null);
+
+        assertEquals(PostStatus.HIDDEN, post.getStatus());
+        assertNull(post.getPinnedAt());
+    }
+
+    @Test
+    void unhideComment_onDeletedPost_isRefused() {
+        Comment c = new Comment();
+        c.setId(20L);
+        c.setPostId(100L);
+        c.setStatus(CommentStatus.HIDDEN);
+        Post deleted = new Post();
+        deleted.setId(100L);
+        deleted.setStatus(PostStatus.DELETED);
+        when(commentRepository.findPostIdById(20L)).thenReturn(Optional.of(100L));
+        when(commentRepository.findById(20L)).thenReturn(Optional.of(c));
+        when(postRepository.findById(100L)).thenReturn(Optional.of(deleted));
 
         AppException e = assertThrows(AppException.class, () -> service.unhideComment(admin, 20L, "ok"));
 

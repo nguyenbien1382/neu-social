@@ -8,6 +8,7 @@ import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.ApiResponse;
 import vn.neu.edu.social.common.CursorPage;
 import vn.neu.edu.social.common.PageResponse;
+import vn.neu.edu.social.common.Paging;
 import vn.neu.edu.social.post.dto.ProfilePhoto;
 import vn.neu.edu.social.post.dto.AcceptAnswerRequest;
 import vn.neu.edu.social.post.dto.PostRequest;
@@ -145,7 +146,7 @@ public class PostController {
                                                              @PathVariable Long id,
                                                              @RequestParam(defaultValue = "0") int page,
                                                              @RequestParam(defaultValue = "24") int size) {
-        return ApiResponse.ok(postService.userPhotos(user, id, Math.max(0, page), Math.max(1, Math.min(size, 60))));
+        return ApiResponse.ok(postService.userPhotos(user, id, Paging.page(page), Paging.size(size, 60)));
     }
 
     private int cap(int size) { return Math.max(1, Math.min(size, 30)); }

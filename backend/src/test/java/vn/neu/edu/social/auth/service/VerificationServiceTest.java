@@ -53,14 +53,36 @@ class VerificationServiceTest {
     }
 
     @Test
+    void verify_whenConcurrentConsumeFails_throwsBadRequest() {
+        Account a = new Account();
+        a.setId(1L);
+        VerificationCode vc = new VerificationCode();
+        vc.setId(10L);
+        vc.setCodeHash("hash");
+        vc.setExpiresAt(LocalDateTime.now().plusMinutes(10));
+        when(codeRepository.findFirstByAccountIdAndTypeAndStatusOrderByCreatedAtDesc(
+                1L, VerificationType.ACTIVATION, VerificationStatus.UNUSED)).thenReturn(Optional.of(vc));
+        when(passwordEncoder.matches("123456", "hash")).thenReturn(true);
+        when(codeRepository.consumeIfValid(org.mockito.ArgumentMatchers.eq(10L),
+                org.mockito.ArgumentMatchers.eq(VerificationService.MAX_ATTEMPTS),
+                org.mockito.ArgumentMatchers.any())).thenReturn(0);
+
+        AppException e = assertThrows(AppException.class,
+                () -> service.verify(a, VerificationType.ACTIVATION, "123456"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
+    }
+
+    @Test
     void createAndSend_withinCooldown_skipsDuplicateEmail() {
         Account a = new Account();
         a.setId(1L);
         a.setEmail("11223344@st.neu.edu.vn");
         VerificationCode recent = new VerificationCode();
+        recent.setStatus(VerificationStatus.USED);
         recent.setCreatedAt(LocalDateTime.now().minusSeconds(10));
-        when(codeRepository.findFirstByAccountIdAndTypeAndStatusOrderByCreatedAtDesc(
-                1L, VerificationType.RESET_PASSWORD, VerificationStatus.UNUSED)).thenReturn(Optional.of(recent));
+        when(codeRepository.findFirstByAccountIdAndTypeOrderByCreatedAtDesc(
+                1L, VerificationType.RESET_PASSWORD)).thenReturn(Optional.of(recent));
 
         service.createAndSend(a, VerificationType.RESET_PASSWORD);
 

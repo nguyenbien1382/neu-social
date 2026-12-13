@@ -21,15 +21,15 @@ const NOUN = { faculties: 'khoa', majors: 'chuyên ngành', courses: 'học ph�
 export default function AdminCatalogPage() {
   const [params, setParams] = useSearchParams();
   const kind = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'faculties';
-  const [editing, setEditing] = useState(null);       // { item } (item null = new)
-  const [deleting, setDeleting] = useState(null);     // the item
+  const [editing, setEditing] = useState(null);       // { kind, item } (item null = new)
+  const [deleting, setDeleting] = useState(null);     // { kind, item }
   const { save, remove } = useCatalogMutations();
 
   return (
     <>
       <PageHeader title="Danh mục"
                   subtitle="Khoa, chuyên ngành, học phần và thẻ chủ đề dùng trong hồ sơ, bài viết và nhóm. Mã được lưu chữ in hoa."
-                  action={<Button variant="contained" startIcon={<Plus size={18} />} onClick={() => setEditing({ item: null })}>
+                  action={<Button variant="contained" startIcon={<Plus size={18} />} onClick={() => setEditing({ kind, item: null })}>
                     Thêm {NOUN[kind]}
                   </Button>} />
       <Tabs value={kind} onChange={(_, v) => { remove.reset(); setParams({ tab: v }); }}
@@ -44,18 +44,18 @@ export default function AdminCatalogPage() {
       )}
 
       {kind === 'courses'
-        ? <CourseTable onEdit={(item) => setEditing({ item })} onDelete={setDeleting} />
-        : <SimpleTable key={kind} kind={kind} onEdit={(item) => setEditing({ item })} onDelete={setDeleting} />}
+        ? <CourseTable onEdit={(item) => setEditing({ kind, item })} onDelete={(item) => setDeleting({ kind, item })} />
+        : <SimpleTable key={kind} kind={kind} onEdit={(item) => setEditing({ kind, item })} onDelete={(item) => setDeleting({ kind, item })} />}
 
       {editing && (
-        <CatalogDialog key={`${kind}-${editing.item?.id ?? 'new'}`} kind={kind} item={editing.item} save={save}
+        <CatalogDialog key={`${editing.kind}-${editing.item?.id ?? 'new'}`} kind={editing.kind} item={editing.item} save={save}
                        onClose={() => { setEditing(null); save.reset(); }} />
       )}
       <ConfirmDialog open={Boolean(deleting)} danger busy={remove.isPending}
-                     title={`Xóa ${NOUN[kind]}?`}
-                     text={deleting && `“${deleting.name}” sẽ bị xóa. Không xóa được khi còn đang được sử dụng.`}
+                     title={deleting ? `Xóa ${NOUN[deleting.kind]}?` : ''}
+                     text={deleting && `“${deleting.item.name}” sẽ bị xóa. Không xóa được khi còn đang được sử dụng.`}
                      confirmLabel="Xóa" onClose={() => setDeleting(null)}
-                     onConfirm={() => remove.mutate({ kind, id: deleting.id }, { onSettled: () => setDeleting(null) })} />
+                     onConfirm={() => remove.mutate({ kind: deleting.kind, id: deleting.item.id }, { onSettled: () => setDeleting(null) })} />
     </>
   );
 }
@@ -116,7 +116,11 @@ function SimpleTable({ kind, onEdit, onDelete }) {
               </TableRow>
             ))}
             {rows.length === 0 && (
-              <TableRow><TableCell colSpan={4} align="center" sx={{ py: 4, color: 'text.secondary' }}>Không có mục nào.</TableCell></TableRow>
+              <TableRow>
+                <TableCell colSpan={kind === 'majors' ? 4 : kind === 'tags' ? 2 : 3} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                  Không có mục nào.
+                </TableCell>
+              </TableRow>
             )}
           </TableBody>
         </Table>
@@ -225,6 +229,8 @@ function bodyOf(kind, form) {
   return { name };
 }
 
+const NAME_MAX = { faculties: 150, majors: 150, courses: 200, tags: 50 };
+
 function CatalogDialog({ kind, item, save, onClose }) {
   const { data: faculties = [] } = useCatalog('faculties');
   const [form, setForm] = useState(() => toForm(kind, item));
@@ -254,9 +260,10 @@ function CatalogDialog({ kind, item, save, onClose }) {
                        slotProps={{ htmlInput: { maxLength: 20, style: { textTransform: 'uppercase' } } }} />
           )}
           <TextField fullWidth margin="normal" label={kind === 'tags' ? 'Tên thẻ' : 'Tên'} required value={form.name}
-                     onChange={set('name')} autoFocus={kind === 'tags'} slotProps={{ htmlInput: { maxLength: 150 } }} />
+                     onChange={set('name')} autoFocus={kind === 'tags'} slotProps={{ htmlInput: { maxLength: NAME_MAX[kind] } }} />
           {(kind === 'majors' || kind === 'courses') && (
-            <TextField select fullWidth margin="normal" label="Khoa/Viện" required value={form.facultyId}
+            <TextField select fullWidth margin="normal" label="Khoa/Viện" required
+                       value={faculties.some((f) => f.id === form.facultyId) ? form.facultyId : ''}
                        onChange={set('facultyId')}>
               {faculties.map((f) => <MenuItem key={f.id} value={f.id}>{f.name}</MenuItem>)}
             </TextField>

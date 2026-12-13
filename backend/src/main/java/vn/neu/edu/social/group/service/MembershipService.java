@@ -43,6 +43,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -72,19 +73,32 @@ public class MembershipService {
     public GroupResponse join(AuthUser me, Long groupId) {
         socialGuard.requireActive(me.id());
         StudyGroup group = groupService.requireActive(groupId);
+        memberRepository.lockMember(groupId, me.id());
         requireNotBanned(groupId, me.id());
 
-        GroupMemberId id = new GroupMemberId(groupId, me.id());
-        memberRepository.findById(id).ifPresent(m -> {
-            throw new AppException(HttpStatus.CONFLICT, m.getStatus() == MemberStatus.JOINED
-                    ? "Bạn đã là thành viên của nhóm"
-                    : "Bạn đã gửi yêu cầu tham gia, vui lòng chờ quản trị nhóm duyệt");
-        });
-
-        // An invitation from the owner or a moderator lets me in without a request
+        // An invitation from an active owner or moderator lets me in without a request
         GroupInvite invite = inviteRepository.findById(new GroupInvite.Id(groupId, me.id())).orElse(null);
-        boolean invitedByModerator = invite != null && memberRepository.findById(new GroupMemberId(groupId, invite.getInviterId()))
-                .filter(m -> m.getStatus() == MemberStatus.JOINED && m.getRole().canModerate()).isPresent();
+        boolean invitedByModerator = invite != null
+                && socialGuard.isActive(invite.getInviterId())
+                && memberRepository.findById(new GroupMemberId(groupId, invite.getInviterId()))
+                        .filter(m -> m.getStatus() == MemberStatus.JOINED && m.getRole().canModerate()).isPresent();
+
+        GroupMemberId id = new GroupMemberId(groupId, me.id());
+        GroupMember existing = memberRepository.findById(id).orElse(null);
+        if (existing != null) {
+            if (existing.getStatus() == MemberStatus.JOINED) {
+                throw new AppException(HttpStatus.CONFLICT, "Bạn đã là thành viên của nhóm");
+            }
+            if (!group.isRequiresApproval() || invitedByModerator) {
+                if (invite != null) inviteRepository.delete(invite);
+                existing.setStatus(MemberStatus.JOINED);
+                existing.setJoinedAt(LocalDateTime.now());
+                return assembler.toResponse(group, me);
+            }
+            throw new AppException(HttpStatus.CONFLICT,
+                    "Bạn đã gửi yêu cầu tham gia, vui lòng chờ quản trị nhóm duyệt");
+        }
+
         if (invite != null) inviteRepository.delete(invite);
 
         MemberStatus status = group.isRequiresApproval() && !invitedByModerator ? MemberStatus.PENDING : MemberStatus.JOINED;
@@ -103,6 +117,7 @@ public class MembershipService {
 
     @Transactional
     public void leave(AuthUser me, Long groupId) {
+        memberRepository.lockMember(groupId, me.id());
         GroupMember m = memberRepository.findById(new GroupMemberId(groupId, me.id()))
                 .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Bạn không ở trong nhóm này"));
         if (m.getRole() == GroupRole.OWNER) {
@@ -111,6 +126,7 @@ public class MembershipService {
         }
         boolean wasPending = m.getStatus() == MemberStatus.PENDING;
         memberRepository.delete(m);
+        inviteRepository.deleteByGroupIdAndInviterId(groupId, me.id());
         if (wasPending) {
             for (Long moderator : memberRepository.findAccountIdsByRoles(groupId, MemberStatus.JOINED, MODERATORS)) {
                 notificationService.removeGroupJoinRequest(moderator, me.id(), groupId);
@@ -124,12 +140,15 @@ public class MembershipService {
     public void approve(AuthUser me, Long groupId, Long accountId) {
         StudyGroup group = groupService.requireActive(groupId);
         groupService.requireModerator(me, groupId);
+        memberRepository.lockMember(groupId, accountId);
+        requireNotBanned(groupId, accountId);
         GroupMember m = pending(groupId, accountId);
         if (!socialGuard.isActive(accountId)) {
             throw new AppException(HttpStatus.BAD_REQUEST, "Tài khoản này hiện không hoạt động");
         }
         m.setStatus(MemberStatus.JOINED);
         m.setJoinedAt(LocalDateTime.now());
+        inviteRepository.deleteIfExists(new GroupInvite.Id(groupId, accountId));
         notificationService.notify(accountId, me.id(), NotificationType.GROUP, "GROUP", groupId,
                 "đã duyệt yêu cầu tham gia nhóm \"" + group.getName() + "\" của bạn");
     }
@@ -138,6 +157,7 @@ public class MembershipService {
     public void reject(AuthUser me, Long groupId, Long accountId) {
         StudyGroup group = groupService.requireActive(groupId);
         groupService.requireModerator(me, groupId);
+        memberRepository.lockMember(groupId, accountId);
         memberRepository.delete(pending(groupId, accountId));
         notificationService.notify(accountId, me.id(), NotificationType.GROUP, "GROUP", groupId,
                 "đã từ chối yêu cầu tham gia nhóm \"" + group.getName() + "\" của bạn");
@@ -156,10 +176,15 @@ public class MembershipService {
         if (me.id().equals(accountId)) {
             throw new AppException(HttpStatus.BAD_REQUEST, "Bạn không thể tự xóa mình khỏi nhóm");
         }
+        memberRepository.lockMember(groupId, accountId);
         GroupMember target = joined(groupId, accountId);
         requireOutranks(me, groupId, target);
         memberRepository.delete(target);
-        if (ban) saveBan(groupId, accountId, me.id(), reason);
+        inviteRepository.deleteByGroupIdAndInviterId(groupId, accountId);
+        if (ban) {
+            inviteRepository.deleteIfExists(new GroupInvite.Id(groupId, accountId));
+            saveBan(groupId, accountId, me.id(), reason);
+        }
         notificationService.notify(accountId, me.id(), NotificationType.GROUP, "GROUP", groupId,
                 ban ? "đã xóa và chặn bạn khỏi nhóm \"" + group.getName() + "\""
                     : "đã xóa bạn khỏi nhóm \"" + group.getName() + "\"");
@@ -176,11 +201,13 @@ public class MembershipService {
         if (!accountRepository.existsById(accountId)) {
             throw new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng");
         }
+        memberRepository.lockMember(groupId, accountId);
         memberRepository.findById(new GroupMemberId(groupId, accountId)).ifPresent(m -> {
             requireOutranks(me, groupId, m);
             memberRepository.delete(m);
         });
-        inviteRepository.findById(new GroupInvite.Id(groupId, accountId)).ifPresent(inviteRepository::delete);
+        inviteRepository.deleteByGroupIdAndInviterId(groupId, accountId);
+        inviteRepository.deleteIfExists(new GroupInvite.Id(groupId, accountId));
         saveBan(groupId, accountId, me.id(), reason);
     }
 
@@ -188,7 +215,8 @@ public class MembershipService {
     public void unban(AuthUser me, Long groupId, Long accountId) {
         groupService.requireActive(groupId);
         groupService.requireModerator(me, groupId);
-        banRepository.deleteById(new GroupMemberId(groupId, accountId));
+        memberRepository.lockMember(groupId, accountId);
+        banRepository.deleteIfExists(new GroupMemberId(groupId, accountId));
     }
 
     @Transactional(readOnly = true)
@@ -207,9 +235,13 @@ public class MembershipService {
         if (role == GroupRole.OWNER) {
             throw new AppException(HttpStatus.BAD_REQUEST, "Hãy dùng chức năng chuyển quyền quản trị");
         }
+        memberRepository.lockMember(groupId, accountId);
         GroupMember target = joined(groupId, accountId);
         if (target.getRole() == GroupRole.OWNER) {
             throw new AppException(HttpStatus.BAD_REQUEST, "Không thể đổi vai trò của quản trị nhóm");
+        }
+        if (role == GroupRole.MODERATOR && !socialGuard.isActive(accountId)) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "Không thể chọn tài khoản không hoạt động làm người kiểm duyệt");
         }
         if (target.getRole() == role) return;
         target.setRole(role);
@@ -221,11 +253,14 @@ public class MembershipService {
 
     @Transactional
     public void transferOwnership(AuthUser me, Long groupId, Long accountId) {
-        StudyGroup group = groupService.requireActive(groupId);
-        groupService.requireOwner(me, groupId);
         if (me.id().equals(accountId)) {
             throw new AppException(HttpStatus.BAD_REQUEST, "Bạn đang là quản trị nhóm");
         }
+        // Lock both memberships in ascending accountId order before loading entities into L1
+        memberRepository.lockMember(groupId, Math.min(me.id(), accountId));
+        memberRepository.lockMember(groupId, Math.max(me.id(), accountId));
+        StudyGroup group = groupService.requireActive(groupId);
+        groupService.requireOwner(me, groupId);
         if (!socialGuard.isActive(accountId)) {
             throw new AppException(HttpStatus.BAD_REQUEST, "Không thể chuyển quyền cho tài khoản không hoạt động");
         }
@@ -263,7 +298,15 @@ public class MembershipService {
         if (wanted.size() > MAX_INVITES) {
             throw new AppException(HttpStatus.BAD_REQUEST, "Mỗi lần mời tối đa " + MAX_INVITES + " người");
         }
+        // Acquire locks in ascending accountId order to avoid deadlocks across concurrent batches
+        for (Long id : new TreeSet<>(wanted)) {
+            memberRepository.lockMember(groupId, id);
+        }
         Map<Long, String> status = candidateStatus(me.id(), groupId, wanted);
+        Set<Long> friends = wanted.isEmpty() ? Set.of()
+                : Set.copyOf(friendshipRepository.findFriendIds(me.id(), FriendshipStatus.ACCEPTED));
+        Set<Long> active = wanted.isEmpty() ? Set.of()
+                : Set.copyOf(accountRepository.findIdsByIdInAndStatus(wanted, AccountStatus.ACTIVE));
         Map<Long, GroupInvite> existingInvites = inviterIsMod && !wanted.isEmpty()
                 ? inviteRepository.findByIdGroupIdAndIdInviteeIdIn(groupId, wanted).stream()
                         .collect(Collectors.toMap(i -> i.getId().getInviteeId(), Function.identity()))
@@ -276,11 +319,12 @@ public class MembershipService {
         for (Long id : wanted) {
             String st = status.get(id);
             if ("CAN_INVITE".equals(st)) {
-                inviteRepository.save(new GroupInvite(groupId, id, me.id()));
-                notificationService.notify(id, me.id(), NotificationType.GROUP, "GROUP", groupId,
-                        "đã mời bạn tham gia nhóm \"" + group.getName() + "\"");
-                invited++;
-            } else if (inviterIsMod && "INVITED".equals(st)) {
+                if (inviteRepository.insertIgnore(groupId, id, me.id()) > 0) {
+                    notificationService.notify(id, me.id(), NotificationType.GROUP, "GROUP", groupId,
+                            "đã mời bạn tham gia nhóm \"" + group.getName() + "\"");
+                    invited++;
+                }
+            } else if (inviterIsMod && "INVITED".equals(st) && friends.contains(id) && active.contains(id)) {
                 GroupInvite prev = existingInvites.get(id);
                 if (prev != null && !modIds.contains(prev.getInviterId())) {
                     prev.setInviterId(me.id());
@@ -326,8 +370,8 @@ public class MembershipService {
         return ids.stream().collect(Collectors.toMap(Function.identity(), id ->
                 members.get(id) == MemberStatus.JOINED ? "MEMBER"
                         : members.get(id) == MemberStatus.PENDING ? "PENDING"
-                        : invited.contains(id) ? "INVITED"
                         : banned.contains(id) ? "BANNED"
+                        : invited.contains(id) ? "INVITED"
                         : !friends.contains(id) || !active.contains(id) ? "NOT_FRIEND"
                         : "CAN_INVITE"));
     }
@@ -360,7 +404,7 @@ public class MembershipService {
 
     @Transactional
     public void declineInvite(AuthUser me, Long groupId) {
-        inviteRepository.findById(new GroupInvite.Id(groupId, me.id())).ifPresent(inviteRepository::delete);
+        inviteRepository.deleteIfExists(new GroupInvite.Id(groupId, me.id()));
     }
 
     // ---------- lists ----------

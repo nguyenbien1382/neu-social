@@ -15,6 +15,10 @@ public interface MessageReactionRepository extends JpaRepository<MessageReaction
     List<MessageReaction> findByIdMessageIdIn(Collection<Long> messageIds);
 
     @Modifying
+    @Query("delete from MessageReaction r where r.id = :id")
+    int deleteIfExists(@Param("id") MessageReactionId id);
+
+    @Modifying
     @Query("delete from MessageReaction r where r.id.messageId = :messageId")
     int deleteAllOfMessage(@Param("messageId") Long messageId);
 }

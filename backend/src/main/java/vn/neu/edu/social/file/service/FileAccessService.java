@@ -11,6 +11,7 @@ import vn.neu.edu.social.chat.repository.MessageRepository;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.file.entity.StoredFile;
 import vn.neu.edu.social.file.repository.StoredFileRepository;
+import vn.neu.edu.social.interaction.entity.Comment;
 import vn.neu.edu.social.interaction.entity.CommentStatus;
 import vn.neu.edu.social.interaction.repository.CommentRepository;
 import vn.neu.edu.social.post.repository.PostRepository;
@@ -39,11 +40,10 @@ public class FileAccessService {
         }
         boolean viaPost = postRepository.findByAttachmentId(fileId).stream()
                 .anyMatch(p -> postAccessPolicy.canView(viewer, p));
-        // An image in a comment is readable by whoever can see both the comment and its post
+        // An image in a comment is readable by whoever can see the comment, its ancestors, and its post
         boolean viaComment = !viaPost
                 && commentRepository.findByImageFileIdAndStatus(fileId, CommentStatus.VISIBLE).stream()
-                        .filter(c -> socialGuard.isActive(c.getAuthorId()))
-                        .filter(c -> c.isAnonymous() || !socialGuard.isBlocked(viewer.id(), c.getAuthorId()))
+                        .filter(c -> isCommentChainVisible(c, viewer.id()))
                         .map(c -> postRepository.findById(c.getPostId()))
                         .flatMap(Optional::stream)
                         .anyMatch(p -> postAccessPolicy.canView(viewer, p));
@@ -52,6 +52,20 @@ public class FileAccessService {
             throw notFound();
         }
         return f;
+    }
+
+    private boolean isCommentChainVisible(Comment c, Long viewerId) {
+        Comment cur = c;
+        for (int hop = 0; hop < 3 && cur != null; hop++) {
+            if (cur.getStatus() != CommentStatus.VISIBLE
+                    || !socialGuard.isActive(cur.getAuthorId())
+                    || (!cur.isAnonymous() && socialGuard.isBlocked(viewerId, cur.getAuthorId()))) {
+                return false;
+            }
+            if (cur.getParentId() == null) return true;
+            cur = commentRepository.findById(cur.getParentId()).orElse(null);
+        }
+        return false;
     }
 
     private AppException notFound() {

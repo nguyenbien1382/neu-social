@@ -72,10 +72,11 @@ export default function ChatWindow({ conversationId }) {
   const myNewest = items.find((m) => m.mine && !m.recalled && !m.hiddenByAdmin);
 
   // Opening the conversation, or receiving a message while it is open, marks it as read
+  const loaded = Boolean(conversation);
   useEffect(() => {
-    if (newestId) markRead.mutate(conversationId);
+    if (loaded && newestId) markRead.mutate(conversationId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationId, newestId]);
+  }, [conversationId, loaded, newestId]);
 
   if (isError) {
     return (
@@ -96,10 +97,12 @@ export default function ChatWindow({ conversationId }) {
 
   const submit = (body) => {
     setError('');
+    const wasPending = showRequestBanner;
     send.mutate({ ...body, replyToId: replyingTo?.id ?? null }, {
       onSuccess: () => {
         if (body.type === 'TEXT') setText('');
         setReplyingTo(null);
+        if (wasPending) navigate(`/messages/${conversationId}`, { replace: true });
       },
       onError: (e) => setError(messageOf(e, 'Không gửi được tin nhắn')),
     });
@@ -157,7 +160,10 @@ export default function ChatWindow({ conversationId }) {
 
   const answerRequest = (accept) =>
     request.mutate(accept, {
-      onSuccess: () => { if (!accept) navigate('/messages?box=requests'); },
+      onSuccess: () => {
+        if (accept) navigate(`/messages/${conversationId}`, { replace: true });
+        else navigate('/messages?box=requests');
+      },
       onError: (e) => setError(messageOf(e, 'Không xử lý được tin nhắn chờ')),
     });
 
@@ -202,7 +208,7 @@ export default function ChatWindow({ conversationId }) {
         </IconButton>
         <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
           {!isGroup && conversation.otherUser && (
-            <MenuItem onClick={() => navigate(`/users/${conversation.otherUser.id}`)}>Xem trang cá nhân</MenuItem>
+            <MenuItem onClick={() => { setMenuAnchor(null); navigate(`/users/${conversation.otherUser.id}`); }}>Xem trang cá nhân</MenuItem>
           )}
           <MenuItem onClick={() => { setMenuAnchor(null); action.mutate({ action: 'mute', muted: !conversation.muted }); }}>
             {conversation.muted ? 'Bật thông báo' : 'Tắt thông báo'}
@@ -292,7 +298,7 @@ export default function ChatWindow({ conversationId }) {
           <MessageBubble key={m.id} message={m} conversationId={conversationId}
                          showSender={isGroup && items[i + 1]?.sender.id !== m.sender.id}
                          seen={m.id === myNewest?.id ? seenState(m, reads, isGroup) : null}
-                         onReply={(msg) => { cancelEdit(); setReplyingTo(msg); }}
+                         onReply={(msg) => { if (editing) cancelEdit(); setReplyingTo(msg); }}
                          onForward={setForwarding} onEdit={startEdit} touch={touch} />
         ))}
         {messages.hasNextPage && (
@@ -334,7 +340,7 @@ export default function ChatWindow({ conversationId }) {
         <TextField
           fullWidth multiline maxRows={4} size="small" inputRef={textInput}
           placeholder={editing ? 'Sửa tin nhắn...' : 'Nhập tin nhắn...'}
-          slotProps={{ htmlInput: { 'aria-label': editing ? 'Sửa tin nhắn' : 'Nhập tin nhắn', enterKeyHint: 'send' } }}
+          slotProps={{ htmlInput: { maxLength: 5000, 'aria-label': editing ? 'Sửa tin nhắn' : 'Nhập tin nhắn', enterKeyHint: 'send' } }}
           sx={{ '& .MuiOutlinedInput-root': { borderRadius: 5 } }}
           value={text}
           onChange={(e) => {

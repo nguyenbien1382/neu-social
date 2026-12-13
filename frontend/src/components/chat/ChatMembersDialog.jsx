@@ -13,6 +13,7 @@ import PickRow from '../ui/PickRow';
 import ChatAvatar from './ChatAvatar';
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+const MAX_IMAGE = 5 * 1024 * 1024;
 
 const personAvatar = (user) => (
   <Avatar src={user.avatarUrl || undefined} sx={{ width: 38, height: 38 }}>{user.fullName?.[0]}</Avatar>
@@ -37,6 +38,7 @@ export default function ChatMembersDialog({ open, onClose, conversation }) {
   const [memberError, setMemberError] = useState('');
 
   const handleClose = () => {
+    if (avatarBusy || action.isPending) return;
     setAvatarError('');
     setMemberError('');
     onClose();
@@ -51,7 +53,12 @@ export default function ChatMembersDialog({ open, onClose, conversation }) {
     setAvatarError('');
     setAvatarBusy(true);
     try {
-      const uploaded = await fileApi.upload(await shrinkImage(file, 512));
+      const small = await shrinkImage(file, 512);
+      if (small.size > MAX_IMAGE) {
+        setAvatarError('Ảnh tối đa 5 MB');
+        return;
+      }
+      const uploaded = await fileApi.upload(small);
       await action.mutateAsync({ action: 'changeAvatar', avatarFileId: uploaded.id });
     } catch (err) {
       setAvatarError(getErrorMessage(err));
@@ -59,9 +66,11 @@ export default function ChatMembersDialog({ open, onClose, conversation }) {
       setAvatarBusy(false);
     }
   };
-  const removeAvatar = () =>
+  const removeAvatar = () => {
+    setAvatarError('');
     action.mutate({ action: 'changeAvatar', avatarFileId: null },
                   { onError: (err) => setAvatarError(getErrorMessage(err)) });
+  };
 
   const memberIds = new Set(members.map((m) => m.user.id));
   const candidates = friends.filter((f) => !memberIds.has(f.id));
@@ -80,7 +89,7 @@ export default function ChatMembersDialog({ open, onClose, conversation }) {
                 <Button size="small" variant="outlined" component="label" disabled={avatarBusy}
                         startIcon={<Camera size={15} />}>
                   {avatarBusy ? 'Đang tải...' : 'Đổi ảnh nhóm'}
-                  <input hidden type="file" accept={IMAGE_TYPES.join(',')} onChange={pickAvatar} />
+                  <input hidden type="file" accept={IMAGE_TYPES.join(',')} disabled={avatarBusy} onChange={pickAvatar} />
                 </Button>
                 {conversation.avatarUrl && (
                   <Button size="small" disabled={avatarBusy || action.isPending} onClick={removeAvatar}>
@@ -96,9 +105,9 @@ export default function ChatMembersDialog({ open, onClose, conversation }) {
         <SectionTitle>Trong nhóm</SectionTitle>
         {members.map((m) => (
           <PickRow key={m.user.id} avatar={personAvatar(m.user)}
-                   primary={m.user.id === user.id ? `${m.user.fullName} (bạn)` : m.user.fullName}
+                   primary={m.user.id === user?.id ? `${m.user.fullName} (bạn)` : m.user.fullName}
                    secondary={m.role === 'ADMIN' ? 'Quản trị viên' : null}
-                   action={isAdmin && m.user.id !== user.id && (
+                   action={isAdmin && m.user.id !== user?.id && (
                      <Button size="small" color="error" disabled={action.isPending}
                              onClick={() => {
                                setMemberError('');
@@ -140,7 +149,7 @@ export default function ChatMembersDialog({ open, onClose, conversation }) {
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={handleClose}>Đóng</Button>
+        <Button onClick={handleClose} disabled={avatarBusy || action.isPending}>Đóng</Button>
       </DialogActions>
     </Dialog>
   );

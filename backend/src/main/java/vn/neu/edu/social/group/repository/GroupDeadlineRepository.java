@@ -13,8 +13,8 @@ import java.util.List;
 
 public interface GroupDeadlineRepository extends JpaRepository<GroupDeadline, Long> {
 
-    /** A group's upcoming deadlines due after :from, soonest first (capped to 50). */
-    List<GroupDeadline> findTop50ByGroupIdAndDueAtAfterOrderByDueAtAsc(Long groupId, LocalDateTime from);
+    /** A group's upcoming deadlines due at or after :from, soonest first (capped to 50). */
+    List<GroupDeadline> findTop50ByGroupIdAndDueAtGreaterThanEqualOrderByDueAtAsc(Long groupId, LocalDateTime from);
 
     /** Deadlines already past, most recent first (the "Đã qua" list). */
     List<GroupDeadline> findTop20ByGroupIdAndDueAtBeforeOrderByDueAtDesc(Long groupId, LocalDateTime before);

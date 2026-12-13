@@ -13,6 +13,7 @@ import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +45,7 @@ import java.util.Map;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 @Transactional(readOnly = true)
 public class AdminStatisticsExportService {
 
@@ -116,11 +118,8 @@ public class AdminStatisticsExportService {
                     UserStatisticsResponse users = statistics.users(from, to, majorId);
                     CourseStatisticsResponse courses = statistics.courses();
                     ViolationStatisticsResponse violations = statistics.violations(from, to);
-                    String rangeLine = formatRange(users.from(), users.to());
-                    if (users.majorName() != null) {
-                        rangeLine += "    |    Chuyên ngành: " + users.majorName();
-                    }
-                    addTitleBlock(doc, fonts, "BÁO CÁO THỐNG KÊ TỔNG HỢP HỆ THỐNG NEU SOCIAL", rangeLine);
+                    addTitleBlock(doc, fonts, "BÁO CÁO THỐNG KÊ TỔNG HỢP HỆ THỐNG NEU SOCIAL",
+                            "Ngày lập báo cáo: " + today.format(DATE_FMT));
                     addUsersContent(doc, fonts, users, true);
                     doc.newPage();
                     addCoursesContent(doc, fonts, courses, true);
@@ -220,6 +219,8 @@ public class AdminStatisticsExportService {
             throws DocumentException {
         if (combined) {
             addSectionHeading(doc, f, "I. THỐNG KÊ NGƯỜI DÙNG");
+            String majorText = data.majorName() != null ? data.majorName() : "Tất cả chuyên ngành";
+            addSectionMeta(doc, f, formatRange(data.from(), data.to()) + "    |    Chuyên ngành: " + majorText);
         }
         addSubHeading(doc, f, "1. Tổng quan tài khoản");
 
@@ -260,6 +261,7 @@ public class AdminStatisticsExportService {
             throws DocumentException {
         if (combined) {
             addSectionHeading(doc, f, "II. THỐNG KÊ BÀI VIẾT & TÀI LIỆU THEO HỌC PHẦN");
+            addSectionMeta(doc, f, "Phạm vi: Toàn bộ học phần trong hệ thống");
         }
         PdfPTable tbl = newTable(new float[]{6f, 12f, 40f, 10f, 11f, 9f, 12f});
         addHeaderCells(tbl, f, "STT", "Mã học phần", "Tên học phần",
@@ -295,6 +297,7 @@ public class AdminStatisticsExportService {
             throws DocumentException {
         if (combined) {
             addSectionHeading(doc, f, "III. THỐNG KÊ TÌNH HÌNH XỬ LÝ VI PHẠM");
+            addSectionMeta(doc, f, formatRange(data.from(), data.to()));
         }
         long total = data.total();
 
@@ -350,6 +353,12 @@ public class AdminStatisticsExportService {
     private void addSectionHeading(Document doc, PdfFonts f, String text) throws DocumentException {
         Paragraph p = new Paragraph(text, f.sectionBold);
         p.setSpacingBefore(6f);
+        p.setSpacingAfter(2f);
+        doc.add(p);
+    }
+
+    private void addSectionMeta(Document doc, PdfFonts f, String text) throws DocumentException {
+        Paragraph p = new Paragraph(text, f.italic);
         p.setSpacingAfter(4f);
         doc.add(p);
     }
@@ -490,15 +499,15 @@ public class AdminStatisticsExportService {
                             Font body, Font bold, Font italic) {}
 
     private static PdfFonts loadFonts() throws IOException, DocumentException {
-        BaseFont regular = loadBaseFont(
+        BaseFont regular = loadBaseFont(BaseFont.TIMES_ROMAN,
                 "C:/Windows/Fonts/times.ttf",
                 "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf");
-        BaseFont bold = loadBaseFont(
+        BaseFont bold = loadBaseFont(BaseFont.TIMES_BOLD,
                 "C:/Windows/Fonts/timesbd.ttf",
                 "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf");
-        BaseFont italic = loadBaseFont(
+        BaseFont italic = loadBaseFont(BaseFont.TIMES_ITALIC,
                 "C:/Windows/Fonts/timesi.ttf",
                 "/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Italic.ttf");
@@ -514,12 +523,13 @@ public class AdminStatisticsExportService {
         );
     }
 
-    private static BaseFont loadBaseFont(String... candidates) throws IOException, DocumentException {
+    private static BaseFont loadBaseFont(String fallbackName, String... candidates) throws IOException, DocumentException {
         for (String path : candidates) {
             if (Files.isRegularFile(Path.of(path))) {
                 return BaseFont.createFont(path, BaseFont.IDENTITY_H, BaseFont.EMBEDDED);
             }
         }
-        return BaseFont.createFont(BaseFont.TIMES_ROMAN, BaseFont.CP1252, BaseFont.NOT_EMBEDDED);
+        log.warn("No Unicode TrueType serif font found on host; falling back to built-in {} (Vietnamese diacritics may be lost). Install fonts-liberation or fonts-dejavu-core.", fallbackName);
+        return BaseFont.createFont(fallbackName, BaseFont.CP1252, BaseFont.NOT_EMBEDDED);
     }
 }

@@ -18,6 +18,10 @@ public interface BlockRepository extends JpaRepository<Block, BlockId> {
            nativeQuery = true)
     int insertIgnore(@Param("blockerId") Long blockerId, @Param("blockedId") Long blockedId);
 
+    @Modifying
+    @Query("delete from Block b where b.id = :id")
+    int deleteIfExists(@Param("id") BlockId id);
+
     @Query("""
            select count(b) > 0 from Block b
            where (b.id.blockerId = :a and b.id.blockedId = :b)

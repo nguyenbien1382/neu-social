@@ -43,9 +43,10 @@ export default function SettingsPage() {
 const EMPTY = { currentPassword: '', newPassword: '', confirm: '' };
 
 function PasswordSection() {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState('');
-  const [done, setDone] = useState(false);
   const change = useMutation({ mutationFn: authApi.changePassword });
 
   const set = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
@@ -53,12 +54,15 @@ function PasswordSection() {
   const submit = (e) => {
     e.preventDefault();
     setError('');
-    setDone(false);
     if (form.newPassword.length < 8 || form.newPassword.length > 72) return setError('Mật khẩu mới phải có từ 8 đến 72 ký tự');
     if (form.newPassword !== form.confirm) return setError('Mật khẩu xác nhận không khớp');
     if (form.newPassword === form.currentPassword) return setError('Mật khẩu mới phải khác mật khẩu hiện tại');
     change.mutate({ currentPassword: form.currentPassword, newPassword: form.newPassword }, {
-      onSuccess: () => { setDone(true); setForm(EMPTY); },
+      onSuccess: () => {
+        // Changing the password revokes all existing tokens on the server, so sign out cleanly
+        logout();
+        navigate('/login', { replace: true, state: { message: 'Đổi mật khẩu thành công, vui lòng đăng nhập lại.' } });
+      },
       onError: (err) => setError(getErrorMessage(err)),
     });
     return undefined;
@@ -67,7 +71,9 @@ function PasswordSection() {
   return (
     <Box component="form" onSubmit={submit} sx={{ maxWidth: 420 }}>
       <Typography variant="subtitle1" component="h2">Đổi mật khẩu</Typography>
-      {done && <Alert severity="success" sx={{ mt: 1.5 }}>Đã đổi mật khẩu.</Alert>}
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+        Sau khi đổi mật khẩu, bạn sẽ cần đăng nhập lại trên tất cả thiết bị.
+      </Typography>
       {error && <Alert severity="error" sx={{ mt: 1.5 }}>{error}</Alert>}
       <PasswordField name="currentPassword" label="Mật khẩu hiện tại" autoComplete="current-password"
                      fullWidth margin="normal" required value={form.currentPassword} onChange={set}

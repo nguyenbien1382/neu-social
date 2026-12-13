@@ -21,6 +21,7 @@ export function useToggleLike() {
     onSuccess: (res, { post }) => {
       // Take the server's count, unless the user has clicked again in the meantime
       patchPost(queryClient, post.id, (p) => (p.likedByMe === res.liked ? { likeCount: res.likeCount } : {}));
+      queryClient.invalidateQueries({ queryKey: ['likers', post.id] });
       markStale(queryClient, 'liked');
     },
     onError: (_, { post }) => {
@@ -89,6 +90,8 @@ export function useCommentMutations(postId) {
     onSuccess: () => {
       refresh();
       patchPost(queryClient, postId, (p) => ({ commentCount: p.commentCount + 1 }));
+      // A question with its first comment leaves the "Chưa có ai trả lời" tab next time it opens
+      queryClient.invalidateQueries({ queryKey: ['questions'], refetchType: 'none' });
     },
   });
 

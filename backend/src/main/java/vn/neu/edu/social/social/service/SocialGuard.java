@@ -3,6 +3,7 @@ package vn.neu.edu.social.social.service;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import vn.neu.edu.social.auth.entity.AccountRole;
 import vn.neu.edu.social.auth.entity.AccountStatus;
 import vn.neu.edu.social.auth.repository.AccountRepository;
 import vn.neu.edu.social.common.AppException;
@@ -49,16 +50,17 @@ public class SocialGuard {
     }
 
     /**
-     * Checks that "me" may interact with target: not myself, target exists and is ACTIVE,
-     * and no block in either direction.
+     * Checks that "me" may interact with target: not myself, target exists, is an ACTIVE USER
+     * (never an ADMIN), and no block in either direction.
      */
     public void requireReachable(Long me, Long targetId) {
         if (me.equals(targetId)) {
             throw new AppException(HttpStatus.BAD_REQUEST, "Không thể thực hiện thao tác này với chính mình");
         }
-        // old: boolean active = accountRepository.findById(targetId).map(a -> a.getStatus() == AccountStatus.ACTIVE).orElse(false);
-        boolean active = isActive(targetId);
-        if (!active || hasBlocked(targetId, me)) {
+        boolean reachableUser = accountRepository.findById(targetId)
+                .map(a -> a.getStatus() == AccountStatus.ACTIVE && a.getRole() == AccountRole.USER)
+                .orElse(false);
+        if (!reachableUser || hasBlocked(targetId, me)) {
             throw new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng");
         }
         if (hasBlocked(me, targetId)) {

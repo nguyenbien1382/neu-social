@@ -8,6 +8,7 @@ import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.ApiResponse;
 import vn.neu.edu.social.common.CursorPage;
 import vn.neu.edu.social.common.PageResponse;
+import vn.neu.edu.social.common.Paging;
 import vn.neu.edu.social.group.dto.GroupDocumentItem;
 import vn.neu.edu.social.group.dto.GroupRequest;
 import vn.neu.edu.social.group.dto.GroupResponse;
@@ -48,7 +49,7 @@ public class GroupController {
                                                              @RequestParam(required = false) Short cohort,
                                                              @RequestParam(defaultValue = "0") int page,
                                                              @RequestParam(defaultValue = "12") int size) {
-        return ApiResponse.ok(groupService.discover(user, q, courseId, majorId, cohort, Math.max(0, page), cap(size)));
+        return ApiResponse.ok(groupService.discover(user, q, courseId, majorId, cohort, Paging.page(page), cap(size)));
     }
 
     @GetMapping("/mine")
@@ -56,7 +57,7 @@ public class GroupController {
                                                          @RequestParam(defaultValue = "JOINED") MemberStatus status,
                                                          @RequestParam(defaultValue = "0") int page,
                                                          @RequestParam(defaultValue = "12") int size) {
-        return ApiResponse.ok(groupService.mine(user, status, Math.max(0, page), Math.max(1, Math.min(size, 100))));
+        return ApiResponse.ok(groupService.mine(user, status, Paging.page(page), Paging.size(size, 100)));
     }
 
     /** Groups to join: by followed courses, my major and cohort, and where my friends are. */
@@ -70,7 +71,7 @@ public class GroupController {
     public ApiResponse<PageResponse<GroupInviteItem>> invites(@AuthenticationPrincipal AuthUser user,
                                                               @RequestParam(defaultValue = "0") int page,
                                                               @RequestParam(defaultValue = "12") int size) {
-        return ApiResponse.ok(membershipService.myInvites(user, Math.max(0, page), cap(size)));
+        return ApiResponse.ok(membershipService.myInvites(user, Paging.page(page), cap(size)));
     }
 
     /** My coming deadlines in every group I joined (next 30 days). */
@@ -139,8 +140,8 @@ public class GroupController {
                                                                   @PathVariable Long id,
                                                                   @RequestParam(defaultValue = "0") int page,
                                                                   @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(groupService.documents(user, id, Math.max(0, page), cap(size)));
+        return ApiResponse.ok(groupService.documents(user, id, Paging.page(page), cap(size)));
     }
 
-    private int cap(int size) { return Math.max(1, Math.min(size, 50)); }
+    private int cap(int size) { return Paging.size(size, 50); }
 }

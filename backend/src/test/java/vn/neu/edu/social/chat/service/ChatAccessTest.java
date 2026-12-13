@@ -12,8 +12,10 @@ import vn.neu.edu.social.chat.entity.ConversationMemberId;
 import vn.neu.edu.social.chat.entity.ConversationRole;
 import vn.neu.edu.social.chat.entity.ConversationType;
 import vn.neu.edu.social.chat.entity.Message;
+import vn.neu.edu.social.chat.entity.MessageHiddenId;
 import vn.neu.edu.social.chat.repository.ConversationMemberRepository;
 import vn.neu.edu.social.chat.repository.ConversationRepository;
+import vn.neu.edu.social.chat.repository.MessageHiddenRepository;
 import vn.neu.edu.social.chat.repository.MessageRepository;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.social.service.SocialGuard;
@@ -39,6 +41,7 @@ class ChatAccessTest {
     @Mock ConversationMemberRepository memberRepository;
     @Mock ConversationRepository conversationRepository;
     @Mock MessageRepository messageRepository;
+    @Mock MessageHiddenRepository hiddenRepository;
     @Mock SocialGuard socialGuard;
     @InjectMocks ChatAccess chatAccess;
 
@@ -94,5 +97,15 @@ class ChatAccessTest {
                 () -> chatAccess.requireNotBlockedInDirect(CONVERSATION, ME));
 
         assertEquals(HttpStatus.FORBIDDEN, e.getStatus());
+    }
+
+    @Test
+    void requireMessage_whenHiddenForMe_isNotFound() {
+        setUp(ConversationType.DIRECT, JOINED);
+        when(hiddenRepository.existsById(new MessageHiddenId(MESSAGE, ME))).thenReturn(true);
+
+        AppException e = assertThrows(AppException.class, () -> chatAccess.requireMessage(MESSAGE, ME));
+
+        assertEquals(HttpStatus.NOT_FOUND, e.getStatus());
     }
 }

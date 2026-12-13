@@ -43,10 +43,10 @@ public interface SuggestionRepository extends Repository<Follow, FollowId> {
                           AND NOT EXISTS (SELECT 1 FROM blocks b2
                                           WHERE (b2.blocker_id = f2.sender_id AND b2.blocked_id = f2.receiver_id)
                                              OR (b2.blocker_id = f2.receiver_id AND b2.blocked_id = f2.sender_id))) AS mutual,
-                       (me.class_name IS NOT NULL AND p.class_name = me.class_name
+                       (p.visibility = 'PUBLIC' AND me.class_name IS NOT NULL AND p.class_name = me.class_name
                         AND p.cohort IS NOT DISTINCT FROM me.cohort) AS same_class,
-                       (me.major_id IS NOT NULL AND p.major_id = me.major_id) AS same_major,
-                       (me.cohort IS NOT NULL AND p.cohort = me.cohort) AS same_cohort
+                       (p.visibility = 'PUBLIC' AND me.major_id IS NOT NULL AND p.major_id = me.major_id) AS same_major,
+                       (p.visibility = 'PUBLIC' AND me.cohort IS NOT NULL AND p.cohort = me.cohort) AS same_cohort
                 FROM profiles p
                 JOIN accounts a ON a.id = p.account_id AND a.status = 'ACTIVE' AND a.role = 'USER'
                 CROSS JOIN (SELECT class_name, major_id, cohort FROM profiles WHERE account_id = :me) me

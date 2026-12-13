@@ -7,6 +7,7 @@ import { CalendarClock, Plus, Trash2 } from 'lucide-react';
 import { useGroupAction, useGroupDeadlines } from '../../hooks/useGroups';
 import { getErrorMessage } from '../../utils/errors';
 import { dueDate, dueLabel, dueTone } from '../../utils/deadline';
+import { toLocalDateTime } from '../../utils/time';
 import ConfirmDialog from '../ui/ConfirmDialog';
 import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 
@@ -105,9 +106,11 @@ function DeadlineDialog({ open, onClose, action }) {
   if (!open) return null;
 
   const set = (name) => (e) => setForm((f) => ({ ...f, [name]: e.target.value }));
-  const close = () => { setForm({ title: '', description: '', dueAt: '' }); setError(''); onClose(); };
+  const resetAndClose = () => { setForm({ title: '', description: '', dueAt: '' }); setError(''); onClose(); };
+  const requestClose = () => { if (!action.isPending) resetAndClose(); };
 
   const submit = () => {
+    setError('');
     const due = new Date(form.dueAt);
     if (!(due.getTime() > Date.now())) {
       setError('Hạn nộp phải ở trong tương lai');
@@ -115,12 +118,12 @@ function DeadlineDialog({ open, onClose, action }) {
     }
     action.mutate({
       action: 'createDeadline',
-      body: { title: form.title.trim(), description: form.description.trim() || null, dueAt: due.toISOString() },
-    }, { onSuccess: close, onError: (e) => setError(getErrorMessage(e)) });
+      body: { title: form.title.trim(), description: form.description.trim() || null, dueAt: toLocalDateTime(due) },
+    }, { onSuccess: resetAndClose, onError: (e) => setError(getErrorMessage(e)) });
   };
 
   return (
-    <Dialog open onClose={close} fullWidth maxWidth="xs">
+    <Dialog open onClose={requestClose} fullWidth maxWidth="xs">
       <DialogTitle>Thêm hạn nộp</DialogTitle>
       <DialogContent>
         {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
@@ -133,7 +136,7 @@ function DeadlineDialog({ open, onClose, action }) {
         <Typography variant="caption" color="text.secondary">Mọi thành viên trong nhóm sẽ nhận được thông báo.</Typography>
       </DialogContent>
       <DialogActions>
-        <Button onClick={close}>Hủy</Button>
+        <Button onClick={requestClose} disabled={action.isPending}>Hủy</Button>
         <Button variant="contained" disabled={!form.title.trim() || !form.dueAt || action.isPending} onClick={submit}>
           Thêm
         </Button>

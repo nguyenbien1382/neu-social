@@ -54,6 +54,10 @@ export default function RegisterPage() {
     setError('');
 
     // Same rules as the backend, checked here so the student sees them before sending
+    if (!form.fullName.trim()) {
+      setError('Họ và tên không được để trống');
+      return;
+    }
     const code = form.studentCode.trim();
     if (code && !/^\d{8}$/.test(code)) {
       setError('Mã sinh viên gồm đúng 8 chữ số');
@@ -103,11 +107,11 @@ export default function RegisterPage() {
         <Box component="form" onSubmit={handleSubmit}>
           <TextField name="email" label="Email" type="email" autoComplete="username" fullWidth margin="normal"
                      value={form.email} onChange={handleChange} required
-                     slotProps={{ htmlInput: { spellCheck: false, enterKeyHint: 'next' } }}
+                     slotProps={{ htmlInput: { maxLength: 255, spellCheck: false, enterKeyHint: 'next' } }}
                      helperText="Dùng email trường: @st.neu.edu.vn (sinh viên) hoặc @neu.edu.vn (giảng viên, cán bộ)" />
           <TextField name="fullName" label="Họ và tên" autoComplete="name" fullWidth margin="normal"
                      value={form.fullName} onChange={handleChange} required
-                     slotProps={{ htmlInput: { enterKeyHint: 'next' } }} />
+                     slotProps={{ htmlInput: { maxLength: 100, enterKeyHint: 'next' } }} />
           <TextField name="studentCode" label="Mã sinh viên" fullWidth margin="normal"
                      value={form.studentCode} onChange={handleChange} required={isStudentEmail(form.email)}
                      slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 8, spellCheck: false, enterKeyHint: 'next' } }}

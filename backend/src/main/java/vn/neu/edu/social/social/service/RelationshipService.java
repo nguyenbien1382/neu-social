@@ -4,8 +4,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.neu.edu.social.auth.entity.Account;
+import vn.neu.edu.social.auth.entity.AccountRole;
 import vn.neu.edu.social.auth.entity.AccountStatus;
 import vn.neu.edu.social.auth.repository.AccountRepository;
+import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.social.dto.RelationshipResponse;
 import vn.neu.edu.social.social.dto.RelationshipStatus;
@@ -24,11 +27,14 @@ public class RelationshipService {
     private final SocialGuard socialGuard;
 
     @Transactional(readOnly = true)
-    public RelationshipResponse get(Long me, Long targetId) {
+    public RelationshipResponse get(AuthUser viewer, Long targetId) {
+        Long me = viewer.id();
         boolean self = me.equals(targetId);
-        boolean active = accountRepository.findById(targetId)
-                .map(a -> a.getStatus() == AccountStatus.ACTIVE).orElse(false);
-        if (!self && (!active || socialGuard.hasBlocked(targetId, me))) {
+        boolean admin = viewer.role() == AccountRole.ADMIN;
+        Account target = accountRepository.findById(targetId)
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng"));
+        boolean active = target.getStatus() == AccountStatus.ACTIVE;
+        if (!self && !admin && (!active || socialGuard.hasBlocked(targetId, me))) {
             throw new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng");
         }
 
@@ -42,6 +48,10 @@ public class RelationshipService {
         }
         if (socialGuard.hasBlocked(me, targetId)) {
             return new RelationshipResponse(RelationshipStatus.BLOCKED, false, false,
+                    friendCount, followerCount, followingCount, 0);
+        }
+        if (!active || socialGuard.hasBlocked(targetId, me)) {
+            return new RelationshipResponse(RelationshipStatus.NONE, false, false,
                     friendCount, followerCount, followingCount, 0);
         }
         long mutual = friendshipRepository.countMutualFriends(me, targetId);

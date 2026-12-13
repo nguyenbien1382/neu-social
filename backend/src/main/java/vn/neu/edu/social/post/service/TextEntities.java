@@ -1,5 +1,6 @@
 package vn.neu.edu.social.post.service;
 
+import java.text.Normalizer;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -19,10 +20,11 @@ public final class TextEntities {
     private TextEntities() {}
 
     public static final Pattern MENTION = Pattern.compile("@\\[([^\\[\\]\\n]{1,100})\\]\\((\\d{1,18})\\)");
-    public static final Pattern HASHTAG = Pattern.compile("(?<![\\p{L}\\p{N}_#&/])#([\\p{L}\\p{N}_]{1,100})");
+    public static final Pattern HASHTAG = Pattern.compile("(?<![\\p{L}\\p{N}_#&/])#([\\p{L}\\p{N}_]+)(?![\\p{L}\\p{N}_])");
 
     private static final int MAX_MENTIONS = 20;
     private static final int MAX_HASHTAGS = 20;
+    private static final int MAX_TAG_LENGTH = 100;
 
     /** Ids of the people mentioned, in order, at most 20. */
     public static Set<Long> mentionedIds(String text) {
@@ -36,17 +38,21 @@ public final class TextEntities {
     }
 
     /**
-     * Distinct hashtags, lower-cased, at most 20. Digits-only tags (#1, #2024) are skipped:
+     * Distinct hashtags, NFC-normalized and lower-cased, at most 20 (each at most 100 chars after
+     * lowercasing to fit post_hashtags.tag VARCHAR(100)). Digits-only tags (#1, #2024) are skipped:
      * they are usually numbering, not topics. Mention markup is removed first so "(12)" is never read.
      */
     public static Set<String> hashtags(String text) {
         Set<String> tags = new LinkedHashSet<>();
         if (text == null) return tags;
-        Matcher m = HASHTAG.matcher(MENTION.matcher(text).replaceAll(" "));
+        String normalized = Normalizer.normalize(MENTION.matcher(text).replaceAll(" "), Normalizer.Form.NFC);
+        Matcher m = HASHTAG.matcher(normalized);
         while (m.find() && tags.size() < MAX_HASHTAGS) {
             String tag = m.group(1);
             if (tag.chars().allMatch(Character::isDigit)) continue;
-            tags.add(tag.toLowerCase(Locale.ROOT));
+            String lower = tag.toLowerCase(Locale.ROOT);
+            if (lower.length() > MAX_TAG_LENGTH) continue;
+            tags.add(lower);
         }
         return tags;
     }
@@ -57,12 +63,13 @@ public final class TextEntities {
         return MENTION.matcher(text).replaceAll(r -> Matcher.quoteReplacement("@" + r.group(1)));
     }
 
-    /** A hashtag as typed in a URL or search box: without '#', lower-cased; null if it is not a valid tag. */
+    /** A hashtag as typed in a URL or search box: without '#', NFC-normalized and lower-cased; null if invalid. */
     public static String normalizeTag(String raw) {
         if (raw == null) return null;
-        String tag = raw.trim();
+        String tag = Normalizer.normalize(raw.trim(), Normalizer.Form.NFC);
         if (tag.startsWith("#")) tag = tag.substring(1);
-        if (!tag.matches("[\\p{L}\\p{N}_]{1,100}")) return null;
-        return tag.toLowerCase(Locale.ROOT);
+        if (!tag.matches("[\\p{L}\\p{N}_]+")) return null;
+        String lower = tag.toLowerCase(Locale.ROOT);
+        return lower.length() <= MAX_TAG_LENGTH ? lower : null;
     }
 }

@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import vn.neu.edu.social.auth.entity.*;
@@ -33,12 +34,13 @@ public class VerificationService {
     @Value("${app.verification.code-minutes}")
     private int codeMinutes;
 
+    @Transactional
     public void createAndSend(Account account, VerificationType type) {
         LocalDateTime now = LocalDateTime.now();
         // Prevent email bombing while keeping forgot-password / resend responses uniform
+        // (checks latest code regardless of status so exhausting attempts cannot bypass cooldown)
         boolean inCooldown = codeRepository
-                .findFirstByAccountIdAndTypeAndStatusOrderByCreatedAtDesc(
-                        account.getId(), type, VerificationStatus.UNUSED)
+                .findFirstByAccountIdAndTypeOrderByCreatedAtDesc(account.getId(), type)
                 .filter(c -> c.getCreatedAt() != null
                         && c.getCreatedAt().isAfter(now.minusSeconds(RESEND_COOLDOWN_SECONDS)))
                 .isPresent();
@@ -84,18 +86,23 @@ public class VerificationService {
         }
     }
 
+    @Transactional
     public void verify(Account account, VerificationType type, String code) {
         VerificationCode vc = codeRepository
                 .findFirstByAccountIdAndTypeAndStatusOrderByCreatedAtDesc(
                         account.getId(), type, VerificationStatus.UNUSED)
                 .orElseThrow(this::invalidCode);
 
-        if (vc.getAttempts() >= MAX_ATTEMPTS || vc.getExpiresAt().isBefore(LocalDateTime.now())) {
+        LocalDateTime now = LocalDateTime.now();
+        if (vc.getAttempts() >= MAX_ATTEMPTS || vc.getExpiresAt().isBefore(now)) {
             attemptRecorder.recordFailure(vc.getId(), MAX_ATTEMPTS);
             throw invalidCode();
         }
         if (!passwordEncoder.matches(code, vc.getCodeHash())) {
             attemptRecorder.recordFailure(vc.getId(), MAX_ATTEMPTS);
+            throw invalidCode();
+        }
+        if (codeRepository.consumeIfValid(vc.getId(), MAX_ATTEMPTS, now) == 0) {
             throw invalidCode();
         }
         vc.setStatus(VerificationStatus.USED);

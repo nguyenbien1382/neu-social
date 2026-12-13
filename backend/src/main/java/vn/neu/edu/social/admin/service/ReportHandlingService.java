@@ -46,10 +46,13 @@ public class ReportHandlingService {
     /** If any measure fails, the exception rolls back the whole transaction: a report is never half handled. */
     @Transactional
     public void handle(AuthUser admin, Long reportId, HandleReportRequest req) {
-        Report report = reportRepository.findById(reportId)
+        // Load only (targetType, targetId) before locking so the Report entity is not cached stale in L1
+        ReportRepository.TargetRef ref = reportRepository.findTargetRefById(reportId)
                 .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Báo cáo không tồn tại"));
         // Serialize concurrent admins handling reports for the same target
-        reportRepository.lockTarget(report.getTargetType().name(), report.getTargetId());
+        reportRepository.lockTarget(ref.getTargetType().name(), ref.getTargetId());
+        Report report = reportRepository.findById(reportId)
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Báo cáo không tồn tại"));
         if (report.getStatus() != ReportStatus.PENDING) {
             throw new AppException(HttpStatus.CONFLICT, "Báo cáo này đã được xử lý");
         }
@@ -108,6 +111,9 @@ public class ReportHandlingService {
         // Close this report and every other pending report on the same target (decision 2)
         List<Report> pending = reportRepository.findByTargetTypeAndTargetIdAndStatus(
                 report.getTargetType(), report.getTargetId(), ReportStatus.PENDING);
+        if (pending.isEmpty()) {
+            throw new AppException(HttpStatus.CONFLICT, "Báo cáo này đã được xử lý");
+        }
         Optional<Pointer> targetLink = liveTargetPointer(report.getTargetType(), report.getTargetId());
         for (Report r : pending) {
             close(r, admin, ReportStatus.RESOLVED, note);
@@ -135,7 +141,7 @@ public class ReportHandlingService {
      */
     private Optional<Pointer> liveTargetPointer(ReportTargetType type, Long targetId) {
         return resolver.resolve(type, targetId)
-                .filter(t -> t.linkId() != null && ("VISIBLE".equals(t.state()) || "ACTIVE".equals(t.state())))
+                .filter(resolver::isDirectlyOpenable)
                 .flatMap(t -> switch (t.type()) {
                     case POST, COMMENT -> Optional.of(new Pointer("POST", t.linkId()));
                     case GROUP -> Optional.of(new Pointer("GROUP", t.linkId()));

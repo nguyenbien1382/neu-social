@@ -12,12 +12,12 @@ const preloadComposer = () => import('./PostComposerDialog');
 export default function ComposerTrigger({ groupId }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
-  const firstName = user.fullName?.trim().split(' ').pop();
+  const firstName = user?.fullName?.trim().split(' ').pop();
 
   return (
     <Paper sx={{ p: { xs: 1.5, sm: 2 } }} onPointerEnter={preloadComposer} onFocus={preloadComposer}>
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-        <Avatar src={user.avatarUrl ?? undefined} sx={{ width: 42, height: 42 }}>{user.fullName?.[0]}</Avatar>
+        <Avatar src={user?.avatarUrl ?? undefined} sx={{ width: 42, height: 42 }}>{user?.fullName?.[0]}</Avatar>
         {/* Looks like an input, behaves like a button (reachable and openable from the keyboard) */}
         <ButtonBase onClick={() => setOpen(true)} aria-label="Tạo bài viết"
                     sx={{ flex: 1, minWidth: 0, justifyContent: 'flex-start', height: 44, px: 2,
@@ -26,7 +26,7 @@ export default function ComposerTrigger({ groupId }) {
                           transition: 'background-color 160ms, border-color 160ms',
                           '&:hover': { bgcolor: 'surface.sage', borderColor: 'transparent' } }}>
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {firstName}, bạn đang nghĩ gì?
+            {firstName ? `${firstName}, bạn đang nghĩ gì?` : 'Bạn đang nghĩ gì?'}
           </span>
         </ButtonBase>
         <Button variant="contained" startIcon={<SquarePen size={17} />} onClick={() => setOpen(true)}

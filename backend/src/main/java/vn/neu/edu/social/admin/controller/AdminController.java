@@ -24,6 +24,7 @@ import vn.neu.edu.social.auth.entity.AccountStatus;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.ApiResponse;
 import vn.neu.edu.social.common.PageResponse;
+import vn.neu.edu.social.common.Paging;
 import vn.neu.edu.social.group.entity.GroupStatus;
 import vn.neu.edu.social.post.entity.PostStatus;
 
@@ -43,7 +44,7 @@ public class AdminController {
     @GetMapping("/logs")
     public ApiResponse<PageResponse<AdminLogItem>> logs(@RequestParam(defaultValue = "0") int page,
                                                         @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(queries.logs(Math.max(page, 0), cap(size)));
+        return ApiResponse.ok(queries.logs(Paging.page(page), cap(size)));
     }
 
     // ---------- accounts ----------
@@ -53,7 +54,7 @@ public class AdminController {
                                                                 @RequestParam(required = false) AccountStatus status,
                                                                 @RequestParam(defaultValue = "0") int page,
                                                                 @RequestParam(defaultValue = "15") int size) {
-        return ApiResponse.ok(queries.accounts(q, status, Math.max(page, 0), cap(size)));
+        return ApiResponse.ok(queries.accounts(q, status, Paging.page(page), cap(size)));
     }
 
     @PostMapping("/accounts/{id}/lock")
@@ -108,7 +109,7 @@ public class AdminController {
                                                           @RequestParam(required = false) Boolean reported,
                                                           @RequestParam(defaultValue = "0") int page,
                                                           @RequestParam(defaultValue = "15") int size) {
-        return ApiResponse.ok(queries.posts(q, author, status, reported, Math.max(page, 0), cap(size)));
+        return ApiResponse.ok(queries.posts(q, author, status, reported, Paging.page(page), cap(size)));
     }
 
     @PostMapping("/posts/{id}/hide")
@@ -146,7 +147,7 @@ public class AdminController {
                                                               @RequestParam(required = false) Long facultyId,
                                                               @RequestParam(defaultValue = "0") int page,
                                                               @RequestParam(defaultValue = "15") int size) {
-        return ApiResponse.ok(queries.courses(q, facultyId, Math.max(page, 0), cap(size)));
+        return ApiResponse.ok(queries.courses(q, facultyId, Paging.page(page), cap(size)));
     }
 
     // ---------- groups ----------
@@ -156,7 +157,7 @@ public class AdminController {
                                                             @RequestParam(required = false) GroupStatus status,
                                                             @RequestParam(defaultValue = "0") int page,
                                                             @RequestParam(defaultValue = "15") int size) {
-        return ApiResponse.ok(queries.groups(q, status, Math.max(page, 0), cap(size)));
+        return ApiResponse.ok(queries.groups(q, status, Paging.page(page), cap(size)));
     }
 
     @PostMapping("/groups/{id}/lock")
@@ -174,6 +175,6 @@ public class AdminController {
     }
 
     private int cap(int size) {
-        return Math.max(1, Math.min(size, 50));
+        return Paging.size(size, 50);
     }
 }

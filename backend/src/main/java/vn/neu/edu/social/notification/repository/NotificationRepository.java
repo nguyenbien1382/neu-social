@@ -42,6 +42,17 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     List<Notification> findByRecipientIdAndTypeAndTargetTypeAndTargetId(
             Long recipientId, NotificationType type, String targetType, Long targetId);
 
+    List<Notification> findByRecipientIdAndType(Long recipientId, NotificationType type);
+
+    @Modifying
+    @Query("""
+           delete from Notification n
+           where n.recipientId = :recipientId and n.type = :type
+             and n.targetType = :targetType and n.targetId = :targetId
+           """)
+    int deleteByRecipientAndTarget(@Param("recipientId") Long recipientId, @Param("type") NotificationType type,
+                                   @Param("targetType") String targetType, @Param("targetId") Long targetId);
+
     @Query("""
            select n from Notification n
            where n.recipientId = :recipientId
@@ -55,7 +66,9 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     @Query("""
            select n from Notification n
            where n.recipientId = :recipientId and n.id < :before
-             and (n.actorId is null or n.actorId not in :excluded)
+             and (n.actorId is null or n.actorId not in :excluded
+                  or exists (select 1 from NotificationActor na
+                             where na.id.notificationId = n.id and na.id.actorId not in :excluded))
            order by n.id desc
            """)
     List<Notification> findVisibleBefore(@Param("recipientId") Long recipientId,
@@ -66,7 +79,9 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     @Query("""
            select n from Notification n
            where n.recipientId = :recipientId
-             and (n.actorId is null or n.actorId not in :excluded)
+             and (n.actorId is null or n.actorId not in :excluded
+                  or exists (select 1 from NotificationActor na
+                             where na.id.notificationId = n.id and na.id.actorId not in :excluded))
            order by n.id desc
            """)
     List<Notification> findVisibleByIdDesc(@Param("recipientId") Long recipientId,
@@ -76,12 +91,18 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     @Query("""
            select count(n) from Notification n
            where n.recipientId = :recipientId and n.read = false
-             and (n.actorId is null or n.actorId not in :excluded)
+             and (n.actorId is null or n.actorId not in :excluded
+                  or exists (select 1 from NotificationActor na
+                             where na.id.notificationId = n.id and na.id.actorId not in :excluded))
            """)
     long countVisibleUnread(@Param("recipientId") Long recipientId,
                             @Param("excluded") Collection<Long> excluded);
 
     Optional<Notification> findByIdAndRecipientId(Long id, Long recipientId);
+
+    @Modifying
+    @Query("update Notification n set n.read = true where n.id = :id and n.recipientId = :me and n.read = false")
+    int markRead(@Param("id") Long id, @Param("me") Long me);
 
     /** Deletes the notifications of the given types that point at any of these targets. */
     @Modifying

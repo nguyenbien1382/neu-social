@@ -33,6 +33,9 @@ public class RegistrationPolicy {
     /** email is already trimmed and lower-cased; studentCode may be null. */
     public void check(String email, String studentCode) {
         int at = email.lastIndexOf('@');
+        if (at <= 0 || at == email.length() - 1) {
+            throw bad("Email không hợp lệ");
+        }
         String local = email.substring(0, at);
         String domain = email.substring(at + 1);
 

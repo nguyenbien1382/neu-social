@@ -34,6 +34,8 @@ public class FriendshipService {
     public void sendRequest(Long me, Long targetId) {
         socialGuard.requireReachable(me, targetId);
         friendshipRepository.lockPair(Math.min(me, targetId), Math.max(me, targetId));
+        // Re-verify under pair lock so a concurrent block cannot leave a pending request across a block
+        socialGuard.requireReachable(me, targetId);
 
         Optional<Friendship> existing = friendshipRepository.findBetween(me, targetId);
         if (existing.isPresent()) {
@@ -59,12 +61,14 @@ public class FriendshipService {
 
     @Transactional
     public void cancelRequest(Long me, Long targetId) {
+        friendshipRepository.lockPair(Math.min(me, targetId), Math.max(me, targetId));
         friendshipRepository.delete(pending(me, targetId));        // I am the sender
         notificationService.removeFriendRequest(targetId, me);
     }
 
     @Transactional
     public void accept(Long me, Long senderId) {
+        friendshipRepository.lockPair(Math.min(me, senderId), Math.max(me, senderId));
         Friendship f = pending(senderId, me);                      // I am the receiver
         if (!socialGuard.isActive(senderId) || socialGuard.isBlocked(me, senderId)) {
             throw new AppException(HttpStatus.NOT_FOUND, "Lời mời không tồn tại hoặc đã được xử lý");
@@ -74,12 +78,17 @@ public class FriendshipService {
 
     @Transactional
     public void reject(Long me, Long senderId) {
+        friendshipRepository.lockPair(Math.min(me, senderId), Math.max(me, senderId));
         friendshipRepository.delete(pending(senderId, me));
         notificationService.removeFriendRequest(me, senderId);
     }
 
     @Transactional
     public void unfriend(Long me, Long otherId) {
+        if (socialGuard.isBlocked(me, otherId)) {
+            throw new AppException(HttpStatus.NOT_FOUND, "Hai bạn chưa là bạn bè");
+        }
+        friendshipRepository.lockPair(Math.min(me, otherId), Math.max(me, otherId));
         if (socialGuard.isBlocked(me, otherId)) {
             throw new AppException(HttpStatus.NOT_FOUND, "Hai bạn chưa là bạn bè");
         }

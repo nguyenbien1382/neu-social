@@ -9,7 +9,7 @@ import { adminApi } from '../../api/adminApi';
 import { useAdminStats } from '../../hooks/useAdmin';
 import { useMajors } from '../../hooks/useProfile';
 import { REASON_LABEL } from '../../utils/adminLabels';
-import { getErrorMessage } from '../../utils/errors';
+import { getBlobErrorMessage } from '../../utils/errors';
 import PageHeader from '../../components/ui/PageHeader';
 import { ErrorState, LoadingState } from '../../components/ui/States';
 import { BarList, MonthlyBars, PeriodFilter, StatTiles } from '../../components/admin/StatsParts';
@@ -32,8 +32,8 @@ const MEASURE_LABEL = {
 
 // Other names the server may use for the same measures (e.g. the admin-log action names)
 const MEASURE_ALIASES = {
-  HIDE_POST: 'HIDE_CONTENT', HIDE_COMMENT: 'HIDE_CONTENT', REMOVE_CONTENT: 'HIDE_CONTENT',
-  DELETE_CONTENT: 'HIDE_CONTENT', HIDE: 'HIDE_CONTENT',
+  HIDE_POST: 'HIDE_CONTENT', HIDE_COMMENT: 'HIDE_CONTENT', HIDE_MESSAGE: 'HIDE_CONTENT',
+  REMOVE_CONTENT: 'HIDE_CONTENT', DELETE_CONTENT: 'HIDE_CONTENT', HIDE: 'HIDE_CONTENT',
   WARN: 'WARN_USER', WARNING: 'WARN_USER',
   LOCK_USER: 'LOCK_ACCOUNT', LOCK: 'LOCK_ACCOUNT', BAN: 'LOCK_ACCOUNT', BAN_USER: 'LOCK_ACCOUNT',
 };
@@ -45,17 +45,6 @@ function Loaded({ query, children }) {
   return children(query.data);
 }
 
-async function exportErrorMessage(err) {
-  const data = err?.response?.data;
-  if (data instanceof Blob && data.type?.includes('json')) {
-    try {
-      const parsed = JSON.parse(await data.text());
-      if (parsed?.message) return parsed.message;
-    } catch { /* fallback below */ }
-  }
-  return getErrorMessage(err);
-}
-
 function ExportPdfButton({ type, params = {}, disabled = false, label = 'Xuất PDF', variant = 'outlined', sx, onError }) {
   const [busy, setBusy] = useState(false);
 
@@ -65,7 +54,7 @@ function ExportPdfButton({ type, params = {}, disabled = false, label = 'Xuất 
     try {
       await adminApi.exportStats(type, params);
     } catch (err) {
-      onError?.(await exportErrorMessage(err));
+      onError?.(await getBlobErrorMessage(err));
     } finally {
       setBusy(false);
     }

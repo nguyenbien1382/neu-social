@@ -70,11 +70,9 @@ class SaveServiceTest {
 
     @Test
     void unsave_worksWithoutAccessToThePost() {
-        when(savedPostRepository.existsById(id)).thenReturn(true);
-
         assertFalse(service.unsave(me, POST_ID).saved());
 
-        verify(savedPostRepository).deleteById(id);
+        verify(savedPostRepository).deleteIfExists(id);
         verifyNoInteractions(postLookup);
     }
 }

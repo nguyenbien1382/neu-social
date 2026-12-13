@@ -22,6 +22,7 @@ import vn.neu.edu.social.chat.service.MessageService;
 import vn.neu.edu.social.common.ApiResponse;
 import vn.neu.edu.social.common.CursorPage;
 import vn.neu.edu.social.common.PageResponse;
+import vn.neu.edu.social.common.Paging;
 
 import java.util.List;
 
@@ -42,7 +43,7 @@ public class ConversationController {
                                                                 @RequestParam(defaultValue = "20") int size) {
         // Offset paging: a chat that gets a new message moves to the top, but every message also
         // pushes a realtime event that makes the client refetch the pages it has, so it stays in step
-        return ApiResponse.ok(conversationService.list(me, requests, Math.max(page, 0), Math.min(Math.max(size, 1), 50)));
+        return ApiResponse.ok(conversationService.list(me, requests, Paging.page(page), Paging.size(size, 50)));
     }
 
     @GetMapping("/unread-count")

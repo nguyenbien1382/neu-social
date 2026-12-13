@@ -19,7 +19,10 @@ function SendPostBody({ onClose, postId }) {
   const [error, setError] = useState('');
   const mountedRef = useRef(true);
 
-  useEffect(() => () => { mountedRef.current = false; }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const send = async (conversationId) => {
     setError('');

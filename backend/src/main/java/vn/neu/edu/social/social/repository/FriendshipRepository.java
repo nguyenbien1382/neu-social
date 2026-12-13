@@ -39,13 +39,19 @@ public interface FriendshipRepository extends JpaRepository<Friendship, Long> {
     @Query(value = """
            select f from Friendship f
            where f.receiverId = :receiverId and f.status = :status
+             and not exists (select 1 from Block b
+                             where (b.id.blockerId = f.senderId and b.id.blockedId = f.receiverId)
+                                or (b.id.blockerId = f.receiverId and b.id.blockedId = f.senderId))
              and exists (select 1 from Account a where a.id = f.senderId
                          and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
-           order by f.createdAt desc
+           order by f.createdAt desc, f.id desc
            """,
            countQuery = """
            select count(f) from Friendship f
            where f.receiverId = :receiverId and f.status = :status
+             and not exists (select 1 from Block b
+                             where (b.id.blockerId = f.senderId and b.id.blockedId = f.receiverId)
+                                or (b.id.blockerId = f.receiverId and b.id.blockedId = f.senderId))
              and exists (select 1 from Account a where a.id = f.senderId
                          and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
            """)
@@ -55,13 +61,19 @@ public interface FriendshipRepository extends JpaRepository<Friendship, Long> {
     @Query(value = """
            select f from Friendship f
            where f.senderId = :senderId and f.status = :status
+             and not exists (select 1 from Block b
+                             where (b.id.blockerId = f.senderId and b.id.blockedId = f.receiverId)
+                                or (b.id.blockerId = f.receiverId and b.id.blockedId = f.senderId))
              and exists (select 1 from Account a where a.id = f.receiverId
                          and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
-           order by f.createdAt desc
+           order by f.createdAt desc, f.id desc
            """,
            countQuery = """
            select count(f) from Friendship f
            where f.senderId = :senderId and f.status = :status
+             and not exists (select 1 from Block b
+                             where (b.id.blockerId = f.senderId and b.id.blockedId = f.receiverId)
+                                or (b.id.blockerId = f.receiverId and b.id.blockedId = f.senderId))
              and exists (select 1 from Account a where a.id = f.receiverId
                          and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
            """)

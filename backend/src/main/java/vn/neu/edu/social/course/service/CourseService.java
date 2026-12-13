@@ -66,8 +66,8 @@ public class CourseService {
         if (follow) {
             socialGuard.requireActive(me.id());
             followRepository.insertIgnore(me.id(), courseId);
-        } else if (followRepository.existsById(id)) {
-            followRepository.deleteById(id);
+        } else {
+            followRepository.deleteIfExists(id);
         }
         followRepository.flush();
         return toResponses(List.of(course), me).get(0);

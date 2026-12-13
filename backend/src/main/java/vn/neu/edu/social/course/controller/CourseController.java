@@ -13,6 +13,7 @@ import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.ApiResponse;
 import vn.neu.edu.social.common.CursorPage;
 import vn.neu.edu.social.common.PageResponse;
+import vn.neu.edu.social.common.Paging;
 import vn.neu.edu.social.course.dto.CourseResponse;
 import vn.neu.edu.social.course.service.CourseService;
 import vn.neu.edu.social.post.dto.PostResponse;
@@ -42,8 +43,8 @@ public class CourseController {
                                                             @RequestParam(defaultValue = "false") boolean followed,
                                                             @RequestParam(defaultValue = "0") int page,
                                                             @RequestParam(defaultValue = "24") int size) {
-        return ApiResponse.ok(courseService.browse(me, q, facultyId, followed, Math.max(page, 0),
-                Math.max(1, Math.min(size, 50))));
+        return ApiResponse.ok(courseService.browse(me, q, facultyId, followed, Paging.page(page),
+                Paging.size(size, 50)));
     }
 
     @GetMapping("/followed")

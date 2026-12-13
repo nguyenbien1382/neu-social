@@ -18,7 +18,10 @@ import vn.neu.edu.social.group.repository.StudyGroupRepository;
 import vn.neu.edu.social.interaction.entity.Comment;
 import vn.neu.edu.social.interaction.entity.CommentStatus;
 import vn.neu.edu.social.interaction.repository.CommentRepository;
-import vn.neu.edu.social.post.service.PostLookup;
+import vn.neu.edu.social.post.entity.Post;
+import vn.neu.edu.social.post.entity.PostStatus;
+import vn.neu.edu.social.post.repository.PostRepository;
+import vn.neu.edu.social.post.service.PostAccessPolicy;
 import vn.neu.edu.social.report.dto.ReportRequest;
 import vn.neu.edu.social.report.dto.ReportTarget;
 import vn.neu.edu.social.report.dto.ReportedContentResponse;
@@ -36,7 +39,8 @@ public class ReportService {
     private final ReportRepository reportRepository;
     private final ReportTargetResolver resolver;
     private final SocialGuard socialGuard;
-    private final PostLookup postLookup;
+    private final PostRepository postRepository;
+    private final PostAccessPolicy postAccessPolicy;
     private final CommentRepository commentRepository;
     private final StudyGroupRepository groupRepository;
     private final AccountRepository accountRepository;
@@ -89,7 +93,8 @@ public class ReportService {
         String preview;
         if (r.getTargetPreview() != null) {
             preview = r.getTargetPreview();
-        } else if (live.isEmpty() || "DELETED".equals(state) || "RECALLED".equals(state)) {
+        } else if (live.isEmpty() || "DELETED".equals(state) || "RECALLED".equals(state)
+                || !canStillViewLegacyTarget(me, r.getTargetType(), r.getTargetId())) {
             preview = "[Nội dung không còn tồn tại]";
         } else {
             preview = live.get().preview();
@@ -98,16 +103,27 @@ public class ReportService {
                 state, r.getStatus().name(), r.getCreatedAt());
     }
 
+    private boolean canStillViewLegacyTarget(AuthUser me, ReportTargetType type, Long id) {
+        try {
+            requireReportable(me, type, id);
+            return true;
+        } catch (AppException e) {
+            return false;
+        }
+    }
+
     private ReportTarget requireReportable(AuthUser me, ReportTargetType type, Long id) {
         switch (type) {
-            case POST -> postLookup.requireViewable(me, id);
+            case POST -> postRepository.findById(id)
+                    .filter(p -> p.getStatus() == PostStatus.VISIBLE && postAccessPolicy.canView(me, p))
+                    .orElseThrow(this::notFound);
             case COMMENT -> {
                 Comment c = commentRepository.findById(id)
-                        .filter(x -> x.getStatus() == CommentStatus.VISIBLE)
-                        .filter(x -> socialGuard.isActive(x.getAuthorId()))
-                        .filter(x -> x.isAnonymous() || !socialGuard.isBlocked(me.id(), x.getAuthorId()))
+                        .filter(x -> isCommentChainVisible(x, me.id()))
                         .orElseThrow(this::notFound);
-                postLookup.requireViewable(me, c.getPostId());
+                postRepository.findById(c.getPostId())
+                        .filter(p -> p.getStatus() == PostStatus.VISIBLE && postAccessPolicy.canView(me, p))
+                        .orElseThrow(this::notFound);
             }
             case GROUP -> groupRepository.findById(id)
                     .filter(g -> g.getStatus() == GroupStatus.ACTIVE)
@@ -124,6 +140,20 @@ public class ReportService {
             }
         }
         return resolver.resolve(type, id).orElseThrow(this::notFound);
+    }
+
+    private boolean isCommentChainVisible(Comment c, Long viewerId) {
+        Comment cur = c;
+        for (int hop = 0; hop < 3 && cur != null; hop++) {
+            if (cur.getStatus() != CommentStatus.VISIBLE
+                    || !socialGuard.isActive(cur.getAuthorId())
+                    || (!cur.isAnonymous() && socialGuard.isBlocked(viewerId, cur.getAuthorId()))) {
+                return false;
+            }
+            if (cur.getParentId() == null) return true;
+            cur = commentRepository.findById(cur.getParentId()).orElse(null);
+        }
+        return false;
     }
 
     private AppException notFound() {

@@ -1,5 +1,5 @@
-import { Box, Paper } from '@mui/material';
-import { useParams } from 'react-router-dom';
+import { Box, Button, Paper } from '@mui/material';
+import { useNavigate, useParams } from 'react-router-dom';
 import { MessagesSquare } from 'lucide-react';
 import ConversationList from '../components/chat/ConversationList';
 import ChatWindow from '../components/chat/ChatWindow';
@@ -8,6 +8,7 @@ import PageTitle from '../components/ui/PageTitle';
 
 export default function ChatPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const hasParam = id !== undefined;
   const isValidId = hasParam && /^\d+$/.test(id) && Number(id) > 0;
   const conversationId = isValidId ? Number(id) : null;
@@ -34,7 +35,8 @@ export default function ChatPage() {
         ) : invalidId ? (
           <Box sx={{ m: 'auto' }}>
             <EmptyState icon={MessagesSquare} title="Không tìm thấy cuộc trò chuyện"
-                        description="Liên kết cuộc trò chuyện không hợp lệ." />
+                        description="Liên kết cuộc trò chuyện không hợp lệ."
+                        action={<Button variant="outlined" onClick={() => navigate('/messages')}>Về danh sách tin nhắn</Button>} />
           </Box>
         ) : (
           <Box sx={{ m: 'auto' }}>

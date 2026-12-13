@@ -23,7 +23,7 @@ export default function ReportDialog({ open, onClose, targetType, targetId }) {
   const needsDescription = reason === 'OTHER' && !description.trim();
 
   return (
-    <Dialog open={open} onClose={close} fullWidth maxWidth="xs">
+    <Dialog open={open} onClose={report.isPending ? undefined : close} fullWidth maxWidth="xs">
       <DialogTitle>Báo cáo {TARGET_LABEL[targetType]?.toLowerCase()}</DialogTitle>
       <DialogContent>
         {report.isSuccess ? (
@@ -42,13 +42,13 @@ export default function ReportDialog({ open, onClose, targetType, targetId }) {
               fullWidth multiline minRows={3} sx={{ mt: 1 }}
               label={reason === 'OTHER' ? 'Mô tả (bắt buộc)' : 'Mô tả thêm (không bắt buộc)'}
               value={description} onChange={(e) => setDescription(e.target.value)}
-              inputProps={{ maxLength: 1000 }}
+              slotProps={{ htmlInput: { maxLength: 1000 } }}
             />
           </>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={close}>{report.isSuccess ? 'Đóng' : 'Hủy'}</Button>
+        <Button onClick={close} disabled={report.isPending}>{report.isSuccess ? 'Đóng' : 'Hủy'}</Button>
         {!report.isSuccess && (
           <Button variant="contained" color="error" disabled={needsDescription || report.isPending}
                   onClick={() => report.mutate({ targetType, targetId, reason, description })}>

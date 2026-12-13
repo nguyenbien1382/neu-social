@@ -21,7 +21,7 @@ export function useSocialAction(userId) {
     mutationFn: (actionName) => socialApi[actionName](userId),
     // onSettled: refresh after success AND after errors such as 409,
     // so the buttons always show the real current state
-    onSettled: () => {
+    onSettled: (_, __, actionName) => {
       queryClient.invalidateQueries({ queryKey: ['relationship', numId] });
       queryClient.invalidateQueries({ queryKey: ['profile', numId] });
       queryClient.invalidateQueries({ queryKey: ['userPosts', numId] });
@@ -35,6 +35,15 @@ export function useSocialAction(userId) {
       queryClient.invalidateQueries({ queryKey: ['search', 'users'] });
       queryClient.invalidateQueries({ queryKey: ['search', 'all'] });
       queryClient.invalidateQueries({ queryKey: ['groupInviteCandidates'] });
+      // Accepting a friend request moves any pending message request into the normal inbox
+      if (actionName === 'accept' || actionName === 'sendRequest') {
+        queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      }
+      if (actionName === 'block' || actionName === 'unblock') {
+        ['conversations', 'notifications', 'groups', 'groupPosts', 'groupPinned', 'coursePosts',
+          'questions', 'hashtagPosts', 'post', 'comments', 'replies'].forEach((key) =>
+          queryClient.invalidateQueries({ queryKey: [key] }));
+      }
     },
   });
 }

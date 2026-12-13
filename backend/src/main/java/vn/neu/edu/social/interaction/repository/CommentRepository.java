@@ -11,6 +11,7 @@ import vn.neu.edu.social.interaction.entity.CommentStatus;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * "excluded" = IDs blocked with the viewer. Callers pass List.of(-1L) when there are none
@@ -18,6 +19,14 @@ import java.util.List;
  * Anonymous comments are never excluded: hiding them after a block would reveal who wrote them.
  */
 public interface CommentRepository extends JpaRepository<Comment, Long> {
+
+    @Query(value = "SELECT pg_advisory_xact_lock(hashtext('comment_post:' || CAST(:postId AS TEXT)))",
+           nativeQuery = true)
+    void lockPostComments(@Param("postId") long postId);
+
+    /** Lightweight scalar lookup so Comment is not cached in L1 before acquiring lockPostComments. */
+    @Query("select c.postId from Comment c where c.id = :id")
+    Optional<Long> findPostIdById(@Param("id") Long id);
 
     /** Level-1 comments, newest first, older than :before (ACTIVE authors only). */
     @Query("""
@@ -32,6 +41,16 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
                                @Param("before") Long before, @Param("excluded") Collection<Long> excluded,
                                Limit limit);
 
+    /** Level-1 comments for ADMIN viewers (includes locked authors, ignores blocks). */
+    @Query("""
+           select c from Comment c
+           where c.postId = :postId and c.parentId is null and c.status = :status
+             and c.id < :before
+           order by c.id desc
+           """)
+    List<Comment> findTopLevelForAdmin(@Param("postId") Long postId, @Param("status") CommentStatus status,
+                                       @Param("before") Long before, Limit limit);
+
     /** Replies of one comment, oldest first, newer than :after (ACTIVE authors only). */
     @Query("""
            select c from Comment c
@@ -44,6 +63,16 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
     List<Comment> findReplies(@Param("parentId") Long parentId, @Param("status") CommentStatus status,
                               @Param("after") Long after, @Param("excluded") Collection<Long> excluded,
                               Limit limit);
+
+    /** Replies of one comment for ADMIN viewers (includes locked authors, ignores blocks). */
+    @Query("""
+           select c from Comment c
+           where c.parentId = :parentId and c.status = :status
+             and c.id > :after
+           order by c.id asc
+           """)
+    List<Comment> findRepliesForAdmin(@Param("parentId") Long parentId, @Param("status") CommentStatus status,
+                                      @Param("after") Long after, Limit limit);
 
     @Query("""
            select c.parentId as id, count(c) as total
@@ -58,11 +87,29 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
                                @Param("excluded") Collection<Long> excluded);
 
     @Query("""
+           select c.parentId as id, count(c) as total
+           from Comment c
+           where c.parentId in :ids and c.status = :status
+           group by c.parentId
+           """)
+    List<IdCount> countRepliesForAdmin(@Param("ids") Collection<Long> ids, @Param("status") CommentStatus status);
+
+    @Query("""
            select c.postId as id, count(c) as total
            from Comment c
            where c.postId in :ids and c.status = :status
              and exists (select 1 from Account a where a.id = c.authorId
                          and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
+             and (c.parentId is null or exists (
+                   select 1 from Comment p1
+                   where p1.id = c.parentId and p1.status = :status
+                     and exists (select 1 from Account a1 where a1.id = p1.authorId
+                                 and a1.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
+                     and (p1.parentId is null or exists (
+                           select 1 from Comment p2
+                           where p2.id = p1.parentId and p2.status = :status
+                             and exists (select 1 from Account a2 where a2.id = p2.authorId
+                                         and a2.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)))))
            group by c.postId
            """)
     List<IdCount> countByPostIds(@Param("ids") Collection<Long> ids, @Param("status") CommentStatus status);
@@ -116,7 +163,21 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
            """)
     int cascadeHideDescendants(@Param("id") Long id);
 
-    /** Restores only descendants that were cascade-hidden (never resurrects independently moderated replies). */
+    @Modifying
+    @Query("""
+           update Comment c set c.status = vn.neu.edu.social.interaction.entity.CommentStatus.DELETED
+           where c.postId = :postId and c.status <> vn.neu.edu.social.interaction.entity.CommentStatus.DELETED
+           """)
+    int softDeleteByPostId(@Param("postId") Long postId);
+
+    @Modifying
+    @Query("""
+           update Comment c set c.status = vn.neu.edu.social.interaction.entity.CommentStatus.DELETED
+           where c.postId in :postIds and c.status <> vn.neu.edu.social.interaction.entity.CommentStatus.DELETED
+           """)
+    int softDeleteByPostIdIn(@Param("postIds") Collection<Long> postIds);
+
+    /** Restores only descendants that were cascade-hidden (never resurrects replies under independently hidden parents). */
     @Modifying
     @Query("""
            update Comment c set c.status = vn.neu.edu.social.interaction.entity.CommentStatus.VISIBLE,
@@ -124,7 +185,10 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
            where c.status = vn.neu.edu.social.interaction.entity.CommentStatus.HIDDEN
              and c.cascadeHidden = true
              and (c.parentId = :id
-                  or c.parentId in (select d.id from Comment d where d.parentId = :id))
+                  or c.parentId in (select d.id from Comment d
+                                    where d.parentId = :id
+                                      and d.status = vn.neu.edu.social.interaction.entity.CommentStatus.HIDDEN
+                                      and d.cascadeHidden = true))
            """)
     int restoreCascadeHiddenDescendants(@Param("id") Long id);
 }

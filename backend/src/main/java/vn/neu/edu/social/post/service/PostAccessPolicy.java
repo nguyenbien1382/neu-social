@@ -23,6 +23,7 @@ public class PostAccessPolicy {
 
     public boolean canView(AuthUser viewer, Post post) {
         if (post.getStatus() == PostStatus.DELETED) return false;
+        if (post.getGroupId() != null && groupAccessChecker.isDeletedGroup(post.getGroupId())) return false;
         if (viewer.role() == AccountRole.ADMIN) return true;
 
         boolean author = viewer.id().equals(post.getAuthorId());
@@ -55,6 +56,9 @@ public class PostAccessPolicy {
      */
     public boolean isShareable(Post post) {
         if (post.getStatus() != PostStatus.VISIBLE || post.getPostType() == PostType.SHARE) {
+            return false;
+        }
+        if (!socialGuard.isActive(post.getAuthorId())) {
             return false;
         }
         return post.getGroupId() == null

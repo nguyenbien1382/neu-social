@@ -6,6 +6,7 @@ import {
 import { Download, FileText, FolderOpen } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import { fileApi } from '../../api/fileApi';
+import { getBlobErrorMessage } from '../../utils/errors';
 import { useGroupDocuments } from '../../hooks/useGroups';
 import { formatSize } from '../../utils/format';
 import { PdfPreviewButton } from '../ui/PdfPreview';
@@ -29,8 +30,8 @@ export default function GroupDocumentsTab({ group }) {
     setDownloadingId(doc.fileId);
     try {
       await fileApi.download(doc.fileId, doc.originalName);
-    } catch {
-      setError('Không thể tải tệp, vui lòng thử lại');
+    } catch (err) {
+      setError(await getBlobErrorMessage(err, 'Không thể tải tệp, vui lòng thử lại'));
     } finally {
       setDownloadingId(null);
     }
@@ -52,8 +53,8 @@ export default function GroupDocumentsTab({ group }) {
               {doc.originalName}
             </Typography>
             <Typography variant="caption" color="text.secondary" component="div">
-              {formatSize(doc.size)} · {doc.anonymous
-                ? doc.uploader.fullName
+              {formatSize(doc.size)} · {doc.anonymous || !doc.uploader?.id
+                ? doc.uploader?.fullName
                 : <Link component={RouterLink} to={`/users/${doc.uploader.id}`}>{doc.uploader.fullName}</Link>} · {new Date(doc.postedAt).toLocaleDateString('vi-VN')}
             </Typography>
           </Box>

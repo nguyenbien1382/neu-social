@@ -11,11 +11,14 @@ import vn.neu.edu.social.chat.dto.MessageResponse;
 import vn.neu.edu.social.chat.dto.SendMessageRequest;
 import vn.neu.edu.social.chat.entity.Conversation;
 import vn.neu.edu.social.chat.entity.ConversationMember;
+import vn.neu.edu.social.chat.entity.ConversationMemberId;
 import vn.neu.edu.social.chat.entity.ConversationType;
 import vn.neu.edu.social.chat.entity.Message;
+import vn.neu.edu.social.chat.entity.MessageHiddenId;
 import vn.neu.edu.social.chat.entity.MessageType;
 import vn.neu.edu.social.chat.repository.ConversationMemberRepository;
 import vn.neu.edu.social.chat.repository.ConversationRepository;
+import vn.neu.edu.social.chat.repository.MessageHiddenRepository;
 import vn.neu.edu.social.chat.repository.MessageRepository;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.common.CursorPage;
@@ -39,6 +42,7 @@ public class MessageService {
     private final ConversationRepository conversationRepository;
     private final ConversationMemberRepository memberRepository;
     private final MessageRepository messageRepository;
+    private final MessageHiddenRepository hiddenRepository;
     private final ChatAccess chatAccess;
     private final ChatAssembler assembler;
     private final SocialGuard socialGuard;
@@ -86,6 +90,7 @@ public class MessageService {
             Message quoted = messageRepository.findById(req.replyToId())
                     .filter(q -> q.getConversationId().equals(conversationId))
                     .filter(q -> chatAccess.canSee(target.mine(), q))     // not from before I joined
+                    .filter(q -> !hiddenRepository.existsById(new MessageHiddenId(q.getId(), me.id())))
                     .orElseThrow(() -> bad("Tin nhắn được trả lời không tồn tại"));
             if (quoted.isGone()) throw bad("Không thể trả lời tin nhắn đã bị thu hồi");
             m.setReplyToId(quoted.getId());
@@ -103,6 +108,12 @@ public class MessageService {
         socialGuard.requireActive(me.id());
         Message source = chatAccess.requireMessage(messageId, me.id());
         if (source.isGone()) throw bad("Không thể chuyển tiếp tin nhắn đã bị thu hồi");
+        if (source.getMessageType() == MessageType.POST && source.getPostId() != null) {
+            Post post = postLookup.requireViewable(me, source.getPostId());
+            if (!postAccessPolicy.isShareable(post)) {
+                throw bad("Bài viết này không thể chia sẻ");
+            }
+        }
 
         for (Long conversationId : new LinkedHashSet<>(req.conversationIds())) {
             Target target = openForWriting(me, conversationId, false);
@@ -141,8 +152,18 @@ public class MessageService {
 
     private Target openForWriting(AuthUser me, Long conversationId, boolean checkSelfActive) {
         if (checkSelfActive) socialGuard.requireActive(me.id());
+        if (!memberRepository.existsById(new ConversationMemberId(conversationId, me.id()))) {
+            throw new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy cuộc trò chuyện");
+        }
+        ConversationRepository.ConversationHeader header = conversationRepository.findHeaderById(conversationId)
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy cuộc trò chuyện"));
+        // Serialize the very first direct message BEFORE loading entities into L1 so requestPending goes to the true recipient
+        Conversation c = (header.getType() == ConversationType.DIRECT && header.getLastMessageAt() == null)
+                ? conversationRepository.findByIdForUpdate(conversationId)
+                        .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy cuộc trò chuyện"))
+                : conversationRepository.findById(conversationId)
+                        .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy cuộc trò chuyện"));
         ConversationMember mine = chatAccess.requireMember(conversationId, me.id());
-        Conversation c = conversationRepository.findById(conversationId).orElseThrow();
         List<Long> memberIds = memberRepository.findAccountIds(conversationId);
 
         if (c.getType() == ConversationType.DIRECT) {
@@ -157,11 +178,24 @@ public class MessageService {
     }
 
     private void deliver(Target target, Message m) {
+        boolean firstDirectMessage = target.conversation().getType() == ConversationType.DIRECT
+                && target.conversation().getLastMessageAt() == null;
         messageRepository.save(m);
         target.conversation().setLastMessageAt(m.getCreatedAt());
         target.mine().setLastReadAt(m.getCreatedAt());   // writing means I have read the conversation
         target.mine().setLastReadMessageId(m.getId());
         target.mine().setRequestPending(false);          // replying to a message request accepts it
+        if (firstDirectMessage) {
+            target.memberIds().stream()
+                    .filter(id -> !id.equals(m.getSenderId()))
+                    .findFirst()
+                    .ifPresent(otherId -> {
+                        if (!socialGuard.areFriends(m.getSenderId(), otherId)) {
+                            memberRepository.findById(new ConversationMemberId(m.getConversationId(), otherId))
+                                    .ifPresent(other -> other.setRequestPending(true));
+                        }
+                    });
+        }
         publisher.publish(target.memberIds(), RealtimeEvent.message(m.getConversationId()));
     }
 
@@ -173,6 +207,7 @@ public class MessageService {
         socialGuard.requireActive(me.id());
         Message m = chatAccess.requireMessage(messageId, me.id());
         chatAccess.requireNotBlockedInDirect(m.getConversationId(), me.id());
+        chatAccess.requireDirectPeerActive(m.getConversationId(), me.id());
         if (!m.getSenderId().equals(me.id())) {
             throw new AppException(HttpStatus.FORBIDDEN, "Bạn chỉ có thể chỉnh sửa tin nhắn của mình");
         }

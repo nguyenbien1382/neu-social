@@ -13,6 +13,7 @@ import { shrinkImage } from '../../utils/image';
 import { getErrorMessage } from '../../utils/errors';
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+const MAX_IMAGE = 5 * 1024 * 1024;
 
 // value, icon, title, what it means
 const PRIVACY_OPTIONS = [
@@ -60,7 +61,10 @@ function FormBody({ onClose, group }) {
   const mountedRef = useRef(true);
   const pickSeqRef = useRef(0);
 
-  useEffect(() => () => { mountedRef.current = false; }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
 
   const isDirty = avatarFile !== null || JSON.stringify(form) !== JSON.stringify(initial);
@@ -78,6 +82,7 @@ function FormBody({ onClose, group }) {
     try {
       const small = await shrinkImage(file, 512);
       if (!mountedRef.current || pickSeqRef.current !== seq) return;
+      if (small.size > MAX_IMAGE) return setError('Ảnh tối đa 5 MB');
       setError('');
       setAvatarFile(small);
       setPreview(URL.createObjectURL(small));
@@ -127,11 +132,11 @@ function FormBody({ onClose, group }) {
             <Avatar variant="rounded" src={preview ?? group?.avatarUrl ?? undefined}
                     sx={{ width: 72, height: 72, fontSize: 28, borderRadius: 3, border: 3,
                           borderColor: 'background.paper', boxShadow: 1 }}>
-              {form.name[0]}
+              {form.name?.[0]}
             </Avatar>
-            <Button variant="outlined" component="label" startIcon={<Camera size={17} />}>
+            <Button variant="outlined" component="label" disabled={submitting} startIcon={<Camera size={17} />}>
               Ảnh đại diện nhóm
-              <input hidden type="file" accept={IMAGE_TYPES.join(',')} onChange={pickAvatar} />
+              <input hidden type="file" accept={IMAGE_TYPES.join(',')} disabled={submitting} onChange={pickAvatar} />
             </Button>
           </Stack>
 

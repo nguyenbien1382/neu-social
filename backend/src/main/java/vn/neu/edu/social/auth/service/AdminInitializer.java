@@ -24,15 +24,19 @@ public class AdminInitializer implements CommandLineRunner {
     private final ProfileRepository profileRepository;
     private final PasswordEncoder passwordEncoder;
 
-    @Value("${app.admin.email}")
+    @Value("${app.admin.email:}")
     private String adminEmail;
 
-    @Value("${app.admin.password}")
+    @Value("${app.admin.password:}")
     private String adminPassword;
 
     @Override
     @Transactional
     public void run(String... args) {
+        if (adminEmail == null || adminEmail.isBlank()
+                || adminPassword == null || adminPassword.isBlank()) {
+            return;
+        }
         String email = adminEmail.trim().toLowerCase();
         if (accountRepository.existsByEmail(email)) {
             return;

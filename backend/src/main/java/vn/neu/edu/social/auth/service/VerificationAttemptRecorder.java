@@ -19,12 +19,6 @@ public class VerificationAttemptRecorder {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordFailure(Long codeId, int maxAttempts) {
-        codeRepository.findById(codeId).ifPresent(vc -> {
-            int next = vc.getAttempts() + 1;
-            vc.setAttempts(next);
-            if (next >= maxAttempts) {
-                vc.setStatus(VerificationStatus.USED);
-            }
-        });
+        codeRepository.recordFailedAttempt(codeId, maxAttempts);
     }
 }

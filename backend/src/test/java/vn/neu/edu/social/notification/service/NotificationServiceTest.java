@@ -75,4 +75,24 @@ class NotificationServiceTest {
 
         assertEquals(NotificationService.CONFIGURABLE.size(), result.size());
     }
+
+    @Test
+    void notify_skipsWhenActorAndRecipientAreBlocked() {
+        when(blockRepository.existsEitherWay(1L, 2L)).thenReturn(true);
+
+        service.notify(1L, 2L, NotificationType.GROUP, "GROUP", 10L, "đã thêm hạn chót");
+
+        verify(notificationRepository, never()).save(any());
+        verify(publisher, never()).publish(any(), any());
+    }
+
+    @Test
+    void markRead_usesAtomicUpdateAndPublishesOnlyWhenChanged() {
+        when(notificationRepository.markRead(50L, 1L)).thenReturn(1);
+
+        service.markRead(1L, 50L);
+
+        verify(notificationRepository).markRead(50L, 1L);
+        verify(publisher).publish(eq(List.of(1L)), any());
+    }
 }

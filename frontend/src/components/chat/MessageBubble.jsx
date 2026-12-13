@@ -6,6 +6,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { Check, CheckCheck, EllipsisVertical, Forward, Pin, Plus, Reply, SmilePlus, X } from 'lucide-react';
 import { stripMarkup } from '../../utils/richText';
 import { fileApi } from '../../api/fileApi';
+import { getBlobErrorMessage } from '../../utils/errors';
 import { useMessageAction } from '../../hooks/useChat';
 import EmojiPicker from '../post/EmojiPicker';
 import ConfirmDialog from '../ui/ConfirmDialog';
@@ -111,8 +112,8 @@ export default function MessageBubble({
     setDownloading(true);
     try {
       await fileApi.download(file.id, file.originalName);
-    } catch {
-      setDownloadError('Không thể tải tệp');
+    } catch (err) {
+      setDownloadError(await getBlobErrorMessage(err, 'Không thể tải tệp'));
     } finally {
       setDownloading(false);
     }

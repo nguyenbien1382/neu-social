@@ -19,6 +19,9 @@ import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.common.CursorPage;
 import vn.neu.edu.social.file.service.FileStorageService;
 import vn.neu.edu.social.group.GroupAccessChecker;
+import vn.neu.edu.social.group.entity.GroupStatus;
+import vn.neu.edu.social.group.entity.StudyGroup;
+import vn.neu.edu.social.group.repository.StudyGroupRepository;
 import vn.neu.edu.social.interaction.entity.PostLike;
 import vn.neu.edu.social.interaction.entity.PostLikeId;
 import vn.neu.edu.social.interaction.entity.SavedPost;
@@ -72,6 +75,7 @@ public class PostService {
     private final SocialGuard socialGuard;
     private final PostLookup postLookup;
     private final GroupAccessChecker groupAccessChecker;
+    private final StudyGroupRepository groupRepository;
     private final BlockRepository blockRepository;
     private final SavedPostRepository savedPostRepository;
     private final PostLikeRepository likeRepository;
@@ -140,19 +144,27 @@ public class PostService {
         Post post = postRepository.findById(postId)
                 .filter(p -> p.getStatus() != PostStatus.DELETED)
                 .orElseThrow(this::notFound);
-        boolean admin = me.role() == AccountRole.ADMIN;
-        if (post.getStatus() == PostStatus.HIDDEN && !admin) {
-            throw new AppException(HttpStatus.FORBIDDEN, "Bài viết đã bị quản trị viên ẩn");
+        if (post.getGroupId() != null && groupAccessChecker.isDeletedGroup(post.getGroupId())) {
+            throw notFound();
         }
+        boolean admin = me.role() == AccountRole.ADMIN;
         boolean author = post.getAuthorId().equals(me.id());
         boolean groupModerator = post.getGroupId() != null && groupAccessChecker.isModerator(me.id(), post.getGroupId());
         if (!author && !groupModerator && !admin) {
+            if (!accessPolicy.canView(me, post)) {
+                throw notFound();
+            }
             throw new AppException(HttpStatus.FORBIDDEN, "Bạn không có quyền xóa bài viết này");
+        }
+        if (post.getStatus() == PostStatus.HIDDEN && !admin) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Bài viết đã bị quản trị viên ẩn");
         }
         post.setStatus(PostStatus.DELETED);
         post.setPinnedAt(null);
+        List<Long> commentIds = commentRepository.findIdsByPostId(postId);
+        commentRepository.softDeleteByPostId(postId);
         notificationService.forgetTargets("POST", List.of(postId));
-        notificationService.forgetTargets("COMMENT", commentRepository.findIdsByPostId(postId));
+        notificationService.forgetTargets("COMMENT", commentIds);
     }
 
     // ---------- Q&A: the asker picks the best answer ----------
@@ -165,17 +177,21 @@ public class PostService {
             throw bad("Chỉ có thể chọn câu trả lời cho bài viết dạng câu hỏi");
         }
         Comment answer = commentRepository.findById(commentId)
-                .filter(c -> c.getPostId().equals(postId) && c.getStatus() == CommentStatus.VISIBLE)
-                .filter(c -> socialGuard.isActive(c.getAuthorId()))
-                .filter(c -> c.isAnonymous() || !socialGuard.isBlocked(me.id(), c.getAuthorId()))
+                .filter(c -> c.getPostId().equals(postId) && isCommentChainVisible(c, me.id()))
                 .orElseThrow(() -> bad("Bình luận không tồn tại"));
         if (answer.getAuthorId().equals(me.id())) {
             throw bad("Không thể chọn bình luận của chính bạn");
         }
-        if (!commentId.equals(post.getAcceptedCommentId())) {
+        Long previousId = post.getAcceptedCommentId();
+        if (!commentId.equals(previousId)) {
+            if (previousId != null) {
+                removeAcceptedAnswerNotification(previousId, postId);
+            }
             post.setAcceptedCommentId(commentId);
-            // Never push notifications across a block (possible if the answer was anonymous)
-            if (!socialGuard.isBlocked(me.id(), answer.getAuthorId())) {
+            // Never push notifications across a block or to users who can no longer view the post (e.g. kicked from private group)
+            if (socialGuard.isActive(answer.getAuthorId())
+                    && !socialGuard.isBlocked(me.id(), answer.getAuthorId())
+                    && accessPolicy.canView(new AuthUser(answer.getAuthorId(), null, AccountRole.USER), post)) {
                 if (post.isAnonymous()) {
                     notificationService.notify(answer.getAuthorId(), null, NotificationType.ANSWER_ACCEPTED, "POST", postId,
                             "Câu trả lời của bạn đã được chọn là câu trả lời hay nhất");
@@ -192,7 +208,10 @@ public class PostService {
     public PostResponse clearAnswer(AuthUser me, Long postId) {
         Post post = requireOwnPost(me, postId);
         requireGroupWriteAccess(me, post);
-        post.setAcceptedCommentId(null);
+        if (post.getAcceptedCommentId() != null) {
+            removeAcceptedAnswerNotification(post.getAcceptedCommentId(), postId);
+            post.setAcceptedCommentId(null);
+        }
         return assembler.toResponse(post, me);
     }
 
@@ -233,6 +252,9 @@ public class PostService {
         Post post = postRepository.findById(postId)
                 .filter(p -> p.getStatus() == PostStatus.VISIBLE && p.getGroupId() != null)
                 .orElseThrow(this::notFound);
+        if (!accessPolicy.canView(me, post)) {
+            throw notFound();
+        }
         if (!groupAccessChecker.isModerator(me.id(), post.getGroupId())) {
             throw new AppException(HttpStatus.FORBIDDEN, "Chỉ quản trị nhóm mới ghim được bài viết");
         }
@@ -250,9 +272,7 @@ public class PostService {
 
     @Transactional(readOnly = true)
     public List<PostResponse> pinnedPosts(AuthUser viewer, Long groupId) {
-        if (viewer.role() != AccountRole.ADMIN && !groupAccessChecker.canViewGroupContent(viewer.id(), groupId)) {
-            throw new AppException(HttpStatus.FORBIDDEN, "Bạn cần tham gia nhóm để xem bài viết");
-        }
+        requireGroupViewable(viewer, groupId);
         List<Post> rows = postRepository.findPinned(groupId, PostStatus.VISIBLE).stream()
                 .filter(p -> accessPolicy.canView(viewer, p)).toList();
         return assembler.toResponses(rows, viewer);
@@ -334,12 +354,15 @@ public class PostService {
 
     @Transactional(readOnly = true)
     public CursorPage<PostResponse> groupPosts(AuthUser viewer, Long groupId, Long before, int size) {
-        if (viewer.role() != AccountRole.ADMIN && !groupAccessChecker.canViewGroupContent(viewer.id(), groupId)) {
-            throw new AppException(HttpStatus.FORBIDDEN, "Bạn cần tham gia nhóm để xem bài viết");
+        requireGroupViewable(viewer, groupId);
+        List<Post> rows;
+        if (viewer.role() == AccountRole.ADMIN) {
+            rows = postRepository.findGroupPostsForAdmin(groupId, PostStatus.VISIBLE, cursor(before), Limit.of(size + 1));
+        } else {
+            List<Long> blocked = blockRepository.findIdsBlockedWith(viewer.id());
+            rows = postRepository.findGroupPosts(groupId, PostStatus.VISIBLE, cursor(before),
+                    blocked.isEmpty() ? List.of(-1L) : blocked, AccountStatus.ACTIVE, Limit.of(size + 1));
         }
-        List<Long> blocked = blockRepository.findIdsBlockedWith(viewer.id());
-        List<Post> rows = postRepository.findGroupPosts(groupId, PostStatus.VISIBLE, cursor(before),
-                blocked.isEmpty() ? List.of(-1L) : blocked, AccountStatus.ACTIVE, Limit.of(size + 1));
         return toPage(rows, size, viewer);
     }
 
@@ -449,12 +472,44 @@ public class PostService {
                 .filter(p -> p.getStatus() != PostStatus.DELETED)
                 .orElseThrow(this::notFound);
         if (!post.getAuthorId().equals(me.id())) {
+            if (!accessPolicy.canView(me, post)) {
+                throw notFound();
+            }
             throw new AppException(HttpStatus.FORBIDDEN, "Bạn không có quyền thực hiện thao tác này");
         }
         if (post.getStatus() == PostStatus.HIDDEN) {
             throw new AppException(HttpStatus.FORBIDDEN, "Bài viết đã bị quản trị viên ẩn");
         }
         return post;
+    }
+
+    private void requireGroupViewable(AuthUser viewer, Long groupId) {
+        boolean admin = viewer.role() == AccountRole.ADMIN;
+        StudyGroup group = groupRepository.findById(groupId)
+                .filter(g -> g.getStatus() == GroupStatus.ACTIVE || (admin && g.getStatus() == GroupStatus.LOCKED))
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Nhóm không tồn tại"));
+        if (!admin && !groupAccessChecker.canViewGroupContent(viewer.id(), group.getId())) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Bạn cần tham gia nhóm để xem bài viết");
+        }
+    }
+
+    private boolean isCommentChainVisible(Comment c, Long viewerId) {
+        Comment cur = c;
+        for (int hop = 0; hop < 3 && cur != null; hop++) {
+            if (cur.getStatus() != CommentStatus.VISIBLE
+                    || !socialGuard.isActive(cur.getAuthorId())
+                    || (!cur.isAnonymous() && socialGuard.isBlocked(viewerId, cur.getAuthorId()))) {
+                return false;
+            }
+            if (cur.getParentId() == null) return true;
+            cur = commentRepository.findById(cur.getParentId()).orElse(null);
+        }
+        return false;
+    }
+
+    private void removeAcceptedAnswerNotification(Long commentId, Long postId) {
+        commentRepository.findById(commentId).ifPresent(old ->
+                notificationService.removeByTarget(old.getAuthorId(), NotificationType.ANSWER_ACCEPTED, "POST", postId));
     }
 
     private void requireGroupWriteAccess(AuthUser me, Post post) {

@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.*;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.ApiResponse;
 import vn.neu.edu.social.common.PageResponse;
+import vn.neu.edu.social.common.Paging;
 import vn.neu.edu.social.social.dto.UserListItem;
 import vn.neu.edu.social.social.service.FriendshipService;
 
@@ -20,21 +21,21 @@ public class FriendController {
     public ApiResponse<PageResponse<UserListItem>> friends(@AuthenticationPrincipal AuthUser user,
                                                            @RequestParam(defaultValue = "0") int page,
                                                            @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(friendshipService.friends(user.id(), Math.max(0, page), cap(size)));
+        return ApiResponse.ok(friendshipService.friends(user.id(), Paging.page(page), cap(size)));
     }
 
     @GetMapping("/requests/incoming")
     public ApiResponse<PageResponse<UserListItem>> incoming(@AuthenticationPrincipal AuthUser user,
                                                             @RequestParam(defaultValue = "0") int page,
                                                             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(friendshipService.incoming(user.id(), Math.max(0, page), cap(size)));
+        return ApiResponse.ok(friendshipService.incoming(user.id(), Paging.page(page), cap(size)));
     }
 
     @GetMapping("/requests/outgoing")
     public ApiResponse<PageResponse<UserListItem>> outgoing(@AuthenticationPrincipal AuthUser user,
                                                             @RequestParam(defaultValue = "0") int page,
                                                             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(friendshipService.outgoing(user.id(), Math.max(0, page), cap(size)));
+        return ApiResponse.ok(friendshipService.outgoing(user.id(), Paging.page(page), cap(size)));
     }
 
     @PostMapping("/requests/{userId:\\d+}")

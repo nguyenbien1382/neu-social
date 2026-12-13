@@ -4,6 +4,7 @@ import {
 } from '@mui/material';
 import { Download, Eye, X } from 'lucide-react';
 import { fileApi } from '../../api/fileApi';
+import { getBlobErrorMessage } from '../../utils/errors';
 import { ErrorState, LoadingState } from './States';
 
 const isPdf = (name) => /\.pdf$/i.test(name ?? '');
@@ -25,7 +26,7 @@ export function PdfPreviewButton({ fileId, name, size = 'small' }) {
 
 function PdfPreviewDialog({ fileId, name, onClose }) {
   const [url, setUrl] = useState(null);
-  const [error, setError] = useState(null);
+  const [errorMsg, setErrorMsg] = useState('');
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
   const fullScreen = useMediaQuery((t) => t.breakpoints.down('sm'));
@@ -39,7 +40,10 @@ function PdfPreviewDialog({ fileId, name, onClose }) {
         if (cancelled) URL.revokeObjectURL(u);
         else setUrl(u);
       })
-      .catch((e) => !cancelled && setError(e));
+      .catch(async (e) => {
+        const msg = await getBlobErrorMessage(e, 'Không mở được tệp PDF');
+        if (!cancelled) setErrorMsg(msg);
+      });
     return () => {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
@@ -52,8 +56,8 @@ function PdfPreviewDialog({ fileId, name, onClose }) {
     setDownloading(true);
     try {
       await fileApi.download(fileId, name);
-    } catch {
-      setDownloadError('Không thể tải tệp, vui lòng thử lại');
+    } catch (err) {
+      setDownloadError(await getBlobErrorMessage(err, 'Không thể tải tệp, vui lòng thử lại'));
     } finally {
       setDownloading(false);
     }
@@ -68,8 +72,8 @@ function PdfPreviewDialog({ fileId, name, onClose }) {
       </DialogTitle>
       {downloadError && <Alert severity="error" onClose={() => setDownloadError('')} sx={{ mx: 2, mb: 1 }}>{downloadError}</Alert>}
       <Box sx={{ flex: 1, minHeight: 0, bgcolor: 'surface.muted', display: 'flex' }}>
-        {error && <Box sx={{ m: 'auto' }}><ErrorState error={error} message={error.response ? undefined : 'Không mở được tệp PDF'} /></Box>}
-        {!error && !url && <Box sx={{ m: 'auto' }}><LoadingState label="Đang mở tệp..." /></Box>}
+        {errorMsg && <Box sx={{ m: 'auto' }}><ErrorState message={errorMsg} /></Box>}
+        {!errorMsg && !url && <Box sx={{ m: 'auto' }}><LoadingState label="Đang mở tệp..." /></Box>}
         {url && <Box component="iframe" src={url} title={name} sx={{ flex: 1, border: 0, width: '100%' }} />}
       </Box>
       <DialogActions>

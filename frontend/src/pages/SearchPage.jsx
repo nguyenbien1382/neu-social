@@ -41,9 +41,17 @@ function SelectFilter({ label, value, onChange, options }) {
   );
 }
 
-function CohortFilter({ value, onChange }) {
+const parseCohort = (raw) => {
+  const trimmed = raw.trim();
+  if (!trimmed) return { valid: true, value: '' };
+  const n = Number(trimmed);
+  return Number.isInteger(n) && n >= 1 && n <= 99 ? { valid: true, value: n } : { valid: false, value: '' };
+};
+
+function CohortFilter({ value, onChange, invalid = false }) {
   return (
     <TextField size="small" label="Khóa" type="number" value={value} sx={{ width: 110 }}
+               error={invalid} helperText={invalid ? 'Từ 1 đến 99' : undefined}
                slotProps={{ htmlInput: { min: 1, max: 99 } }}
                onChange={(e) => onChange(e.target.value)} />
   );
@@ -137,15 +145,16 @@ function UsersTab({ q }) {
   const { data: majors = [] } = useMajors();
   const [majorId, setMajorId] = useState('');
   const [cohort, setCohort] = useState('');
-  const debouncedCohort = useDebounce(cohort.trim(), 300);
-  const query = useSearchUsers(q, clean({ majorId, cohort: debouncedCohort }));
+  const debouncedCohort = useDebounce(cohort, 300);
+  const parsedCohort = parseCohort(debouncedCohort);
+  const query = useSearchUsers(q, clean({ majorId, cohort: parsedCohort.value }));
 
   return (
     <>
       <Stack direction="row" spacing={1.5} useFlexGap sx={FILTER_ROW}>
         <SelectFilter label="Ngành" value={majorId} onChange={setMajorId}
                       options={majors.map((m) => ({ value: m.id, label: m.name }))} />
-        <CohortFilter value={cohort} onChange={setCohort} />
+        <CohortFilter value={cohort} onChange={setCohort} invalid={!parsedCohort.valid} />
       </Stack>
       <ResultList query={query} render={(item) => <UserResult key={item.user.id} item={item} />} />
     </>
@@ -199,8 +208,9 @@ function GroupsTab({ q }) {
   const [courseId, setCourseId] = useState('');
   const [majorId, setMajorId] = useState('');
   const [cohort, setCohort] = useState('');
-  const debouncedCohort = useDebounce(cohort.trim(), 300);
-  const query = useSearchGroups(q, clean({ courseId, majorId, cohort: debouncedCohort }));
+  const debouncedCohort = useDebounce(cohort, 300);
+  const parsedCohort = parseCohort(debouncedCohort);
+  const query = useSearchGroups(q, clean({ courseId, majorId, cohort: parsedCohort.value }));
 
   return (
     <>
@@ -209,7 +219,7 @@ function GroupsTab({ q }) {
                       options={courses.map((c) => ({ value: c.id, label: `${c.code} - ${c.name}` }))} />
         <SelectFilter label="Ngành" value={majorId} onChange={setMajorId}
                       options={majors.map((m) => ({ value: m.id, label: m.name }))} />
-        <CohortFilter value={cohort} onChange={setCohort} />
+        <CohortFilter value={cohort} onChange={setCohort} invalid={!parsedCohort.valid} />
       </Stack>
       <ResultList query={query} render={(group) => <GroupCard key={group.id} group={group} />} />
     </>

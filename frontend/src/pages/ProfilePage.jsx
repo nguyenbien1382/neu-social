@@ -55,10 +55,10 @@ function ProfileView({ id }) {
 
   const successMessage = location.state?.message;   // set by EditProfilePage after saving
 
-  // States: loading, 404, other errors
+  // States: loading, 404 / invalid ID, other errors
   if (isLoading) return <LoadingState />;
-  if (isError) {
-    const notFound = error?.response?.status === 404;
+  if (isError || !profile) {
+    const notFound = !error || error?.response?.status === 404;
     return (
       <Paper sx={{ maxWidth: 800, mx: 'auto' }}>
         <PageTitle>{notFound ? 'Không tìm thấy người dùng' : 'Lỗi tải trang cá nhân'}</PageTitle>
@@ -144,7 +144,7 @@ function ProfileView({ id }) {
           {/* Row 2: name and counts, full width */}
           <Box sx={{ mt: { xs: 2, sm: 1.5 }, textAlign: { xs: 'center', sm: 'left' } }}>
             <Typography variant="h5" component="h1" sx={{ overflowWrap: 'anywhere' }}>{profile.fullName}</Typography>
-            {rel && (
+            {rel && rel.status !== 'BLOCKED' && (
               <Stack direction="row" spacing={2} useFlexGap
                      sx={{ mt: 0.5, flexWrap: 'wrap', justifyContent: { xs: 'center', sm: 'flex-start' } }}>
                 <Stat value={rel.friendCount} label="bạn bè"

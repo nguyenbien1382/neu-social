@@ -25,6 +25,7 @@ export default function MentionField({ mention, inputRef: outerRef, onKeyDown, s
     .filter((u) => fold(u.fullName).includes(fold(query.trim())))
     .slice(0, MAX_SUGGESTIONS);
   const open = matches.length > 0;
+  const activeIndex = open ? Math.min(active, matches.length - 1) : 0;
 
   const detect = (text, caret) => {
     const m = TRIGGER.exec(text.slice(0, caret));
@@ -33,9 +34,11 @@ export default function MentionField({ mention, inputRef: outerRef, onKeyDown, s
   };
 
   const pick = (user) => {
+    if (!user || query === null) return;
     const el = inputRef.current;
     const caret = el?.selectionStart ?? mention.value.length;
     const at = caret - query.length - 1;                 // where the "@" is
+    if (at < 0) { setQuery(null); return; }
     const inserted = `@${user.fullName} `;
     mention.setValue(mention.value.slice(0, at) + inserted + mention.value.slice(caret));
     mention.addMention({ name: user.fullName, id: user.id });
@@ -53,7 +56,7 @@ export default function MentionField({ mention, inputRef: outerRef, onKeyDown, s
       if (e.key === 'Enter' || e.key === 'Tab') {
         if (e.nativeEvent.isComposing || e.keyCode === 229) return;
         e.preventDefault();
-        pick(matches[active]);
+        pick(matches[activeIndex]);
         return;
       }
       if (e.key === 'Escape') { e.stopPropagation(); setQuery(null); return; }
@@ -83,19 +86,19 @@ export default function MentionField({ mention, inputRef: outerRef, onKeyDown, s
             'aria-haspopup': 'listbox',
             'aria-expanded': open,
             'aria-controls': open ? listboxId : undefined,
-            'aria-activedescendant': open && matches[active] ? `${listboxId}-opt-${matches[active].id}` : undefined,
+            'aria-activedescendant': open && matches[activeIndex] ? `${listboxId}-opt-${matches[activeIndex].id}` : undefined,
           },
         }}
       />
       <Popper open={open && Boolean(anchorEl)} anchorEl={anchorEl} placement="bottom-start"
-              sx={{ zIndex: 'modal', width: anchorEl?.offsetWidth, maxWidth: 360 }}>
+              sx={{ zIndex: (t) => t.zIndex.modal + 1, width: anchorEl?.offsetWidth, maxWidth: 360 }}>
         <ClickAwayListener onClickAway={() => setQuery(null)}>
           <Paper id={listboxId} elevation={6} role="listbox" aria-label="Gợi ý nhắc tên" sx={{ mt: 0.5, py: 0.5 }}>
             <Typography variant="caption" color="text.secondary" sx={{ px: 1.5, display: 'block' }}>
               Nhắc đến bạn bè
             </Typography>
             {matches.map((u, i) => (
-              <MenuItem key={u.id} id={`${listboxId}-opt-${u.id}`} selected={i === active} role="option" aria-selected={i === active}
+              <MenuItem key={u.id} id={`${listboxId}-opt-${u.id}`} selected={i === activeIndex} role="option" aria-selected={i === activeIndex}
                         // mousedown, not click: a click would blur the text box first and close the list
                         onMouseDown={(e) => { e.preventDefault(); pick(u); }}
                         sx={{ gap: 1.25, py: 0.75 }}>

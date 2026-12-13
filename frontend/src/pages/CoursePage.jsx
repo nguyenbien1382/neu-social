@@ -34,8 +34,8 @@ export default function CoursePage() {
   const tab = TABS.some(([k]) => k === searchParams.get('tab')) ? searchParams.get('tab') : 'posts';
 
   if (isLoading) return <LoadingState />;
-  if (isError) {
-    const notFound = error?.response?.status === 404;
+  if (isError || !course) {
+    const notFound = !error || error?.response?.status === 404;
     return (
       <Paper sx={{ maxWidth: 900, mx: 'auto' }}>
         <PageTitle>{notFound ? 'Không tìm thấy học phần' : 'Lỗi tải học phần'}</PageTitle>

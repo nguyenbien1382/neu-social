@@ -18,7 +18,10 @@ import vn.neu.edu.social.group.repository.StudyGroupRepository;
 import vn.neu.edu.social.interaction.entity.Comment;
 import vn.neu.edu.social.interaction.entity.CommentStatus;
 import vn.neu.edu.social.interaction.repository.CommentRepository;
-import vn.neu.edu.social.post.service.PostLookup;
+import vn.neu.edu.social.post.entity.Post;
+import vn.neu.edu.social.post.entity.PostStatus;
+import vn.neu.edu.social.post.repository.PostRepository;
+import vn.neu.edu.social.post.service.PostAccessPolicy;
 import vn.neu.edu.social.report.dto.ReportRequest;
 import vn.neu.edu.social.report.dto.ReportTarget;
 import vn.neu.edu.social.report.dto.ReportedContentResponse;
@@ -45,7 +48,8 @@ class ReportServiceTest {
     @Mock ReportRepository reportRepository;
     @Mock ReportTargetResolver resolver;
     @Mock SocialGuard socialGuard;
-    @Mock PostLookup postLookup;
+    @Mock PostRepository postRepository;
+    @Mock PostAccessPolicy postAccessPolicy;
     @Mock CommentRepository commentRepository;
     @Mock StudyGroupRepository groupRepository;
     @Mock AccountRepository accountRepository;
@@ -84,7 +88,48 @@ class ReportServiceTest {
     }
 
     @Test
+    void create_commentOnInaccessiblePost_usesUniformNotFoundMessage() {
+        Comment c = new Comment();
+        c.setId(20L);
+        c.setPostId(10L);
+        c.setAuthorId(2L);
+        c.setStatus(CommentStatus.VISIBLE);
+        Post privatePost = new Post();
+        privatePost.setId(10L);
+        privatePost.setStatus(PostStatus.VISIBLE);
+        when(commentRepository.findById(20L)).thenReturn(Optional.of(c));
+        when(socialGuard.isActive(2L)).thenReturn(true);
+        when(socialGuard.isBlocked(1L, 2L)).thenReturn(false);
+        when(postRepository.findById(10L)).thenReturn(Optional.of(privatePost));
+        when(postAccessPolicy.canView(me, privatePost)).thenReturn(false);
+
+        AppException e = assertThrows(AppException.class,
+                () -> service.create(me, new ReportRequest(ReportTargetType.COMMENT, 20L, ReportReason.SPAM, null)));
+
+        assertEquals(HttpStatus.NOT_FOUND, e.getStatus());
+        assertEquals("Nội dung bị báo cáo không tồn tại", e.getMessage());
+    }
+
+    @Test
+    void create_hiddenPost_isNotFound() {
+        Post hidden = new Post();
+        hidden.setId(10L);
+        hidden.setStatus(PostStatus.HIDDEN);
+        when(postRepository.findById(10L)).thenReturn(Optional.of(hidden));
+
+        AppException e = assertThrows(AppException.class,
+                () -> service.create(me, new ReportRequest(ReportTargetType.POST, 10L, ReportReason.SPAM, null)));
+
+        assertEquals(HttpStatus.NOT_FOUND, e.getStatus());
+    }
+
+    @Test
     void create_storesImmutablePreviewSnapshot_andReportedContentReturnsIt() {
+        Post post = new Post();
+        post.setId(10L);
+        post.setStatus(PostStatus.VISIBLE);
+        when(postRepository.findById(10L)).thenReturn(Optional.of(post));
+        when(postAccessPolicy.canView(me, post)).thenReturn(true);
         when(resolver.resolve(ReportTargetType.POST, 10L))
                 .thenReturn(Optional.of(new ReportTarget(ReportTargetType.POST, 10L, 2L, "original spam", "VISIBLE", 10L)));
         when(reportRepository.existsByReporterIdAndTargetTypeAndTargetIdAndStatus(

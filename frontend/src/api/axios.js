@@ -29,6 +29,7 @@ api.interceptors.response.use(
     if (!canRetry) return Promise.reject(error);
 
     original._retry = true;
+    let newToken;
     try {
       // If several requests fail at once, they all wait for the same refresh call
       refreshPromise ??= axios
@@ -43,16 +44,22 @@ api.interceptors.response.use(
           refreshPromise = null;
         });
 
-      const newToken = await refreshPromise;
-      original.headers.Authorization = `Bearer ${newToken}`;
-      return api(original);
+      newToken = await refreshPromise;
     } catch (refreshError) {
-      tokenStorage.clear();
-      if (!PUBLIC_PATHS.includes(window.location.pathname)) {
-        window.location.href = '/login';
+      const status = refreshError?.response?.status;
+      const isAuthFailure =
+        refreshError?.message === 'Invalid refresh response' ||
+        status === 400 || status === 401 || status === 403;
+      if (isAuthFailure) {
+        tokenStorage.clear();
+        if (!PUBLIC_PATHS.includes(window.location.pathname)) {
+          window.location.href = '/login';
+        }
       }
       return Promise.reject(refreshError);
     }
+    original.headers.Authorization = `Bearer ${newToken}`;
+    return api(original);
   }
 );
 

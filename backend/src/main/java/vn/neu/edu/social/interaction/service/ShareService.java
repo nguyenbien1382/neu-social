@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.neu.edu.social.auth.entity.AccountRole;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.group.GroupAccessChecker;
@@ -66,9 +67,11 @@ public class ShareService {
         postRepository.save(share);
         textService.afterPostSaved(me, share, null);          // hashtags and @mentions in the message
 
-        // UC08 step 8. Links to the original, which its author can always see
-        // (never notify across a block, possible if the original was anonymous in a group)
-        if (!socialGuard.isBlocked(me.id(), original.getAuthorId())) {
+        // UC08 step 8. Links to the original, which its author can still see (never notify across a block
+        // or to a locked/kicked author who can no longer view the original)
+        if (!socialGuard.isBlocked(me.id(), original.getAuthorId())
+                && socialGuard.isActive(original.getAuthorId())
+                && accessPolicy.canView(new AuthUser(original.getAuthorId(), null, AccountRole.USER), original)) {
             notificationService.notify(original.getAuthorId(), me.id(), NotificationType.SHARE,
                     "POST", original.getId(), "đã chia sẻ bài viết của bạn");
         }

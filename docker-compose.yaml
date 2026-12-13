@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:17
+    container_name: neu-social-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+  mail:
+    image: axllent/mailpit
+    container_name: neu-social-mail
+    ports:
+      - "1025:1025"   # SMTP: the backend sends mail here
+      - "8025:8025"   # web inbox: open in the browser
+volumes:
+  pgdata:

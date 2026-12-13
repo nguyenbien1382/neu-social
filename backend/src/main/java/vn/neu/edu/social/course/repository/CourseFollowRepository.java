@@ -20,6 +20,10 @@ public interface CourseFollowRepository extends JpaRepository<CourseFollow, Cour
            nativeQuery = true)
     int insertIgnore(@Param("accountId") Long accountId, @Param("courseId") Long courseId);
 
+    @Modifying
+    @Query("delete from CourseFollow f where f.id = :id")
+    int deleteIfExists(@Param("id") CourseFollow.Id id);
+
     long countByIdCourseId(Long courseId);
 
     @Query("""

@@ -6,7 +6,7 @@ import { BellOff, Inbox, MessagesSquare, SquarePen } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useConversations, useRequestCount } from '../../hooks/useChat';
 import { useAuth } from '../../context/AuthContext';
-import { EmptyState, LoadingState } from '../ui/States';
+import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import NewGroupChatDialog from './NewGroupChatDialog';
 import ChatAvatar from './ChatAvatar';
 
@@ -43,7 +43,10 @@ export default function ConversationList({ activeId }) {
       </Tabs>
 
       {isLoading && <LoadingState compact />}
-      {!isLoading && conversations.length === 0 && (requests ? (
+      {conversationQuery.isError && (
+        <ErrorState compact error={conversationQuery.error} onRetry={() => conversationQuery.refetch()} />
+      )}
+      {!isLoading && !conversationQuery.isError && conversations.length === 0 && (requests ? (
         <EmptyState compact icon={Inbox} title="Không có tin nhắn chờ"
                     description="Tin nhắn từ người chưa là bạn bè sẽ nằm ở đây cho đến khi bạn chấp nhận." />
       ) : (
@@ -55,7 +58,7 @@ export default function ConversationList({ activeId }) {
         {conversations.map((c) => {
           const last = c.lastMessage;
           const unread = c.unreadCount > 0;
-          const prefix = !last ? '' : last.senderId === user.id ? 'Bạn: '
+          const prefix = !last ? '' : last.senderId === user?.id ? 'Bạn: '
             : c.type === 'GROUP' ? `${last.senderName}: ` : '';
           return (
             <ListItemButton key={c.id} selected={c.id === activeId}

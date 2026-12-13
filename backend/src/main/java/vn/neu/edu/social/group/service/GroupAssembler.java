@@ -72,13 +72,14 @@ public class GroupAssembler {
                     g.getCohort(),
                     memberCounts.getOrDefault(g.getId(), 0L),
                     moderator ? pendingCounts.getOrDefault(g.getId(), 0L) : 0L,
-                    ownerId == null ? null : owners.get(ownerId),
+                    ownerId == null ? null : owners.getOrDefault(ownerId, new UserCard(ownerId, "Người dùng", null)),
                     g.getCreatedAt(),
                     m != null ? m.getStatus().name() : invite != null ? "INVITED" : "NONE",
-                    m == null ? null : m.getRole().name(),
+                    joined ? m.getRole().name() : null,
                     canViewContent,
                     moderator,
-                    invite == null ? null : owners.get(invite.getInviterId()));
+                    invite == null ? null : owners.getOrDefault(
+                            invite.getInviterId(), new UserCard(invite.getInviterId(), "Người dùng", null)));
         }).toList();
     }
 

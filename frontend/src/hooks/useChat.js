@@ -41,7 +41,12 @@ export const useRequestCount = () =>
 /** [{ user, lastReadAt }] for the other members; refreshed by READ events */
 export const useReads = (id) => {
   const numId = toId(id);
-  return useQuery({ queryKey: ['conversations', 'reads', numId], queryFn: () => chatApi.reads(numId), enabled: Boolean(numId) });
+  return useQuery({
+    queryKey: ['conversations', 'reads', numId],
+    queryFn: () => chatApi.reads(numId),
+    enabled: Boolean(numId),
+    refetchInterval: usePolling(),
+  });
 };
 
 /** Text search inside one conversation (at least 2 characters, accents ignored) */
@@ -134,6 +139,7 @@ export function useSendMessage(id) {
     mutationFn: (body) => chatApi.send(numId, body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['messages', numId] });
+      queryClient.invalidateQueries({ queryKey: ['conversations', 'detail', numId] });
       queryClient.invalidateQueries({ queryKey: ['conversations', 'list'] });
       queryClient.invalidateQueries({ queryKey: ['conversations', 'unread'] });
       queryClient.invalidateQueries({ queryKey: ['conversations', 'requestCount'] });
@@ -147,6 +153,7 @@ export const usePinnedMessages = (id) => {
     queryKey: ['conversations', 'pins', numId],
     queryFn: () => chatApi.pins(numId),
     enabled: Boolean(numId),
+    refetchInterval: usePolling(),
   });
 };
 

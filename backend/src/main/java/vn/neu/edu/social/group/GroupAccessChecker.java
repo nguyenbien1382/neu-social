@@ -15,4 +15,7 @@ public interface GroupAccessChecker {
 
     /** Is this account a joined OWNER or MODERATOR of the group (may remove posts and comments there)? */
     boolean isModerator(Long accountId, Long groupId);
+
+    /** True when the group does not exist or has been permanently deleted (gone even for admins). */
+    boolean isDeletedGroup(Long groupId);
 }

@@ -10,12 +10,22 @@ import org.springframework.data.repository.query.Param;
 import vn.neu.edu.social.chat.entity.Conversation;
 import vn.neu.edu.social.chat.entity.ConversationType;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 public interface ConversationRepository extends JpaRepository<Conversation, Long> {
 
     @Query(value = "SELECT pg_advisory_xact_lock(hashtext('direct_chat:' || :key))", nativeQuery = true)
     void lockDirectKey(@Param("key") String directKey);
+
+    /** Lightweight projection so Conversation is not cached in L1 before an optional FOR UPDATE lock. */
+    interface ConversationHeader {
+        ConversationType getType();
+        LocalDateTime getLastMessageAt();
+    }
+
+    @Query("select c.type as type, c.lastMessageAt as lastMessageAt from Conversation c where c.id = :id")
+    Optional<ConversationHeader> findHeaderById(@Param("id") Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Conversation c where c.id = :id")

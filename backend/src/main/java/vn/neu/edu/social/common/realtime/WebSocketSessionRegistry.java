@@ -33,7 +33,11 @@ public class WebSocketSessionRegistry {
         if (prev != null && !prev.equals(accountId)) {
             removeFromAccount(prev, sessionId);
         }
-        sessionsByAccount.computeIfAbsent(accountId, k -> ConcurrentHashMap.newKeySet()).add(sessionId);
+        sessionsByAccount.compute(accountId, (k, set) -> {
+            Set<String> target = (set != null) ? set : ConcurrentHashMap.newKeySet();
+            target.add(sessionId);
+            return target;
+        });
     }
 
     public void unregisterSession(String sessionId) {

@@ -62,13 +62,21 @@ class ReportHandlingServiceTest {
         return r;
     }
 
+    private void stubReport(Report r) {
+        when(reportRepository.findTargetRefById(r.getId())).thenReturn(Optional.of(new ReportRepository.TargetRef() {
+            @Override public ReportTargetType getTargetType() { return r.getTargetType(); }
+            @Override public Long getTargetId() { return r.getTargetId(); }
+        }));
+        when(reportRepository.findById(r.getId())).thenReturn(Optional.of(r));
+    }
+
     private ReportTarget postIn(String state) {
         return new ReportTarget(ReportTargetType.POST, POST_ID, POST_AUTHOR, "spam", state, POST_ID);
     }
 
     @Test
     void reject_withMeasures_isRefused() {
-        when(reportRepository.findById(1L)).thenReturn(Optional.of(report(1L, 5L)));
+        stubReport(report(1L, 5L));
         HandleReportRequest request = new HandleReportRequest(
                 ReportDecision.REJECT, List.of(ModerationMeasure.WARN_USER), null);
 
@@ -80,7 +88,7 @@ class ReportHandlingServiceTest {
 
     @Test
     void resolve_withoutAnyMeasure_isRefused() {
-        when(reportRepository.findById(1L)).thenReturn(Optional.of(report(1L, 5L)));
+        stubReport(report(1L, 5L));
         HandleReportRequest request = new HandleReportRequest(ReportDecision.RESOLVE, List.of(), "Lý do");
 
         AppException e = assertThrows(AppException.class, () -> service.handle(admin, 1L, request));
@@ -92,7 +100,7 @@ class ReportHandlingServiceTest {
     void handledReport_cannotBeHandledAgain() {
         Report done = report(1L, 5L);
         done.setStatus(ReportStatus.RESOLVED);
-        when(reportRepository.findById(1L)).thenReturn(Optional.of(done));
+        stubReport(done);
         HandleReportRequest request = new HandleReportRequest(ReportDecision.REJECT, null, null);
 
         AppException e = assertThrows(AppException.class, () -> service.handle(admin, 1L, request));
@@ -104,11 +112,13 @@ class ReportHandlingServiceTest {
     void resolve_appliesTheMeasures_andClosesEveryPendingReportOnTheSameTarget() {
         Report first = report(1L, 5L);
         Report second = report(2L, 6L);
-        when(reportRepository.findById(1L)).thenReturn(Optional.of(first));
+        stubReport(first);
         // Resolved once before the measures, once after: hidePost really hides it, so the second
         // look sees HIDDEN and the reporters' notifications point at the report, not the post
+        ReportTarget hidden = postIn("HIDDEN");
         when(resolver.resolve(ReportTargetType.POST, POST_ID))
-                .thenReturn(Optional.of(postIn("VISIBLE")), Optional.of(postIn("HIDDEN")));
+                .thenReturn(Optional.of(postIn("VISIBLE")), Optional.of(hidden));
+        when(resolver.isDirectlyOpenable(hidden)).thenReturn(false);
         when(reportRepository.findByTargetTypeAndTargetIdAndStatus(
                 ReportTargetType.POST, POST_ID, ReportStatus.PENDING)).thenReturn(List.of(first, second));
 
@@ -129,7 +139,7 @@ class ReportHandlingServiceTest {
 
     @Test
     void resolve_withNullMeasureElement_isRefused() {
-        when(reportRepository.findById(1L)).thenReturn(Optional.of(report(1L, 5L)));
+        stubReport(report(1L, 5L));
         HandleReportRequest request = new HandleReportRequest(
                 ReportDecision.RESOLVE, java.util.Arrays.asList((ModerationMeasure) null), "Lý do");
 
@@ -142,8 +152,10 @@ class ReportHandlingServiceTest {
     @Test
     void resolve_withOnlyAWarning_letsTheReporterOpenThePostFromTheNotification() {
         Report first = report(1L, 5L);
-        when(reportRepository.findById(1L)).thenReturn(Optional.of(first));
-        when(resolver.resolve(ReportTargetType.POST, POST_ID)).thenReturn(Optional.of(postIn("VISIBLE")));
+        stubReport(first);
+        ReportTarget visible = postIn("VISIBLE");
+        when(resolver.resolve(ReportTargetType.POST, POST_ID)).thenReturn(Optional.of(visible));
+        when(resolver.isDirectlyOpenable(visible)).thenReturn(true);
         when(reportRepository.findByTargetTypeAndTargetIdAndStatus(
                 ReportTargetType.POST, POST_ID, ReportStatus.PENDING)).thenReturn(List.of(first));
 

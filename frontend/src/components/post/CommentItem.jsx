@@ -44,7 +44,7 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
 
   const avatarSize = AVATAR_SIZE[depth];
   // The backend names anonymous authors "Ẩn danh"; comments show a fuller label
-  const authorName = comment.anonymous ? 'Người dùng ẩn danh' : comment.author.fullName;
+  const authorName = comment.anonymous ? 'Người dùng ẩn danh' : (comment.author?.fullName ?? 'Người dùng');
 
   // Levels 1 and 2 open their own reply box; level 3 asks its level-2 parent to open one,
   // because the backend stores a reply to a level-3 comment under that parent
@@ -54,7 +54,7 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
   };
   const handleReplyClick = () => {
     // A named author becomes a real mention in the reply; an anonymous one stays plain text
-    const target = { id: comment.id, name: authorName, authorId: comment.anonymous ? null : comment.author.id };
+    const target = { id: comment.id, name: authorName, authorId: comment.anonymous ? null : comment.author?.id };
     if (canHaveReplies) openReply(target);
     else onReplyTo(target);
   };
@@ -121,12 +121,14 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
                 </ActionLink>
                 <ActionLink onClick={handleReplyClick}>Trả lời</ActionLink>
                 {comment.canAccept && !comment.accepted && (
-                  <ActionLink onClick={() => accept.mutate({ postId: post.id, commentId: comment.id })}>
+                  <ActionLink disabled={accept.isPending}
+                              onClick={() => accept.mutate({ postId: post.id, commentId: comment.id })}>
                     Chọn làm câu trả lời
                   </ActionLink>
                 )}
-                {comment.accepted && post.mine && (
-                  <ActionLink onClick={() => accept.mutate({ postId: post.id, commentId: null })}>
+                {comment.accepted && post.mine && post.status !== 'HIDDEN' && (
+                  <ActionLink disabled={accept.isPending}
+                              onClick={() => accept.mutate({ postId: post.id, commentId: null })}>
                     Bỏ chọn câu trả lời
                   </ActionLink>
                 )}
@@ -135,6 +137,11 @@ export default function CommentItem({ comment, post, depth = 1, onReplyTo }) {
                 {/* canEdit is true only for the author, so this hides "Báo cáo" on your own comments */}
                 {!comment.canEdit && <ActionLink onClick={() => setReporting(true)}>Báo cáo</ActionLink>}
               </Stack>
+              {accept.isError && (
+                <Typography variant="caption" color="error" component="p" sx={{ ml: 0.5, mt: 0.25 }}>
+                  {getErrorMessage(accept.error)}
+                </Typography>
+              )}
             </>
           )}
 

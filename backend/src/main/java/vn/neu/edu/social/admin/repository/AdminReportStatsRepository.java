@@ -41,6 +41,7 @@ public interface AdminReportStatsRepository extends Repository<AdminLog, Long> {
             FROM accounts a
             LEFT JOIN profiles p ON p.account_id = a.id
             WHERE a.role = 'USER'
+              AND a.status <> 'DELETED'
               AND a.created_at < :end
               AND (:majorId = -1 OR p.major_id = :majorId)
             """, nativeQuery = true)
@@ -60,6 +61,7 @@ public interface AdminReportStatsRepository extends Repository<AdminLog, Long> {
                 FROM accounts a
                 LEFT JOIN profiles p ON p.account_id = a.id
                 WHERE a.role = 'USER'
+                  AND a.status <> 'DELETED'
                   AND a.created_at >= CAST(:start AS timestamp)
                   AND a.created_at <  CAST(:end AS timestamp)
                   AND (:majorId = -1 OR p.major_id = :majorId)
@@ -75,12 +77,13 @@ public interface AdminReportStatsRepository extends Repository<AdminLog, Long> {
                                      @Param("end") LocalDateTime end,
                                      @Param("majorId") long majorId);
 
-    /** "YYYY-MM-DD" of the first USER account (major filter applied), or null if there is none. */
+    /** "YYYY-MM-DD" of the first non-deleted USER account (major filter applied), or null if there is none. */
     @Query(value = """
             SELECT to_char(min(a.created_at), 'YYYY-MM-DD')
             FROM accounts a
             LEFT JOIN profiles p ON p.account_id = a.id
             WHERE a.role = 'USER'
+              AND a.status <> 'DELETED'
               AND (:majorId = -1 OR p.major_id = :majorId)
             """, nativeQuery = true)
     String firstUserDay(@Param("majorId") long majorId);
@@ -102,17 +105,23 @@ public interface AdminReportStatsRepository extends Repository<AdminLog, Long> {
      * course's posts. interactionCount = likes + comments + shares on those posts. Single-pass CTEs.
      */
     @Query(value = """
-            WITH pc AS (
-                SELECT course_id, count(*) AS cnt FROM posts
-                WHERE course_id IS NOT NULL AND status <> 'DELETED'
+            WITH live_posts AS (
+                SELECT p.id, p.course_id
+                FROM posts p
+                LEFT JOIN study_groups g ON g.id = p.group_id
+                WHERE p.course_id IS NOT NULL
+                  AND p.status <> 'DELETED'
+                  AND (p.group_id IS NULL OR g.status <> 'DELETED')
+            ),
+            pc AS (
+                SELECT course_id, count(*) AS cnt FROM live_posts
                 GROUP BY course_id
             ),
             dc AS (
                 SELECT p.course_id, count(*) AS cnt
                 FROM post_attachments pa
                 JOIN files fl ON fl.id = pa.file_id AND fl.file_type = 'DOCUMENT'
-                JOIN posts p ON p.id = pa.post_id
-                WHERE p.course_id IS NOT NULL AND p.status <> 'DELETED'
+                JOIN live_posts p ON p.id = pa.post_id
                 GROUP BY p.course_id
             ),
             gc AS (
@@ -122,20 +131,22 @@ public interface AdminReportStatsRepository extends Repository<AdminLog, Long> {
             ),
             lc AS (
                 SELECT p.course_id, count(*) AS cnt
-                FROM post_likes l JOIN posts p ON p.id = l.post_id
-                WHERE p.course_id IS NOT NULL AND p.status <> 'DELETED'
+                FROM post_likes l JOIN live_posts p ON p.id = l.post_id
                 GROUP BY p.course_id
             ),
             cc AS (
                 SELECT p.course_id, count(*) AS cnt
-                FROM comments cm JOIN posts p ON p.id = cm.post_id
-                WHERE p.course_id IS NOT NULL AND p.status <> 'DELETED' AND cm.status <> 'DELETED'
+                FROM comments cm JOIN live_posts p ON p.id = cm.post_id
+                WHERE cm.status <> 'DELETED'
                 GROUP BY p.course_id
             ),
             sc AS (
                 SELECT p.course_id, count(*) AS cnt
-                FROM posts s JOIN posts p ON p.id = s.original_post_id
-                WHERE p.course_id IS NOT NULL AND p.status <> 'DELETED' AND s.status <> 'DELETED'
+                FROM posts s
+                LEFT JOIN study_groups sg ON sg.id = s.group_id
+                JOIN live_posts p ON p.id = s.original_post_id
+                WHERE s.status <> 'DELETED'
+                  AND (s.group_id IS NULL OR sg.status <> 'DELETED')
                 GROUP BY p.course_id
             )
             SELECT c.id   AS "id",

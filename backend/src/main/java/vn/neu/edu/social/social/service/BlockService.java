@@ -6,6 +6,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.neu.edu.social.auth.entity.AccountRole;
+import vn.neu.edu.social.auth.entity.AccountStatus;
 import vn.neu.edu.social.auth.repository.AccountRepository;
 import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.common.PageResponse;
@@ -36,7 +38,11 @@ public class BlockService {
         if (me.equals(targetId)) {
             throw new AppException(HttpStatus.BAD_REQUEST, "Không thể chặn chính mình");
         }
-        if (!accountRepository.existsById(targetId)) {
+        friendshipRepository.lockPair(Math.min(me, targetId), Math.max(me, targetId));
+        boolean blockable = accountRepository.findById(targetId)
+                .filter(a -> a.getStatus() == AccountStatus.ACTIVE && a.getRole() == AccountRole.USER)
+                .isPresent();
+        if (!blockable || blockRepository.existsById(new BlockId(targetId, me))) {
             throw new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng");
         }
         if (blockRepository.insertIgnore(me, targetId) == 0) {
@@ -46,6 +52,8 @@ public class BlockService {
         // Blocking drops follows and group invites, while keeping ACCEPTED friendships hidden
         followRepository.deleteBetween(me, targetId);
         groupInviteRepository.deleteBetween(me, targetId);
+        notificationService.removeFollow(me, targetId);
+        notificationService.removeFollow(targetId, me);
         // A pending request in either direction is dropped (with its notification): otherwise it would
         // stay in the incoming list and could still be accepted. Unblocking does not bring it back.
         friendshipRepository.findBetween(me, targetId)
@@ -54,11 +62,14 @@ public class BlockService {
                     friendshipRepository.delete(f);
                     notificationService.removeFriendRequest(f.getReceiverId(), f.getSenderId());
                 });
+        notificationService.refresh(me);
     }
 
     @Transactional
     public void unblock(Long me, Long targetId) {
-        blockRepository.deleteById(new BlockId(me, targetId));
+        if (blockRepository.deleteIfExists(new BlockId(me, targetId)) > 0) {
+            notificationService.refresh(me);
+        }
     }
 
     @Transactional(readOnly = true)

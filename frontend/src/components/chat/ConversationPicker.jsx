@@ -1,6 +1,6 @@
 import { Box, Button } from '@mui/material';
 import { Check, MessagesSquare } from 'lucide-react';
-import { EmptyState, LoadingState } from '../ui/States';
+import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import PickRow from '../ui/PickRow';
 import ChatAvatar from './ChatAvatar';
 
@@ -11,6 +11,7 @@ import ChatAvatar from './ChatAvatar';
  */
 export default function ConversationPicker({ conversations, isLoading, sent, sending = [], onSend, query }) {
   if (isLoading) return <LoadingState compact />;
+  if (query?.isError) return <ErrorState compact error={query.error} onRetry={() => query.refetch()} />;
   if (conversations.length === 0) {
     return (
       <EmptyState compact icon={MessagesSquare} title="Bạn chưa có cuộc trò chuyện nào"

@@ -35,10 +35,7 @@ public class SaveService {
      */
     @Transactional
     public SaveResponse unsave(AuthUser me, Long postId) {
-        SavedPostId id = new SavedPostId(me.id(), postId);
-        if (savedPostRepository.existsById(id)) {
-            savedPostRepository.deleteById(id);
-        }
+        savedPostRepository.deleteIfExists(new SavedPostId(me.id(), postId));
         return new SaveResponse(false);
     }
 }

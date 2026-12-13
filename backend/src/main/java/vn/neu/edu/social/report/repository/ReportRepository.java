@@ -12,8 +12,18 @@ import vn.neu.edu.social.report.entity.ReportTargetType;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 public interface ReportRepository extends JpaRepository<Report, Long> {
+
+    /** Lightweight projection loaded before lockTarget so Report is not cached in L1 before locking. */
+    interface TargetRef {
+        ReportTargetType getTargetType();
+        Long getTargetId();
+    }
+
+    @Query("select r.targetType as targetType, r.targetId as targetId from Report r where r.id = :id")
+    Optional<TargetRef> findTargetRefById(@Param("id") Long id);
 
     @Query(value = "SELECT pg_advisory_xact_lock(hashtext('report:' || :type || ':' || CAST(:targetId AS TEXT)))",
            nativeQuery = true)

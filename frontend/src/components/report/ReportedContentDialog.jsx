@@ -59,7 +59,9 @@ export default function ReportedContentDialog({ reportId, onClose }) {
             </Box>
             {!link && data.targetType !== 'MESSAGE' && (
               <Typography variant="caption" color="text.secondary">
-                Nội dung này không còn mở được, bạn chỉ có thể xem lại phần đã báo cáo.
+                {data.state === 'VISIBLE' || data.state === 'ACTIVE'
+                  ? 'Đây là bản lưu nội dung tại thời điểm bạn gửi báo cáo.'
+                  : 'Nội dung này không còn mở được, bạn chỉ có thể xem lại phần đã báo cáo.'}
               </Typography>
             )}
           </Stack>

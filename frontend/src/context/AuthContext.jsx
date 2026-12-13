@@ -25,10 +25,11 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const data = await authApi.login({ email, password });
+    queryClient.clear();
     tokenStorage.save(data.accessToken, data.refreshToken);
     setUser(data.user);
     return data.user;
-  }, []);
+  }, [queryClient]);
 
   const logout = useCallback(() => {
     tokenStorage.clear();

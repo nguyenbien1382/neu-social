@@ -21,15 +21,27 @@ public interface PostLikeRepository extends JpaRepository<PostLike, PostLikeId> 
            nativeQuery = true)
     int insertIgnore(@Param("postId") Long postId, @Param("accountId") Long accountId);
 
+    @Modifying
+    @Query("delete from PostLike l where l.id = :id")
+    int deleteIfExists(@Param("id") PostLikeId id);
+
     @Query(value = "SELECT id FROM post_likes WHERE post_id = :postId AND account_id = :accountId", nativeQuery = true)
     Optional<Long> findCursorId(@Param("postId") Long postId, @Param("accountId") Long accountId);
 
-    long countByIdPostId(Long postId);
+    @Query("""
+           select count(l) from PostLike l
+           where l.id.postId = :postId
+             and exists (select 1 from Account a where a.id = l.id.accountId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
+           """)
+    long countByIdPostId(@Param("postId") Long postId);
 
     @Query("""
            select l.id.postId as id, count(l) as total
            from PostLike l
            where l.id.postId in :ids
+             and exists (select 1 from Account a where a.id = l.id.accountId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
            group by l.id.postId
            """)
     List<IdCount> countByPostIds(@Param("ids") Collection<Long> ids);
@@ -43,7 +55,7 @@ public interface PostLikeRepository extends JpaRepository<PostLike, PostLikeId> 
              and l.id.accountId not in :excluded
              and exists (select 1 from Account a where a.id = l.id.accountId
                          and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
-           order by l.createdAt desc
+           order by l.createdAt desc, l.id.accountId desc
            """,
            countQuery = """
            select count(l) from PostLike l

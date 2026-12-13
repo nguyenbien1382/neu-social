@@ -152,6 +152,7 @@ public class ModerationService {
         if (p.getStatus() != PostStatus.VISIBLE) throw bad("Bài viết không ở trạng thái hiển thị");
         String reason = requireNote(note);
         p.setStatus(PostStatus.HIDDEN);
+        p.setPinnedAt(null);
         notificationService.notify(p.getAuthorId(), null, NotificationType.WARNING, "POST", postId,
                 "Bài viết của bạn đã bị ẩn do vi phạm quy định. Lý do: " + reason);
         log(admin, AdminAction.HIDE_POST, "POST", postId, reportId, reason);
@@ -161,6 +162,10 @@ public class ModerationService {
     public void unhidePost(AuthUser admin, Long postId, String note) {
         Post p = postRepository.findById(postId).orElseThrow(() -> notFound("Bài viết không tồn tại"));
         if (p.getStatus() != PostStatus.HIDDEN) throw bad("Bài viết không ở trạng thái bị ẩn");
+        if (p.getGroupId() != null && groupRepository.findById(p.getGroupId())
+                .filter(g -> g.getStatus() != GroupStatus.DELETED).isEmpty()) {
+            throw bad("Không thể khôi phục bài viết trong nhóm đã bị xóa");
+        }
         p.setStatus(PostStatus.VISIBLE);
         log(admin, AdminAction.UNHIDE_POST, "POST", postId, null, note);
     }
@@ -169,6 +174,9 @@ public class ModerationService {
 
     @Transactional
     public void hideComment(AuthUser admin, Long commentId, String note, Long reportId) {
+        long postId = commentRepository.findPostIdById(commentId)
+                .orElseThrow(() -> notFound("Bình luận không tồn tại"));
+        commentRepository.lockPostComments(postId);
         Comment c = commentRepository.findById(commentId)
                 .orElseThrow(() -> notFound("Bình luận không tồn tại"));
         if (c.getStatus() != CommentStatus.VISIBLE) throw bad("Bình luận không ở trạng thái hiển thị");
@@ -184,9 +192,19 @@ public class ModerationService {
 
     @Transactional
     public void unhideComment(AuthUser admin, Long commentId, String note) {
+        long postId = commentRepository.findPostIdById(commentId)
+                .orElseThrow(() -> notFound("Bình luận không tồn tại"));
+        commentRepository.lockPostComments(postId);
         Comment c = commentRepository.findById(commentId)
                 .orElseThrow(() -> notFound("Bình luận không tồn tại"));
         if (c.getStatus() != CommentStatus.HIDDEN) throw bad("Bình luận không ở trạng thái bị ẩn");
+        Post post = postRepository.findById(c.getPostId())
+                .filter(p -> p.getStatus() != PostStatus.DELETED)
+                .orElseThrow(() -> bad("Không thể khôi phục bình luận của bài viết đã bị xóa"));
+        if (post.getGroupId() != null && groupRepository.findById(post.getGroupId())
+                .filter(g -> g.getStatus() != GroupStatus.DELETED).isEmpty()) {
+            throw bad("Không thể khôi phục bình luận trong nhóm đã bị xóa");
+        }
         if (c.getParentId() != null) {
             boolean parentVisible = commentRepository.findById(c.getParentId())
                     .filter(p -> p.getStatus() == CommentStatus.VISIBLE).isPresent();

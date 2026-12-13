@@ -28,7 +28,8 @@ function useAdminMutation(mutationFn) {
   return useMutation({
     mutationFn,
     onSuccess: () => {
-      ['admin', 'post', 'feed', 'group', 'profile'].forEach((key) =>
+      ['admin', 'post', 'feed', 'userPosts', 'group', 'groups', 'groupPosts', 'groupPinned',
+        'coursePosts', 'questions', 'hashtagPosts', 'comments', 'replies', 'profile', 'search'].forEach((key) =>
         queryClient.invalidateQueries({ queryKey: [key] }));
     },
   });

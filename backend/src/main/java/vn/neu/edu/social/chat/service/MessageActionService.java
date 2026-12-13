@@ -45,6 +45,7 @@ public class MessageActionService {
     public void recall(AuthUser me, Long messageId) {
         Message m = chatAccess.requireMessage(messageId, me.id());
         chatAccess.requireNotBlockedInDirect(m.getConversationId(), me.id());
+        chatAccess.requireDirectPeerActive(m.getConversationId(), me.id());
         if (!m.getSenderId().equals(me.id())) {
             throw new AppException(HttpStatus.FORBIDDEN, "Bạn chỉ có thể thu hồi tin nhắn của mình");
         }
@@ -63,9 +64,7 @@ public class MessageActionService {
     @Transactional
     public void hideForMe(AuthUser me, Long messageId) {
         Message m = chatAccess.requireMessage(messageId, me.id());
-        if (!hiddenRepository.existsById(new MessageHiddenId(messageId, me.id()))) {
-            hiddenRepository.save(new MessageHidden(messageId, me.id()));
-        }
+        hiddenRepository.insertIgnore(messageId, me.id());
         publisher.publish(List.of(me.id()), RealtimeEvent.message(m.getConversationId()));  // my other tabs
     }
 
@@ -74,7 +73,9 @@ public class MessageActionService {
     @Transactional
     public void pin(AuthUser me, Long messageId) {
         Message m = chatAccess.requireMessage(messageId, me.id());
+        chatAccess.requireRequestAccepted(chatAccess.requireMember(m.getConversationId(), me.id()));
         chatAccess.requireNotBlockedInDirect(m.getConversationId(), me.id());
+        chatAccess.requireDirectPeerActive(m.getConversationId(), me.id());
         if (m.isGone()) throw bad("Không thể ghim tin nhắn đã bị thu hồi");
         if (m.isPinned()) return;
         m.setPinnedAt(LocalDateTime.now());
@@ -85,7 +86,9 @@ public class MessageActionService {
     @Transactional
     public void unpin(AuthUser me, Long messageId) {
         Message m = chatAccess.requireMessage(messageId, me.id());
+        chatAccess.requireRequestAccepted(chatAccess.requireMember(m.getConversationId(), me.id()));
         chatAccess.requireNotBlockedInDirect(m.getConversationId(), me.id());
+        chatAccess.requireDirectPeerActive(m.getConversationId(), me.id());
         if (!m.isPinned()) return;
         m.setPinnedAt(null);
         m.setPinnedBy(null);
@@ -107,7 +110,9 @@ public class MessageActionService {
     public void react(AuthUser me, Long messageId, String emoji) {
         socialGuard.requireActive(me.id());
         Message m = chatAccess.requireMessage(messageId, me.id());
+        chatAccess.requireRequestAccepted(chatAccess.requireMember(m.getConversationId(), me.id()));
         chatAccess.requireNotBlockedInDirect(m.getConversationId(), me.id());
+        chatAccess.requireDirectPeerActive(m.getConversationId(), me.id());
         if (m.isGone()) throw bad("Không thể bày tỏ cảm xúc với tin nhắn đã bị thu hồi");
 
         String value = emoji.trim();
@@ -120,10 +125,11 @@ public class MessageActionService {
     @Transactional
     public void unreact(AuthUser me, Long messageId) {
         Message m = chatAccess.requireMessage(messageId, me.id());
+        chatAccess.requireRequestAccepted(chatAccess.requireMember(m.getConversationId(), me.id()));
         chatAccess.requireNotBlockedInDirect(m.getConversationId(), me.id());
+        chatAccess.requireDirectPeerActive(m.getConversationId(), me.id());
         MessageReactionId id = new MessageReactionId(messageId, me.id());
-        if (reactionRepository.existsById(id)) {
-            reactionRepository.deleteById(id);
+        if (reactionRepository.deleteIfExists(id) > 0) {
             notifyMembers(m);
         }
     }

@@ -50,6 +50,7 @@ public class FileStorageService {
     private static final Set<String> IMAGE_EXT = Set.of("jpg", "jpeg", "png", "gif", "webp");
     private static final Set<String> DOCUMENT_EXT =
             Set.of("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "zip");
+    private static final Set<String> ZIP_BASED_EXT = Set.of("zip", "docx", "xlsx", "pptx");
 
     private final StoredFileRepository fileRepository;
     private final AccountRepository accountRepository;
@@ -89,11 +90,14 @@ public class FileStorageService {
         if (file.getSize() > limit) {
             throw bad("Tệp vượt quá dung lượng cho phép (" + limit / 1024 / 1024 + " MB)");
         }
-        if (type == FileType.IMAGE && !looksLikeImage(file)) {
+        if (type == FileType.IMAGE && !looksLikeImage(file, ext)) {
             throw bad("Tệp không phải là ảnh hợp lệ");
         }
         if ("pdf".equals(ext) && !looksLikePdf(file)) {
             throw bad("Tệp không phải là PDF hợp lệ");
+        }
+        if (ZIP_BASED_EXT.contains(ext) && !looksLikeZip(file)) {
+            throw bad("Tệp không đúng định dạng cho phép");
         }
 
         LocalDate today = LocalDate.now();
@@ -108,6 +112,11 @@ public class FileStorageService {
                 Files.copy(in, target);
             }
         } catch (IOException e) {
+            try {
+                Files.deleteIfExists(target);
+            } catch (IOException ex) {
+                log.warn("Failed to clean up partial upload {}", target, ex);
+            }
             throw new AppException(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể lưu tệp");
         }
 
@@ -129,7 +138,7 @@ public class FileStorageService {
 
         StoredFile stored = new StoredFile();
         stored.setUploader(accountRepository.getReferenceById(uploaderId));
-        stored.setOriginalName(original.length() > 255 ? original.substring(0, 255) : original);
+        stored.setOriginalName(truncatePreservingExtension(original, ext, 255));
         stored.setStoragePath(relative);
         stored.setFileType(type);
         stored.setSize(file.getSize());
@@ -151,8 +160,25 @@ public class FileStorageService {
     @Transactional
     public String publishAvatar(Long fileId, Long accountId) {
         StoredFile f = getOwnedImage(fileId, accountId);
+        if (!f.isPublicAsset() && fileRepository.isAttachedToContent(f.getId())) {
+            throw bad("Ảnh đã được đính kèm trong nội dung khác, vui lòng tải ảnh đại diện mới");
+        }
         f.setPublicAsset(true);
         return "/uploads/" + f.getStoragePath();
+    }
+
+    /**
+     * Revokes public_asset when an old avatar URL is no longer referenced by any profile,
+     * active/locked group, or conversation (call after updating/clearing the owner's avatarUrl).
+     */
+    @Transactional
+    public void unpublishAvatar(String oldAvatarUrl) {
+        if (oldAvatarUrl == null || !oldAvatarUrl.startsWith("/uploads/")) return;
+        String storagePath = oldAvatarUrl.substring("/uploads/".length());
+        fileRepository.flush();
+        if (!fileRepository.isAvatarUrlInUse(oldAvatarUrl)) {
+            fileRepository.findByStoragePath(storagePath).ifPresent(f -> f.setPublicAsset(false));
+        }
     }
 
     public String publicUrl(StoredFile f) {
@@ -208,17 +234,21 @@ public class FileStorageService {
         }
     }
 
-    // Checks the first bytes (the "magic number") of JPG, PNG, GIF and WEBP
-    private boolean looksLikeImage(MultipartFile file) {
+    /** Checks the magic bytes strictly against the declared image extension. */
+    private boolean looksLikeImage(MultipartFile file, String ext) {
         try (InputStream in = file.getInputStream()) {
             byte[] h = in.readNBytes(12);
             if (h.length < 12) return false;
-            boolean jpg = (h[0] & 0xFF) == 0xFF && (h[1] & 0xFF) == 0xD8;
-            boolean png = (h[0] & 0xFF) == 0x89 && h[1] == 'P' && h[2] == 'N' && h[3] == 'G';
-            boolean gif = h[0] == 'G' && h[1] == 'I' && h[2] == 'F';
-            boolean webp = h[0] == 'R' && h[1] == 'I' && h[2] == 'F' && h[3] == 'F'
-                    && h[8] == 'W' && h[9] == 'E' && h[10] == 'B' && h[11] == 'P';
-            return jpg || png || gif || webp;
+            return switch (ext) {
+                case "jpg", "jpeg" -> (h[0] & 0xFF) == 0xFF && (h[1] & 0xFF) == 0xD8 && (h[2] & 0xFF) == 0xFF;
+                case "png" -> (h[0] & 0xFF) == 0x89 && h[1] == 'P' && h[2] == 'N' && h[3] == 'G'
+                        && h[4] == 0x0D && h[5] == 0x0A && h[6] == 0x1A && h[7] == 0x0A;
+                case "gif" -> h[0] == 'G' && h[1] == 'I' && h[2] == 'F' && h[3] == '8'
+                        && (h[4] == '7' || h[4] == '9') && h[5] == 'a';
+                case "webp" -> h[0] == 'R' && h[1] == 'I' && h[2] == 'F' && h[3] == 'F'
+                        && h[8] == 'W' && h[9] == 'E' && h[10] == 'B' && h[11] == 'P';
+                default -> false;
+            };
         } catch (IOException e) {
             return false;
         }
@@ -231,6 +261,28 @@ public class FileStorageService {
         } catch (IOException e) {
             return false;
         }
+    }
+
+    private boolean looksLikeZip(MultipartFile file) {
+        try (InputStream in = file.getInputStream()) {
+            byte[] h = in.readNBytes(4);
+            return h.length >= 4 && h[0] == 0x50 && h[1] == 0x4B
+                    && ((h[2] == 0x03 && h[3] == 0x04)
+                    || (h[2] == 0x05 && h[3] == 0x06)
+                    || (h[2] == 0x07 && h[3] == 0x08));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    static String truncatePreservingExtension(String original, String ext, int maxLen) {
+        if (original.length() <= maxLen) return original;
+        String suffix = "." + ext;
+        int baseMax = Math.max(1, maxLen - suffix.length());
+        int dot = original.lastIndexOf('.');
+        String base = dot > 0 ? original.substring(0, dot) : original;
+        if (base.length() > baseMax) base = base.substring(0, baseMax);
+        return base + suffix;
     }
 
     private AppException bad(String message) {

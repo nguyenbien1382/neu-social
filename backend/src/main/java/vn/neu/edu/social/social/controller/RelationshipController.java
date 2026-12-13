@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.*;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.ApiResponse;
 import vn.neu.edu.social.common.PageResponse;
+import vn.neu.edu.social.common.Paging;
 import vn.neu.edu.social.social.dto.UserListItem;
 import vn.neu.edu.social.social.dto.RelationshipResponse;
 import vn.neu.edu.social.social.service.BlockService;
@@ -29,7 +30,7 @@ public class RelationshipController {
     @GetMapping("/{id:\\d+}/relationship")
     public ApiResponse<RelationshipResponse> relationship(@AuthenticationPrincipal AuthUser user,
                                                           @PathVariable Long id) {
-        return ApiResponse.ok(relationshipService.get(user.id(), id));
+        return ApiResponse.ok(relationshipService.get(user, id));
     }
 
     @PostMapping("/{id:\\d+}/follow")
@@ -60,28 +61,28 @@ public class RelationshipController {
     public ApiResponse<PageResponse<UserListItem>> friendsOf(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
                                                              @RequestParam(defaultValue = "0") int page,
                                                              @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(listService.friendsOf(user, id, Math.max(0, page), cap(size)));
+        return ApiResponse.ok(listService.friendsOf(user, id, Paging.page(page), cap(size)));
     }
 
     @GetMapping("/{id:\\d+}/followers")
     public ApiResponse<PageResponse<UserListItem>> followers(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
                                                              @RequestParam(defaultValue = "0") int page,
                                                              @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(listService.followersOf(user, id, Math.max(0, page), cap(size)));
+        return ApiResponse.ok(listService.followersOf(user, id, Paging.page(page), cap(size)));
     }
 
     @GetMapping("/{id:\\d+}/following")
     public ApiResponse<PageResponse<UserListItem>> following(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
                                                              @RequestParam(defaultValue = "0") int page,
                                                              @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(listService.followingOf(user, id, Math.max(0, page), cap(size)));
+        return ApiResponse.ok(listService.followingOf(user, id, Paging.page(page), cap(size)));
     }
 
     @GetMapping("/{id:\\d+}/mutual-friends")
     public ApiResponse<PageResponse<UserListItem>> mutual(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
                                                           @RequestParam(defaultValue = "0") int page,
                                                           @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(listService.mutualFriends(user, id, Math.max(0, page), cap(size)));
+        return ApiResponse.ok(listService.mutualFriends(user, id, Paging.page(page), cap(size)));
     }
 
     /** "Có thể bạn biết": people to add, for new users with an empty feed. */
@@ -91,12 +92,12 @@ public class RelationshipController {
         return ApiResponse.ok(listService.suggestions(user, Math.max(1, Math.min(size, 30))));
     }
 
-    private int cap(int size) { return Math.max(1, Math.min(size, 50)); }
+    private int cap(int size) { return Paging.size(size, 50); }
 
     @GetMapping("/me/blocks")
     public ApiResponse<PageResponse<UserListItem>> blocks(@AuthenticationPrincipal AuthUser user,
                                                           @RequestParam(defaultValue = "0") int page,
                                                           @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(blockService.blockedUsers(user.id(), Math.max(0, page), Math.max(1, Math.min(size, 50))));
+        return ApiResponse.ok(blockService.blockedUsers(user.id(), Paging.page(page), cap(size)));
     }
 }

@@ -17,11 +17,24 @@ public interface CommentLikeRepository extends JpaRepository<CommentLike, Commen
            nativeQuery = true)
     int insertIgnore(@Param("commentId") Long commentId, @Param("accountId") Long accountId);
 
-    long countByIdCommentId(Long commentId);
+    @Modifying
+    @Query("delete from CommentLike l where l.id = :id")
+    int deleteIfExists(@Param("id") CommentLike.Id id);
+
+    @Query("""
+           select count(l) from CommentLike l
+           where l.id.commentId = :commentId
+             and exists (select 1 from Account a where a.id = l.id.accountId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
+           """)
+    long countByIdCommentId(@Param("commentId") Long commentId);
 
     @Query("""
            select l.id.commentId as id, count(l) as total from CommentLike l
-           where l.id.commentId in :ids group by l.id.commentId
+           where l.id.commentId in :ids
+             and exists (select 1 from Account a where a.id = l.id.accountId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
+           group by l.id.commentId
            """)
     List<IdCount> countByCommentIds(@Param("ids") Collection<Long> ids);
 

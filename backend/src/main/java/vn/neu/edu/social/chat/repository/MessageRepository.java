@@ -66,12 +66,13 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
     List<Message> findLatest(@Param("ids") Collection<Long> ids, @Param("me") Long me,
                              @Param("group") ConversationType group);
 
-    /** Rows of [conversationId, unread count] for one member (uses message id cursor, excludes hidden & pre-join). */
+    /** Rows of [conversationId, unread count] for one member (excludes recalled, hidden, deleted-for-me & pre-join). */
     @Query("""
            select m.conversationId, count(m) from Message m, ConversationMember cm, Conversation cv
            where cm.id.conversationId = m.conversationId and cm.id.accountId = :me
              and cv.id = m.conversationId
              and m.conversationId in :ids and m.senderId <> :me
+             and m.recalledAt is null and m.hiddenAt is null
              and (cv.type <> :group or m.createdAt >= cm.joinedAt)
              and ((cm.lastReadMessageId is not null and m.id > cm.lastReadMessageId)
                   or (cm.lastReadMessageId is null and (cm.lastReadAt is null or m.createdAt > cm.lastReadAt)))
@@ -82,13 +83,19 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
     List<Object[]> countUnread(@Param("me") Long me, @Param("ids") Collection<Long> ids,
                                @Param("group") ConversationType group);
 
-    /** Badge on the messages icon: conversations with unread messages, muted ones and message requests excluded. */
+    /** Badge on the messages icon: conversations with unread live messages, muted/requests/blocked-direct excluded. */
     @Query("""
            select count(distinct m.conversationId) from Message m, ConversationMember cm, Conversation cv
            where cm.id.conversationId = m.conversationId and cm.id.accountId = :me
              and cv.id = m.conversationId
              and cm.muted = false and cm.requestPending = false and m.senderId <> :me
+             and m.recalledAt is null and m.hiddenAt is null
              and (cv.type <> :group or m.createdAt >= cm.joinedAt)
+             and (cv.type = :group or not exists (
+                   select 1 from ConversationMember other, Block b
+                   where other.id.conversationId = cv.id and other.id.accountId <> :me
+                     and ((b.id.blockerId = :me and b.id.blockedId = other.id.accountId)
+                       or (b.id.blockerId = other.id.accountId and b.id.blockedId = :me))))
              and ((cm.lastReadMessageId is not null and m.id > cm.lastReadMessageId)
                   or (cm.lastReadMessageId is null and (cm.lastReadAt is null or m.createdAt > cm.lastReadAt)))
              and not exists (select 1 from MessageHidden h
@@ -96,11 +103,17 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
            """)
     long countUnreadConversations(@Param("me") Long me, @Param("group") ConversationType group);
 
-    /** Message requests waiting for me that have at least one message. */
+    /** Message requests waiting for me that have at least one live message (excluding blocked peers). */
     @Query("""
            select count(distinct m.conversationId) from Message m, ConversationMember cm
            where cm.id.conversationId = m.conversationId and cm.id.accountId = :me
              and cm.requestPending = true
+             and m.recalledAt is null and m.hiddenAt is null
+             and not exists (
+                   select 1 from ConversationMember other, Block b
+                   where other.id.conversationId = cm.id.conversationId and other.id.accountId <> :me
+                     and ((b.id.blockerId = :me and b.id.blockedId = other.id.accountId)
+                       or (b.id.blockerId = other.id.accountId and b.id.blockedId = :me)))
            """)
     long countRequests(@Param("me") Long me);
 
@@ -122,8 +135,8 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
                          @Param("since") LocalDateTime since, @Param("limit") int limit);
 
     /**
-     * Was this file sent (and not recalled) in a conversation the account belongs to, in a message
-     * they may see? (document downloads)
+     * Was this file sent (and not recalled, hidden by admin, or deleted "for me") in a conversation the
+     * account belongs to, in a message they may see? (document downloads)
      */
     @Query("""
            select count(m) > 0 from Message m, ConversationMember cm, Conversation cv
@@ -131,6 +144,8 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
              and cv.id = m.conversationId
              and (cv.type <> :group or m.createdAt >= cm.joinedAt)
              and m.file.id = :fileId and m.recalledAt is null and m.hiddenAt is null
+             and not exists (select 1 from MessageHidden h
+                             where h.id.messageId = m.id and h.id.accountId = :me)
            """)
     boolean isFileSharedWith(@Param("fileId") Long fileId, @Param("me") Long me,
                              @Param("group") ConversationType group);

@@ -36,7 +36,7 @@ export default function HomeRail() {
   const groupsQuery = useMyGroups('JOINED');
   const { data: incomingCount = 0 } = useIncomingCount();
   const groups = groupsQuery.data?.pages[0]?.items.slice(0, MAX_GROUPS) ?? [];
-  const firstName = user.fullName?.trim().split(' ').pop();
+  const firstName = user?.fullName?.trim().split(' ').pop() ?? '';
 
   return (
     // Scrolls on its own when it is taller than the screen, so the lower cards stay reachable
@@ -49,10 +49,10 @@ export default function HomeRail() {
         <Box aria-hidden sx={{ position: 'absolute', width: 140, height: 140, borderRadius: '50%', right: -50,
                                top: -60, bgcolor: 'primary.main', opacity: 0.35 }} />
         <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', position: 'relative' }}>
-          <Avatar component={RouterLink} to={`/users/${user.id}`} src={user.avatarUrl ?? undefined}
-                  alt="" aria-label={`Trang cá nhân của ${user.fullName}`}
+          <Avatar component={RouterLink} to={user ? `/users/${user.id}` : '/'} src={user?.avatarUrl ?? undefined}
+                  alt="" aria-label={`Trang cá nhân của ${user?.fullName ?? ''}`}
                   sx={{ width: 46, height: 46, textDecoration: 'none', border: 2, borderColor: 'onNavy.muted' }}>
-            {user.fullName?.[0]}
+            {user?.fullName?.[0]}
           </Avatar>
           <Box sx={{ minWidth: 0 }}>
             <Typography variant="caption" sx={{ color: 'onNavy.secondary' }}>{greeting()},</Typography>
@@ -116,7 +116,7 @@ export default function HomeRail() {
                         sx={{ justifyContent: 'flex-start', gap: 1.5, p: 1, borderRadius: 2, textAlign: 'left',
                               transition: 'background-color 160ms', '&:hover': { bgcolor: 'action.hover' } }}>
               <Avatar variant="rounded" src={g.avatarUrl ?? undefined} sx={{ width: 38, height: 38, borderRadius: 2.5 }}>
-                {g.name[0]}
+                {g.name?.[0]}
               </Avatar>
               <Box sx={{ minWidth: 0 }}>
                 <Typography variant="body2" noWrap sx={{ fontWeight: 600, color: 'secondary.main' }}>{g.name}</Typography>

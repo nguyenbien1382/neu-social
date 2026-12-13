@@ -4,6 +4,7 @@ import { Alert, Avatar, Box, Button, Chip, Link, Paper, Stack, Typography } from
 import { Download, FileText, SearchX } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import { fileApi } from '../../api/fileApi';
+import { getBlobErrorMessage } from '../../utils/errors';
 import { formatSize } from '../../utils/format';
 import { PdfPreviewButton } from '../ui/PdfPreview';
 
@@ -14,7 +15,7 @@ export function UserResult({ item }) {
            sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1.5, textDecoration: 'none', color: 'inherit',
                  transition: 'border-color 160ms, box-shadow 160ms',
                  '&:hover': { borderColor: 'primary.light', boxShadow: 3 } }}>
-      <Avatar src={user.avatarUrl ?? undefined} sx={{ width: 44, height: 44 }}>{user.fullName[0]}</Avatar>
+      <Avatar src={user.avatarUrl ?? undefined} sx={{ width: 44, height: 44 }}>{user.fullName?.[0]}</Avatar>
       <Typography noWrap sx={{ flex: 1, minWidth: 0, fontWeight: 600, color: 'secondary.main' }}>{user.fullName}</Typography>
       {friend && <Chip size="small" color="primary" label="Bạn bè" />}
     </Paper>
@@ -31,8 +32,8 @@ export function DocumentResult({ item }) {
     setDownloading(true);
     try {
       await fileApi.download(item.fileId, item.originalName);
-    } catch {
-      setError('Không thể tải tệp, vui lòng thử lại');
+    } catch (err) {
+      setError(await getBlobErrorMessage(err, 'Không thể tải tệp, vui lòng thử lại'));
     } finally {
       setDownloading(false);
     }
@@ -49,7 +50,7 @@ export function DocumentResult({ item }) {
           <Typography noWrap sx={{ fontWeight: 600, color: 'secondary.main' }}>{item.originalName}</Typography>
           <Typography variant="body2" color="text.secondary">
             {/* An anonymous uploader comes back as the "Ẩn danh" placeholder with no id: no link */}
-            {formatSize(item.size)} · {item.uploader.fullName} ·{' '}
+            {formatSize(item.size)} · {item.uploader?.fullName} ·{' '}
             {new Date(item.postedAt).toLocaleDateString('vi-VN')} ·{' '}
             <Link component={RouterLink} to={`/posts/${item.postId}`}>Xem bài viết</Link>
           </Typography>

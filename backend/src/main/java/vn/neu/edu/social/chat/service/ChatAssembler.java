@@ -14,6 +14,7 @@ import vn.neu.edu.social.chat.entity.ConversationType;
 import vn.neu.edu.social.chat.entity.Message;
 import vn.neu.edu.social.chat.entity.MessageReaction;
 import vn.neu.edu.social.chat.repository.ConversationMemberRepository;
+import vn.neu.edu.social.chat.repository.MessageHiddenRepository;
 import vn.neu.edu.social.chat.repository.MessageReactionRepository;
 import vn.neu.edu.social.chat.repository.MessageRepository;
 import vn.neu.edu.social.file.entity.FileType;
@@ -44,6 +45,7 @@ public class ChatAssembler {
 
     private final ConversationMemberRepository memberRepository;
     private final MessageRepository messageRepository;
+    private final MessageHiddenRepository hiddenRepository;
     private final MessageReactionRepository reactionRepository;
     private final PostRepository postRepository;
     private final PostAccessPolicy postAccessPolicy;
@@ -130,11 +132,16 @@ public class ChatAssembler {
         // Quoted messages of replies (always in the same conversation)
         Set<Long> replyIds = messages.stream().map(Message::getReplyToId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<Long, Message> quoted = messageRepository.findAllById(replyIds).stream()
-                .collect(Collectors.toMap(Message::getId, m -> m));
+        Map<Long, Message> quoted = replyIds.isEmpty() ? Map.of()
+                : messageRepository.findAllById(replyIds).stream()
+                        .collect(Collectors.toMap(Message::getId, m -> m));
+        Set<Long> hiddenReplies = replyIds.isEmpty() ? Set.of()
+                : new HashSet<>(hiddenRepository.findHiddenMessageIds(viewer.id(), replyIds));
 
         Set<Long> accountIds = messages.stream().map(Message::getSenderId).collect(Collectors.toSet());
-        quoted.values().forEach(q -> accountIds.add(q.getSenderId()));
+        quoted.values().stream()
+                .filter(q -> !q.getCreatedAt().isBefore(since) && !hiddenReplies.contains(q.getId()))
+                .forEach(q -> accountIds.add(q.getSenderId()));
         Map<Long, UserCard> cards = userCards.load(accountIds);
 
         // Shared posts, kept only if this viewer may still see them
@@ -163,17 +170,19 @@ public class ChatAssembler {
                     gone || m.getPostId() == null ? null : posts.get(m.getPostId()),
                     m.getCreatedAt(), m.getSenderId().equals(viewer.id()),
                     recalled, m.isForwarded(), m.isPinned(),
-                    q == null ? null : quote(q, cards, since),
+                    q == null ? null : quote(q, cards, since, hiddenReplies.contains(q.getId())),
                     gone ? List.of() : summarize(reactions.getOrDefault(m.getId(), List.of()), viewer.id()),
                     m.getEditedAt() != null && !gone,
                     m.isHidden() && !recalled);
         }).toList();
     }
 
-    private ReplyPreview quote(Message q, Map<Long, UserCard> cards, LocalDateTime since) {
+    private ReplyPreview quote(Message q, Map<Long, UserCard> cards, LocalDateTime since, boolean hiddenForMe) {
         if (q.getCreatedAt().isBefore(since)) {
-            return new ReplyPreview(q.getId(), q.getSenderId(), card(cards, q.getSenderId()).fullName(),
-                    q.getMessageType().name(), "Tin nhắn trước khi bạn tham gia nhóm", false);
+            return new ReplyPreview(null, null, null, null, "Tin nhắn trước khi bạn tham gia nhóm", false);
+        }
+        if (hiddenForMe) {
+            return new ReplyPreview(null, null, null, null, "Bạn đã xóa tin nhắn này", true);
         }
         String text = q.isRecalled() ? "Tin nhắn đã bị thu hồi"
                 : q.isHidden() ? "Tin nhắn đã bị quản trị viên ẩn" : switch (q.getMessageType()) {

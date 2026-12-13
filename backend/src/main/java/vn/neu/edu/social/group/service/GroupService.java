@@ -25,6 +25,7 @@ import vn.neu.edu.social.group.entity.GroupRole;
 import vn.neu.edu.social.group.entity.GroupStatus;
 import vn.neu.edu.social.group.entity.MemberStatus;
 import vn.neu.edu.social.group.entity.StudyGroup;
+import vn.neu.edu.social.group.repository.GroupInviteRepository;
 import vn.neu.edu.social.group.repository.GroupMemberRepository;
 import vn.neu.edu.social.group.repository.StudyGroupRepository;
 import vn.neu.edu.social.interaction.repository.CommentRepository;
@@ -50,6 +51,7 @@ public class GroupService {
 
     private final StudyGroupRepository groupRepository;
     private final GroupMemberRepository memberRepository;
+    private final GroupInviteRepository inviteRepository;
     private final CourseRepository courseRepository;
     private final MajorRepository majorRepository;
     private final PostRepository postRepository;
@@ -97,13 +99,22 @@ public class GroupService {
     public void delete(AuthUser me, Long groupId) {
         StudyGroup group = requireActive(groupId);
         requireOwner(me, groupId);
+        String oldAvatar = group.getAvatarUrl();
         group.setStatus(GroupStatus.DELETED);            // decision 6
+        group.setAvatarUrl(null);
+        if (oldAvatar != null) {
+            fileStorageService.unpublishAvatar(oldAvatar);
+        }
+        inviteRepository.deleteByGroupId(groupId);
         // The group page and every post/comment in it are gone for good (a locked group can come back, so not then)
         notificationService.forgetTargets("GROUP", List.of(groupId));
         List<Long> postIds = postRepository.findIdsByGroupId(groupId);
+        postRepository.softDeleteByGroupId(groupId);
         notificationService.forgetTargets("POST", postIds);
         if (!postIds.isEmpty()) {
-            notificationService.forgetTargets("COMMENT", commentRepository.findIdsByPostIdIn(postIds));
+            List<Long> commentIds = commentRepository.findIdsByPostIdIn(postIds);
+            commentRepository.softDeleteByPostIdIn(postIds);
+            notificationService.forgetTargets("COMMENT", commentIds);
         }
     }
 
@@ -185,8 +196,11 @@ public class GroupService {
     }
 
     public void requireContentAccess(AuthUser me, Long groupId) {
-        requireActive(groupId);
-        if (me.role() != AccountRole.ADMIN && !groupAccess.canViewGroupContent(me.id(), groupId)) {
+        boolean admin = me.role() == AccountRole.ADMIN;
+        groupRepository.findById(groupId)
+                .filter(g -> g.getStatus() == GroupStatus.ACTIVE || (admin && g.getStatus() == GroupStatus.LOCKED))
+                .orElseThrow(this::notFound);
+        if (!admin && !groupAccess.canViewGroupContent(me.id(), groupId)) {
             throw new AppException(HttpStatus.FORBIDDEN, "Bạn cần tham gia nhóm để xem nội dung này");
         }
     }
@@ -207,7 +221,12 @@ public class GroupService {
         group.setPrivacy(req.privacy());
         group.setRequiresApproval(req.privacy() == GroupPrivacy.PRIVATE || req.requiresApproval());   // decision 1
         if (req.avatarFileId() != null) {
-            group.setAvatarUrl(fileStorageService.publishAvatar(req.avatarFileId(), me));
+            String oldAvatar = group.getAvatarUrl();
+            String nextAvatar = fileStorageService.publishAvatar(req.avatarFileId(), me);
+            group.setAvatarUrl(nextAvatar);
+            if (oldAvatar != null && !oldAvatar.equals(nextAvatar)) {
+                fileStorageService.unpublishAvatar(oldAvatar);
+            }
         }
     }
 
@@ -217,10 +236,15 @@ public class GroupService {
         java.util.Set<Long> active = new java.util.HashSet<>(accountRepository.findIdsByIdInAndStatus(
                 pending.stream().map(m -> m.getId().getAccountId()).toList(), AccountStatus.ACTIVE));
         for (GroupMember m : pending) {
-            if (!active.contains(m.getId().getAccountId())) continue;
+            Long memberId = m.getId().getAccountId();
+            if (!active.contains(memberId)) {
+                memberRepository.delete(m);
+                continue;
+            }
             m.setStatus(MemberStatus.JOINED);
             m.setJoinedAt(LocalDateTime.now());
-            notificationService.notify(m.getId().getAccountId(), ownerId, NotificationType.GROUP, "GROUP",
+            inviteRepository.deleteIfExists(new vn.neu.edu.social.group.entity.GroupInvite.Id(group.getId(), memberId));
+            notificationService.notify(memberId, ownerId, NotificationType.GROUP, "GROUP",
                     group.getId(), "đã duyệt yêu cầu tham gia nhóm \"" + group.getName() + "\" của bạn");
         }
     }

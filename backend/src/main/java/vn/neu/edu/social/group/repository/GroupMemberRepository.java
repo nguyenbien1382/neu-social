@@ -55,6 +55,30 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, GroupM
 
     long countByIdGroupIdAndStatus(Long groupId, MemberStatus status);
 
+    @Query(value = "SELECT pg_advisory_xact_lock(hashtext('group_member:' || CAST(:groupId AS TEXT) || ':' || CAST(:accountId AS TEXT)))",
+           nativeQuery = true)
+    void lockMember(@Param("groupId") long groupId, @Param("accountId") long accountId);
+
+    @Query("""
+           select count(m) from GroupMember m
+           where m.id.groupId = :groupId and m.status = :status
+             and exists (select 1 from Account a where a.id = m.id.accountId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
+           """)
+    long countActiveByGroupIdAndStatus(@Param("groupId") Long groupId, @Param("status") MemberStatus status);
+
+    @Query("""
+           select m from GroupMember m
+           where m.id.groupId = :groupId and m.status = vn.neu.edu.social.group.entity.MemberStatus.JOINED
+             and m.id.accountId <> :excludeAccountId
+             and exists (select 1 from Account a where a.id = m.id.accountId
+                         and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
+           order by case when m.role = vn.neu.edu.social.group.entity.GroupRole.MODERATOR then 0 else 1 end asc,
+                    m.joinedAt asc
+           """)
+    List<GroupMember> findActiveSuccessors(@Param("groupId") Long groupId,
+                                           @Param("excludeAccountId") Long excludeAccountId);
+
     /** Joined owner and moderators of a group: the people told about join requests. */
     @Query("""
            select m.id.accountId from GroupMember m

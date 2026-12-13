@@ -17,9 +17,16 @@ public interface FollowRepository extends JpaRepository<Follow, FollowId> {
            nativeQuery = true)
     int insertIgnore(@Param("followerId") Long followerId, @Param("followingId") Long followingId);
 
+    @Modifying
+    @Query("delete from Follow f where f.id = :id")
+    int deleteIfExists(@Param("id") FollowId id);
+
     @Query("""
            select count(f) from Follow f
            where f.id.followingId = :userId
+             and not exists (select 1 from Block b
+                             where (b.id.blockerId = f.id.followerId and b.id.blockedId = f.id.followingId)
+                                or (b.id.blockerId = f.id.followingId and b.id.blockedId = f.id.followerId))
              and exists (select 1 from Account a where a.id = f.id.followerId
                          and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
            """)
@@ -28,6 +35,9 @@ public interface FollowRepository extends JpaRepository<Follow, FollowId> {
     @Query("""
            select count(f) from Follow f
            where f.id.followerId = :userId
+             and not exists (select 1 from Block b
+                             where (b.id.blockerId = f.id.followerId and b.id.blockedId = f.id.followingId)
+                                or (b.id.blockerId = f.id.followingId and b.id.blockedId = f.id.followerId))
              and exists (select 1 from Account a where a.id = f.id.followingId
                          and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
            """)
@@ -46,14 +56,20 @@ public interface FollowRepository extends JpaRepository<Follow, FollowId> {
            select f from Follow f
            where f.id.followingId = :id
              and f.id.followerId not in :excluded
+             and not exists (select 1 from Block b
+                             where (b.id.blockerId = f.id.followerId and b.id.blockedId = f.id.followingId)
+                                or (b.id.blockerId = f.id.followingId and b.id.blockedId = f.id.followerId))
              and exists (select 1 from Account a where a.id = f.id.followerId
                          and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
-           order by f.createdAt desc
+           order by f.createdAt desc, f.id.followerId desc
            """,
            countQuery = """
            select count(f) from Follow f
            where f.id.followingId = :id
              and f.id.followerId not in :excluded
+             and not exists (select 1 from Block b
+                             where (b.id.blockerId = f.id.followerId and b.id.blockedId = f.id.followingId)
+                                or (b.id.blockerId = f.id.followingId and b.id.blockedId = f.id.followerId))
              and exists (select 1 from Account a where a.id = f.id.followerId
                          and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
            """)
@@ -66,14 +82,20 @@ public interface FollowRepository extends JpaRepository<Follow, FollowId> {
            select f from Follow f
            where f.id.followerId = :id
              and f.id.followingId not in :excluded
+             and not exists (select 1 from Block b
+                             where (b.id.blockerId = f.id.followerId and b.id.blockedId = f.id.followingId)
+                                or (b.id.blockerId = f.id.followingId and b.id.blockedId = f.id.followerId))
              and exists (select 1 from Account a where a.id = f.id.followingId
                          and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
-           order by f.createdAt desc
+           order by f.createdAt desc, f.id.followingId desc
            """,
            countQuery = """
            select count(f) from Follow f
            where f.id.followerId = :id
              and f.id.followingId not in :excluded
+             and not exists (select 1 from Block b
+                             where (b.id.blockerId = f.id.followerId and b.id.blockedId = f.id.followingId)
+                                or (b.id.blockerId = f.id.followingId and b.id.blockedId = f.id.followerId))
              and exists (select 1 from Account a where a.id = f.id.followingId
                          and a.status = vn.neu.edu.social.auth.entity.AccountStatus.ACTIVE)
            """)

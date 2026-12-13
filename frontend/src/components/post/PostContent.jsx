@@ -7,6 +7,7 @@ import {
   BookOpen, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, Download, FileText, Pin, X,
 } from 'lucide-react';
 import { fileApi } from '../../api/fileApi';
+import { getBlobErrorMessage } from '../../utils/errors';
 import { formatRelative } from '../../utils/time';
 import { formatSize, POST_VISIBILITY } from '../../utils/format';
 import { truncateRich } from '../../utils/richText';
@@ -82,7 +83,7 @@ function PostImages({ images, post, priority = false }) {
   useEffect(() => {
     if (viewIndex === null) return undefined;
     const onKey = (e) => {
-      if (e.target.closest('input, textarea')) return;   // moving the cursor in a comment box
+      if (e.target?.closest?.('input, textarea')) return;   // moving the cursor in a comment box
       if (e.key === 'ArrowLeft') setViewIndex((i) => Math.max(0, i - 1));
       if (e.key === 'ArrowRight') setViewIndex((i) => Math.min(images.length - 1, i + 1));
     };
@@ -175,7 +176,10 @@ function PostInfoPanel({ post, onClose }) {
         <Box>
           <AuthorLink author={post.author} anonymous={post.anonymous} sx={{ fontWeight: 600 }} />
           <Typography variant="body2" color="text.secondary">
-            {formatRelative(post.createdAt)} · {POST_VISIBILITY[post.visibility]}
+            {formatRelative(post.createdAt)} ·{' '}
+            {post.group
+              ? (post.group.privacy === 'PUBLIC' ? 'Nhóm công khai' : 'Nhóm riêng tư')
+              : POST_VISIBILITY[post.visibility]}
             {post.updatedAt && ' · đã chỉnh sửa'}
           </Typography>
         </Box>
@@ -210,8 +214,8 @@ function PostDocuments({ documents }) {
     setDownloadingId(doc.id);
     try {
       await fileApi.download(doc.id, doc.originalName);
-    } catch {
-      setError('Không thể tải tệp, vui lòng thử lại');
+    } catch (err) {
+      setError(await getBlobErrorMessage(err, 'Không thể tải tệp, vui lòng thử lại'));
     } finally {
       setDownloadingId(null);
     }

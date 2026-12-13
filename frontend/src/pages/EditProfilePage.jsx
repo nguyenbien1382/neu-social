@@ -134,9 +134,9 @@ function EditProfileForm({ profile, faculties, majors }) {
                   sx={{ width: 88, height: 88, fontSize: 34, border: 3, borderColor: 'background.paper', boxShadow: 1 }}>
             {form.fullName?.[0]}
           </Avatar>
-          <Button variant="outlined" component="label" startIcon={<Camera size={17} />}>
+          <Button variant="outlined" component="label" disabled={submitting} startIcon={<Camera size={17} />}>
             Đổi ảnh đại diện
-            <input hidden type="file" accept={IMAGE_TYPES.join(',')} onChange={handleAvatarPick} />
+            <input hidden type="file" accept={IMAGE_TYPES.join(',')} disabled={submitting} onChange={handleAvatarPick} />
           </Button>
         </Stack>
 
@@ -154,7 +154,8 @@ function EditProfileForm({ profile, faculties, majors }) {
         </TextField>
 
         <TextField select name="majorId" label="Chuyên ngành" fullWidth margin="normal"
-                   value={form.majorId} onChange={handleChange} disabled={form.facultyId === ''}>
+                   value={form.majorId} onChange={handleChange} disabled={form.facultyId === ''}
+                   helperText={form.facultyId !== '' && form.majorId === '' ? 'Hãy chọn chuyên ngành để lưu thông tin khoa/viện' : undefined}>
           <MenuItem value="">-- Chưa chọn --</MenuItem>
           {majorOptions.map((m) => <MenuItem key={m.id} value={m.id}>{m.name}</MenuItem>)}
         </TextField>

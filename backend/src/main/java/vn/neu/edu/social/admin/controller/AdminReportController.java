@@ -17,6 +17,7 @@ import vn.neu.edu.social.admin.service.ReportHandlingService;
 import vn.neu.edu.social.auth.security.AuthUser;
 import vn.neu.edu.social.common.ApiResponse;
 import vn.neu.edu.social.common.PageResponse;
+import vn.neu.edu.social.common.Paging;
 import vn.neu.edu.social.report.entity.ReportStatus;
 import vn.neu.edu.social.report.entity.ReportTargetType;
 
@@ -33,7 +34,7 @@ public class AdminReportController {
                                                            @RequestParam(required = false) ReportTargetType targetType,
                                                            @RequestParam(defaultValue = "0") int page,
                                                            @RequestParam(defaultValue = "15") int size) {
-        return ApiResponse.ok(queries.reports(status, targetType, Math.max(page, 0), Math.max(1, Math.min(size, 50))));
+        return ApiResponse.ok(queries.reports(status, targetType, Paging.page(page), Paging.size(size, 50)));
     }
 
     @PostMapping("/{id}/handle")

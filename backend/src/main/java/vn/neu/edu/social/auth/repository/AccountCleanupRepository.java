@@ -50,6 +50,10 @@ public interface AccountCleanupRepository extends Repository<Account, Long> {
     @Query(value = "DELETE FROM poll_votes WHERE account_id = :id", nativeQuery = true)
     int deletePollVotes(@Param("id") Long id);
 
+    @Modifying
+    @Query(value = "DELETE FROM message_reactions WHERE account_id = :id", nativeQuery = true)
+    int deleteMessageReactions(@Param("id") Long id);
+
     // ---------- own content ----------
 
     @Query(value = "SELECT id FROM posts WHERE author_id = :id AND status <> 'DELETED'", nativeQuery = true)
@@ -68,6 +72,13 @@ public interface AccountCleanupRepository extends Repository<Account, Long> {
            nativeQuery = true)
     int deleteComments(@Param("id") Long id);
 
+    @Query(value = """
+           SELECT c.id FROM comments c
+           JOIN comments parent ON c.parent_id = parent.id
+           WHERE parent.status = 'DELETED' AND c.status = 'VISIBLE'
+           """, nativeQuery = true)
+    List<Long> findVisibleRepliesOfDeletedComments();
+
     /**
      * Replies under a deleted comment go with it, as in CommentService.delete. Run twice: comments are
      * at most three levels deep.
@@ -79,6 +90,14 @@ public interface AccountCleanupRepository extends Repository<Account, Long> {
            WHERE c.parent_id = parent.id AND parent.status = 'DELETED' AND c.status = 'VISIBLE'
            """, nativeQuery = true)
     int deleteRepliesOfDeletedComments();
+
+    @Modifying
+    @Query(value = """
+           UPDATE posts p SET accepted_comment_id = NULL
+           FROM comments c
+           WHERE p.accepted_comment_id = c.id AND c.status = 'DELETED'
+           """, nativeQuery = true)
+    int clearDeletedAcceptedAnswers();
 
     // ---------- groups ----------
 
@@ -109,7 +128,8 @@ public interface AccountCleanupRepository extends Repository<Account, Long> {
     @Query(value = """
            UPDATE notifications n
            SET actor_id = sub.latest_actor,
-               actor_count = sub.cnt
+               actor_count = sub.cnt,
+               target_id = CASE WHEN n.type = 'FOLLOW' THEN sub.latest_actor ELSE n.target_id END
            FROM (
                SELECT na.notification_id,
                       COUNT(*)::int AS cnt,
@@ -118,7 +138,8 @@ public interface AccountCleanupRepository extends Repository<Account, Long> {
                GROUP BY na.notification_id
            ) sub
            WHERE n.id = sub.notification_id
-             AND (n.actor_id = :id OR n.actor_count <> sub.cnt)
+             AND (n.actor_id = :id OR n.actor_count <> sub.cnt
+                  OR (n.type = 'FOLLOW' AND n.target_id = :id))
            """, nativeQuery = true)
     int reconcileGroupedNotifications(@Param("id") Long id);
 

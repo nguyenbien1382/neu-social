@@ -52,7 +52,7 @@ public class DeadlineService {
         LocalDateTime now = LocalDateTime.now();
         List<GroupDeadline> rows = past
                 ? deadlineRepository.findTop20ByGroupIdAndDueAtBeforeOrderByDueAtDesc(groupId, now)
-                : deadlineRepository.findTop50ByGroupIdAndDueAtAfterOrderByDueAtAsc(groupId, now);
+                : deadlineRepository.findTop50ByGroupIdAndDueAtGreaterThanEqualOrderByDueAtAsc(groupId, now);
         return toResponses(rows, me, false);
     }
 
@@ -112,7 +112,8 @@ public class DeadlineService {
                 .filter(gid -> groupEntities.containsKey(gid) && groupEntities.get(gid).getStatus() == GroupStatus.ACTIVE)
                 .collect(Collectors.toSet());
         return rows.stream().map(d -> new DeadlineResponse(d.getId(), d.getGroupId(), groups.get(d.getGroupId()),
-                        d.getTitle(), d.getDescription(), d.getDueAt(), cards.get(d.getCreatedBy()),
+                        d.getTitle(), d.getDescription(), d.getDueAt(),
+                        cards.getOrDefault(d.getCreatedBy(), new UserCard(d.getCreatedBy(), "Người dùng", null)),
                         moderated.contains(d.getGroupId())))
                 .toList();
     }

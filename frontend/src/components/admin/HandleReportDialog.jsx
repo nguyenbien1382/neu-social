@@ -65,7 +65,7 @@ export default function HandleReportDialog({ report, onClose }) {
     );
 
   return (
-    <Dialog open onClose={close} fullWidth maxWidth="sm">
+    <Dialog open onClose={handle.isPending ? undefined : close} fullWidth maxWidth="sm">
       <DialogTitle>Báo cáo #{report.id}: {TARGET_LABEL[report.targetType]}</DialogTitle>
       <DialogContent>
         <Typography variant="body2">
@@ -80,7 +80,7 @@ export default function HandleReportDialog({ report, onClose }) {
 
         <Paper variant="outlined" sx={{ p: 1.5, my: 1.5, bgcolor: 'surface.muted' }}>
           <Typography variant="caption" color="text.secondary">
-            Nội dung bị báo cáo · {STATE_LABEL[report.targetState]}
+            Nội dung bị báo cáo · {STATE_LABEL[report.targetState] ?? report.targetState}
             {report.pendingOnTarget > 1 && ` · ${report.pendingOnTarget} báo cáo đang chờ`}
           </Typography>
           <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'break-word' }}>{stripMarkup(report.preview)}</Typography>
@@ -121,13 +121,13 @@ export default function HandleReportDialog({ report, onClose }) {
             <TextField
               fullWidth multiline minRows={2} sx={{ mt: 1 }}
               label={decision === 'RESOLVE' ? 'Lý do xử lý (gửi cho người vi phạm)' : 'Ghi chú (không bắt buộc)'}
-              value={note} onChange={(e) => setNote(e.target.value)} inputProps={{ maxLength: 500 }}
+              value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { maxLength: 500 } }}
             />
           </>
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={close}>Đóng</Button>
+        <Button onClick={close} disabled={handle.isPending}>Đóng</Button>
         {pending && (
           <Button variant="contained" disabled={invalid || handle.isPending} onClick={submit}>
             Xác nhận

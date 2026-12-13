@@ -66,6 +66,7 @@ export function RealtimeProvider({ children }) {
       if (type === 'NOTIFICATION') {
         queryClient.invalidateQueries({ queryKey: ['notifications'] });
         queryClient.invalidateQueries({ queryKey: ['friendRequests', 'incoming'] });
+        queryClient.invalidateQueries({ queryKey: ['groups', 'invites'] });
         return;
       }
       // Typing only shows a line under the messages: nothing to refetch
@@ -88,6 +89,10 @@ export function RealtimeProvider({ children }) {
         // A new message ends that person's typing line straight away
         if (accountId != null) stopTyping(conversationId, accountId);
         queryClient.invalidateQueries({ queryKey: ['messages', conversationId] });
+        // Pin/unpin/recall and replying to a message request also publish MESSAGE events
+        queryClient.invalidateQueries({ queryKey: ['conversations', 'pins', conversationId] });
+        queryClient.invalidateQueries({ queryKey: ['conversations', 'detail', conversationId] });
+        queryClient.invalidateQueries({ queryKey: ['messageSearch', conversationId] });
       } else if (conversationId != null) {
         queryClient.invalidateQueries({ queryKey: ['conversations', 'detail', conversationId] });
         queryClient.invalidateQueries({ queryKey: ['conversations', 'members', conversationId] });

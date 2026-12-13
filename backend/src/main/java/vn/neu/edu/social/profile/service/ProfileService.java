@@ -58,7 +58,12 @@ public class ProfileService {
         }
 
         if (req.avatarFileId() != null) {
-            p.setAvatarUrl(fileStorageService.publishAvatar(req.avatarFileId(), me.id()));
+            String oldAvatar = p.getAvatarUrl();
+            String nextAvatar = fileStorageService.publishAvatar(req.avatarFileId(), me.id());
+            p.setAvatarUrl(nextAvatar);
+            if (oldAvatar != null && !oldAvatar.equals(nextAvatar)) {
+                fileStorageService.unpublishAvatar(oldAvatar);
+            }
         }
         return toFull(p, true);   // changes are flushed when the transaction ends
     }

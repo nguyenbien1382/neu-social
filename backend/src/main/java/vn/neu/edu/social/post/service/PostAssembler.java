@@ -77,7 +77,7 @@ public class PostAssembler {
             originals = Map.of();
         } else if (viewer.role() == AccountRole.ADMIN) {
             originals = postRepository.findAllById(originalIds).stream()
-                    .filter(o -> o.getStatus() != PostStatus.DELETED)
+                    .filter(o -> accessPolicy.canView(viewer, o))
                     .collect(Collectors.toMap(Post::getId, o -> o));
         } else {
             originals = postRepository.findViewableByIds(viewer.id(), originalIds).stream()
@@ -125,9 +125,9 @@ public class PostAssembler {
             Post original = p.getOriginalPostId() == null ? null : originals.get(p.getOriginalPostId());
             PostResponse originalResponse = original == null ? null
                     : build(original, ctx, 0, 0, 0, false, false, false, null);
-            boolean shareable = (p.getPostType() == PostType.SHARE)
+            boolean shareable = p.getStatus() == PostStatus.VISIBLE && ((p.getPostType() == PostType.SHARE)
                     ? original != null && accessPolicy.isShareable(original)
-                    : accessPolicy.isShareable(p);
+                    : accessPolicy.isShareable(p));
             return build(p, ctx,
                     likes.getOrDefault(p.getId(), 0L),
                     comments.getOrDefault(p.getId(), 0L),
@@ -148,6 +148,8 @@ public class PostAssembler {
         GroupRef group = p.getGroupId() == null ? null : ctx.groups().get(p.getGroupId());
         boolean mine = p.getAuthorId().equals(viewer.id());
         boolean moderator = p.getGroupId() != null && ctx.moderatedGroups().contains(p.getGroupId());
+        boolean canDelete = viewer.role() == AccountRole.ADMIN
+                || ((mine || moderator) && p.getStatus() == PostStatus.VISIBLE);
         Long answer = p.getAcceptedCommentId() != null && ctx.visibleAnswers().contains(p.getAcceptedCommentId())
                 ? p.getAcceptedCommentId() : null;
         return new PostResponse(
@@ -160,7 +162,7 @@ public class PostAssembler {
                         .map(f -> new AttachmentItem(f.getId(), f.getFileType().name(), f.getOriginalName(),
                                 f.getSize(), fileStorageService.publicUrl(f)))
                         .toList(),
-                group, p.getCreatedAt(), p.getUpdatedAt(), mine, mine || moderator, p.isAnonymous(),
+                group, p.getCreatedAt(), p.getUpdatedAt(), mine, canDelete, p.isAnonymous(),
                 likeCount, commentCount, shareCount, likedByMe, savedByMe, shareable, original,
                 answer,
                 p.getGroupId() != null && p.getPinnedAt() != null,

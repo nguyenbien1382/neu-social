@@ -49,7 +49,7 @@ export default function AdminLayout() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { data } = useDashboard();
-  const pending = data?.totals.pendingReports ?? 0;
+  const pending = data?.totals?.pendingReports ?? 0;
 
   return (
     <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, minHeight: '100dvh' }}>

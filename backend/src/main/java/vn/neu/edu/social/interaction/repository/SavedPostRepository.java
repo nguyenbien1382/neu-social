@@ -18,6 +18,10 @@ public interface SavedPostRepository extends JpaRepository<SavedPost, SavedPostI
            nativeQuery = true)
     int insertIgnore(@Param("accountId") Long accountId, @Param("postId") Long postId);
 
+    @Modifying
+    @Query("delete from SavedPost s where s.id = :id")
+    int deleteIfExists(@Param("id") SavedPostId id);
+
     @Query(value = "SELECT id FROM saved_posts WHERE account_id = :accountId AND post_id = :postId", nativeQuery = true)
     Optional<Long> findCursorId(@Param("accountId") Long accountId, @Param("postId") Long postId);
 

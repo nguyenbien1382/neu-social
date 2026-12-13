@@ -5,9 +5,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import vn.neu.edu.social.auth.entity.Account;
+import vn.neu.edu.social.auth.entity.AccountRole;
+import vn.neu.edu.social.auth.entity.AccountStatus;
 import vn.neu.edu.social.auth.repository.AccountRepository;
+import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.group.repository.GroupInviteRepository;
 import vn.neu.edu.social.notification.service.NotificationService;
+import vn.neu.edu.social.social.entity.BlockId;
 import vn.neu.edu.social.social.entity.Friendship;
 import vn.neu.edu.social.social.entity.FriendshipStatus;
 import vn.neu.edu.social.social.repository.BlockRepository;
@@ -16,10 +22,11 @@ import vn.neu.edu.social.social.repository.FriendshipRepository;
 
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** Blocking drops follows, group invites and pending friend requests, but keeps an accepted friendship. */
@@ -46,8 +53,17 @@ class BlockServiceTest {
         return f;
     }
 
+    private Account account(AccountRole role, AccountStatus status) {
+        Account a = new Account();
+        a.setId(OTHER);
+        a.setRole(role);
+        a.setStatus(status);
+        return a;
+    }
+
     private void newBlock() {
-        when(accountRepository.existsById(OTHER)).thenReturn(true);
+        when(accountRepository.findById(OTHER)).thenReturn(Optional.of(account(AccountRole.USER, AccountStatus.ACTIVE)));
+        when(blockRepository.existsById(new BlockId(OTHER, ME))).thenReturn(false);
         when(blockRepository.insertIgnore(ME, OTHER)).thenReturn(1);
     }
 
@@ -86,6 +102,22 @@ class BlockServiceTest {
         service.block(ME, OTHER);
 
         verify(friendshipRepository, never()).delete(any());
-        verifyNoInteractions(notificationService);
+        verify(notificationService, never()).removeFriendRequest(any(), any());
+    }
+
+    @Test
+    void block_adminOrNonActiveOrReverseBlocked_isNotFound() {
+        when(accountRepository.findById(OTHER)).thenReturn(Optional.of(account(AccountRole.ADMIN, AccountStatus.ACTIVE)));
+        AppException adminEx = assertThrows(AppException.class, () -> service.block(ME, OTHER));
+        assertEquals(HttpStatus.NOT_FOUND, adminEx.getStatus());
+
+        when(accountRepository.findById(OTHER)).thenReturn(Optional.of(account(AccountRole.USER, AccountStatus.LOCKED)));
+        AppException lockedEx = assertThrows(AppException.class, () -> service.block(ME, OTHER));
+        assertEquals(HttpStatus.NOT_FOUND, lockedEx.getStatus());
+
+        when(accountRepository.findById(OTHER)).thenReturn(Optional.of(account(AccountRole.USER, AccountStatus.ACTIVE)));
+        when(blockRepository.existsById(new BlockId(OTHER, ME))).thenReturn(true);
+        AppException revEx = assertThrows(AppException.class, () -> service.block(ME, OTHER));
+        assertEquals(HttpStatus.NOT_FOUND, revEx.getStatus());
     }
 }

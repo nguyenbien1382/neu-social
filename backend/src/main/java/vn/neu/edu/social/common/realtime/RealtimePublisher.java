@@ -9,6 +9,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 
 @Component
 @RequiredArgsConstructor
@@ -19,7 +20,9 @@ public class RealtimePublisher {
 
     /** Sends the event to each account, after the current transaction commits (decision 4). */
     public void publish(Collection<Long> accountIds, RealtimeEvent event) {
-        List<Long> targets = List.copyOf(accountIds);
+        if (accountIds == null || accountIds.isEmpty()) return;
+        List<Long> targets = accountIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (targets.isEmpty()) return;
         Runnable send = () -> targets.forEach(id -> {
             try {
                 messagingTemplate.convertAndSendToUser(id.toString(), "/queue/events", event);

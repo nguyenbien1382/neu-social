@@ -135,29 +135,29 @@ export default function SearchBox() {
             ) : (
               // ---------- live suggestions ----------
               <List dense>
-                {data?.keywords.map((k) => (
+                {data?.keywords?.map((k) => (
                   <ListItemButton key={`k-${k}`} onClick={() => submit(k)}>
                     <ListItemIcon sx={{ minWidth: 34, color: 'text.secondary' }}><History size={18} /></ListItemIcon>
                     <ListItemText primary={k} />
                   </ListItemButton>
                 ))}
 
-                {data?.users.length > 0 && <ListSubheader>Người dùng</ListSubheader>}
-                {data?.users.map((u) => (
+                {data?.users?.length > 0 && <ListSubheader>Người dùng</ListSubheader>}
+                {data?.users?.map((u) => (
                   <ListItemButton key={`u-${u.id}`} onClick={() => go(`/users/${u.id}`)}>
                     <ListItemAvatar sx={{ minWidth: 44 }}>
-                      <Avatar src={u.avatarUrl ?? undefined} sx={{ width: 32, height: 32 }}>{u.fullName[0]}</Avatar>
+                      <Avatar src={u.avatarUrl ?? undefined} sx={{ width: 32, height: 32 }}>{u.fullName?.[0]}</Avatar>
                     </ListItemAvatar>
                     <ListItemText primary={u.fullName} />
                   </ListItemButton>
                 ))}
 
-                {data?.groups.length > 0 && <ListSubheader>Nhóm</ListSubheader>}
-                {data?.groups.map((g) => (
+                {data?.groups?.length > 0 && <ListSubheader>Nhóm</ListSubheader>}
+                {data?.groups?.map((g) => (
                   <ListItemButton key={`g-${g.id}`} onClick={() => go(`/groups/${g.id}`)}>
                     <ListItemAvatar sx={{ minWidth: 44 }}>
                       <Avatar variant="rounded" src={g.avatarUrl ?? undefined} sx={{ width: 32, height: 32 }}>
-                        {g.name[0]}
+                        {g.name?.[0]}
                       </Avatar>
                     </ListItemAvatar>
                     <ListItemText primary={g.name}

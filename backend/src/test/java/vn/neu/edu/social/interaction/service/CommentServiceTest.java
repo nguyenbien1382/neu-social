@@ -19,6 +19,9 @@ import vn.neu.edu.social.interaction.repository.CommentRepository;
 import vn.neu.edu.social.notification.entity.NotificationType;
 import vn.neu.edu.social.notification.service.NotificationService;
 import vn.neu.edu.social.post.entity.Post;
+import vn.neu.edu.social.post.entity.PostStatus;
+import vn.neu.edu.social.post.repository.PostRepository;
+import vn.neu.edu.social.post.service.PostAccessPolicy;
 import vn.neu.edu.social.post.service.PostLookup;
 import vn.neu.edu.social.social.dto.UserCard;
 import vn.neu.edu.social.social.repository.BlockRepository;
@@ -35,6 +38,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -52,7 +56,9 @@ class CommentServiceTest {
 
     @Mock CommentRepository commentRepository;
     @Mock BlockRepository blockRepository;
+    @Mock PostRepository postRepository;
     @Mock PostLookup postLookup;
+    @Mock PostAccessPolicy postAccessPolicy;
     @Mock SocialGuard socialGuard;
     @Mock UserCardMapper userCards;
     @Mock NotificationService notificationService;
@@ -86,9 +92,10 @@ class CommentServiceTest {
     @Test
     void delete_byTheGroupOwner_isAllowed() {
         Comment c = comment();
+        when(commentRepository.findPostIdById(COMMENT)).thenReturn(Optional.of(POST));
         when(commentRepository.findById(COMMENT)).thenReturn(Optional.of(c));
         when(commentRepository.findDescendantIds(COMMENT)).thenReturn(List.of(201L));
-        when(postLookup.requireViewable(any(), eq(POST))).thenReturn(post(GROUP));
+        when(postRepository.findById(POST)).thenReturn(Optional.of(post(GROUP)));
         when(groupAccessChecker.isModerator(GROUP_OWNER, GROUP)).thenReturn(true);
 
         service.delete(user(GROUP_OWNER), COMMENT);
@@ -100,9 +107,12 @@ class CommentServiceTest {
 
     @Test
     void delete_bySomeoneElse_isForbidden() {
+        Post p = post(GROUP);
+        when(commentRepository.findPostIdById(COMMENT)).thenReturn(Optional.of(POST));
         when(commentRepository.findById(COMMENT)).thenReturn(Optional.of(comment()));
-        when(postLookup.requireViewable(any(), eq(POST))).thenReturn(post(GROUP));
+        when(postRepository.findById(POST)).thenReturn(Optional.of(p));
         when(groupAccessChecker.isModerator(REPLIER, GROUP)).thenReturn(false);
+        when(postAccessPolicy.canView(any(), eq(p))).thenReturn(true);
 
         AppException e = assertThrows(AppException.class, () -> service.delete(user(REPLIER), COMMENT));
 
@@ -110,10 +120,42 @@ class CommentServiceTest {
     }
 
     @Test
+    void delete_byKickedPostAuthorInPublicGroup_isForbidden() {
+        Post p = post(GROUP);
+        when(commentRepository.findPostIdById(COMMENT)).thenReturn(Optional.of(POST));
+        when(commentRepository.findById(COMMENT)).thenReturn(Optional.of(comment()));
+        when(postRepository.findById(POST)).thenReturn(Optional.of(p));
+        when(groupAccessChecker.isModerator(POST_AUTHOR, GROUP)).thenReturn(false);
+        when(groupAccessChecker.canPostInGroup(POST_AUTHOR, GROUP)).thenReturn(false);
+        when(postAccessPolicy.canView(any(), eq(p))).thenReturn(true);
+
+        AppException e = assertThrows(AppException.class, () -> service.delete(user(POST_AUTHOR), COMMENT));
+
+        assertEquals(HttpStatus.FORBIDDEN, e.getStatus());
+    }
+
+    @Test
+    void delete_onAdminHiddenPost_byAuthor_isForbidden() {
+        Post hidden = post(null);
+        hidden.setStatus(PostStatus.HIDDEN);
+        when(commentRepository.findPostIdById(COMMENT)).thenReturn(Optional.of(POST));
+        when(commentRepository.findById(COMMENT)).thenReturn(Optional.of(comment()));
+        when(postRepository.findById(POST)).thenReturn(Optional.of(hidden));
+        when(postAccessPolicy.canView(any(), eq(hidden))).thenReturn(true);
+
+        AppException e = assertThrows(AppException.class, () -> service.delete(user(POST_AUTHOR), COMMENT));
+
+        assertEquals(HttpStatus.FORBIDDEN, e.getStatus());
+    }
+
+    @Test
     void reply_notifiesTheCommenterWithReplyAndThePostAuthorWithComment() {
-        when(postLookup.requireInteractable(any(), eq(POST))).thenReturn(post(null));
+        Post p = post(null);
+        when(postLookup.requireInteractable(any(), eq(POST))).thenReturn(p);
         when(commentRepository.findById(COMMENT)).thenReturn(Optional.of(comment()));
         when(socialGuard.isActive(COMMENTER)).thenReturn(true);
+        when(socialGuard.isActive(POST_AUTHOR)).thenReturn(true);
+        when(postAccessPolicy.canView(any(), eq(p))).thenReturn(true);
         when(userCards.load(anyCollection())).thenReturn(Map.of(REPLIER, new UserCard(REPLIER, "Replier", null)));
         when(fileRepository.findAllById(anyCollection())).thenReturn(List.of());
         when(commentRepository.save(any())).thenAnswer(inv -> {     // the database would assign the id
@@ -129,6 +171,54 @@ class CommentServiceTest {
         // Several comments on one post group into "A và N người khác đã bình luận về bài viết của bạn"
         verify(notificationService).notify(eq(POST_AUTHOR), eq(REPLIER), eq(NotificationType.COMMENT),
                 eq("POST"), eq(POST), startsWith("đã bình luận"), eq("đã bình luận về bài viết của bạn"));
+    }
+
+    @Test
+    void reply_inPrivateGroup_doesNotNotifyKickedPostAuthor() {
+        Post p = post(GROUP);
+        when(postLookup.requireInteractable(any(), eq(POST))).thenReturn(p);
+        when(groupAccessChecker.canPostInGroup(REPLIER, GROUP)).thenReturn(true);
+        when(socialGuard.isActive(POST_AUTHOR)).thenReturn(true);
+        when(postAccessPolicy.canView(any(), eq(p))).thenReturn(false);
+        when(userCards.load(anyCollection())).thenReturn(Map.of(REPLIER, new UserCard(REPLIER, "Replier", null)));
+        when(fileRepository.findAllById(anyCollection())).thenReturn(List.of());
+        when(commentRepository.save(any())).thenAnswer(inv -> {
+            Comment saved = inv.getArgument(0);
+            saved.setId(COMMENT + 1);
+            return saved;
+        });
+
+        service.create(user(REPLIER), POST, new CommentRequest("Secret group discussion", null, false, null));
+
+        verify(notificationService, never()).notify(eq(POST_AUTHOR), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void create_replyToLevel3WithBlockedLevel2Parent_isRejected() {
+        Post p = post(null);
+        Comment level2 = new Comment();
+        level2.setId(201L);
+        level2.setPostId(POST);
+        level2.setParentId(COMMENT);
+        level2.setAuthorId(99L);
+        Comment level3 = new Comment();
+        level3.setId(202L);
+        level3.setPostId(POST);
+        level3.setParentId(201L);
+        level3.setAuthorId(COMMENTER);
+
+        when(postLookup.requireInteractable(any(), eq(POST))).thenReturn(p);
+        when(commentRepository.findById(202L)).thenReturn(Optional.of(level3));
+        when(commentRepository.findById(201L)).thenReturn(Optional.of(level2));
+        when(socialGuard.isActive(COMMENTER)).thenReturn(true);
+        when(socialGuard.isActive(99L)).thenReturn(true);
+        when(socialGuard.isBlocked(REPLIER, COMMENTER)).thenReturn(false);
+        when(socialGuard.isBlocked(REPLIER, 99L)).thenReturn(true);
+
+        AppException e = assertThrows(AppException.class,
+                () -> service.create(user(REPLIER), POST, new CommentRequest("Sneak reply", 202L, false, null)));
+
+        assertEquals(HttpStatus.BAD_REQUEST, e.getStatus());
     }
 
     @Test

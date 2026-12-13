@@ -34,7 +34,7 @@ export async function shrinkImage(file, maxSize) {
     const type = ALPHA_TYPES.has(file.type) ? file.type : 'image/jpeg';
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, 0.85));
     if (!blob) return file;
-    return new File([blob], file.name, { type });
+    return new File([blob], file.name, { type: blob.type || type });
   } finally {
     bitmap.close();
   }

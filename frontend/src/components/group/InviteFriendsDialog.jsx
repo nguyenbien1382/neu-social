@@ -9,6 +9,8 @@ import { fold } from '../../utils/richText';
 import { EmptyState, ErrorState, LoadingState } from '../ui/States';
 import PickRow from '../ui/PickRow';
 
+const MAX_INVITES = 50; // matches backend @Size(max = 50)
+
 // Why a friend can't be invited
 const STATUS_LABEL = {
   MEMBER: 'Đã là thành viên', PENDING: 'Đang chờ duyệt', INVITED: 'Đã được mời', BANNED: 'Bị cấm khỏi nhóm',
@@ -30,15 +32,18 @@ function InviteBody({ group, onClose }) {
   const candidates = (query.data ?? [])
     .filter((c) => c.status !== 'NOT_FRIEND')
     .filter((c) => fold(c.user.fullName).includes(fold(text.trim())));
-  const toggle = (id) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  const toggle = (id) =>
+    setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length < MAX_INVITES ? [...cur, id] : cur));
 
-  const send = () =>
+  const send = () => {
+    setDone(null);
     action.mutate({ action: 'invite', accountIds: picked }, {
       onSuccess: (count) => { setDone(typeof count === 'number' ? count : picked.length); setPicked([]); },
     });
+  };
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs" scroll="paper">
+    <Dialog open onClose={() => !action.isPending && onClose()} fullWidth maxWidth="xs" scroll="paper">
       <DialogTitle>Mời bạn bè vào {group.name}</DialogTitle>
       <DialogContent dividers sx={{ px: 1.5 }}>
         {done !== null && <Alert severity="success" sx={{ mb: 1.5 }}>Đã gửi lời mời đến {done} người.</Alert>}
@@ -73,9 +78,9 @@ function InviteBody({ group, onClose }) {
       </DialogContent>
       <DialogActions>
         <Box sx={{ flex: 1, pl: 1, color: 'text.secondary', fontSize: 14 }}>
-          {picked.length > 0 && `Đã chọn ${picked.length}`}
+          {picked.length > 0 && (picked.length >= MAX_INVITES ? `Đã chọn tối đa ${MAX_INVITES}` : `Đã chọn ${picked.length}`)}
         </Box>
-        <Button onClick={onClose}>Đóng</Button>
+        <Button onClick={onClose} disabled={action.isPending}>Đóng</Button>
         <Button variant="contained" disabled={picked.length === 0 || action.isPending} onClick={send}>
           Gửi lời mời
         </Button>

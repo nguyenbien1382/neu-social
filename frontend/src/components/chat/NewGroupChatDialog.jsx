@@ -10,6 +10,7 @@ import { EmptyState, LoadingState } from '../ui/States';
 import PickRow from '../ui/PickRow';
 
 const MIN_MEMBERS = 2;
+const MAX_FRIENDS = 49; // backend MAX_MEMBERS = 50 (creator + 49 friends)
 
 export default function NewGroupChatDialog({ open, onClose }) {
   const { data: friends = [], isLoading } = useAllFriends(open);
@@ -18,19 +19,22 @@ export default function NewGroupChatDialog({ open, onClose }) {
   const [selected, setSelected] = useState([]);
 
   const toggle = (id) =>
-    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length < MAX_FRIENDS ? [...s, id] : s));
 
-  const close = () => {
+  const resetAndClose = () => {
     setName('');
     setSelected([]);
     create.reset();
     onClose();
   };
+  const requestClose = () => {
+    if (!create.isPending) resetAndClose();
+  };
 
   const enough = selected.length >= MIN_MEMBERS;
 
   return (
-    <Dialog open={open} onClose={close} fullWidth maxWidth="xs" scroll="paper">
+    <Dialog open={open} onClose={requestClose} fullWidth maxWidth="xs" scroll="paper">
       <DialogTitle>Tạo nhóm chat</DialogTitle>
       <DialogContent dividers sx={{ px: 1.5, pt: 2 }}>
         {create.isError && (
@@ -39,7 +43,7 @@ export default function NewGroupChatDialog({ open, onClose }) {
           </Alert>
         )}
         <Box sx={{ px: 1 }}>
-          <TextField fullWidth autoFocus label="Tên nhóm" value={name}
+          <TextField fullWidth autoFocus label="Tên nhóm" value={name} disabled={create.isPending}
                      onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 150 } }} />
         </Box>
 
@@ -47,7 +51,9 @@ export default function NewGroupChatDialog({ open, onClose }) {
           <Typography variant="overline" color="text.secondary" component="h3">Chọn bạn bè</Typography>
           {/* Says how many are still missing, then turns teal when the group can be created */}
           <Typography variant="caption" sx={{ fontWeight: 600, color: enough ? 'primary.dark' : 'text.secondary' }}>
-            {enough ? `Đã chọn ${selected.length}` : `Đã chọn ${selected.length}/${MIN_MEMBERS} (ít nhất ${MIN_MEMBERS})`}
+            {selected.length >= MAX_FRIENDS
+              ? `Đã chọn tối đa ${MAX_FRIENDS} bạn`
+              : enough ? `Đã chọn ${selected.length}` : `Đã chọn ${selected.length}/${MIN_MEMBERS} (ít nhất ${MIN_MEMBERS})`}
           </Typography>
         </Stack>
 
@@ -76,10 +82,10 @@ export default function NewGroupChatDialog({ open, onClose }) {
         })}
       </DialogContent>
       <DialogActions>
-        <Button onClick={close}>Hủy</Button>
+        <Button onClick={requestClose} disabled={create.isPending}>Hủy</Button>
         <Button variant="contained"
                 disabled={!name.trim() || !enough || create.isPending}
-                onClick={() => create.mutate({ name, memberIds: selected }, { onSuccess: close })}>
+                onClick={() => create.mutate({ name: name.trim(), memberIds: selected }, { onSuccess: resetAndClose })}>
           {create.isPending ? 'Đang tạo...' : 'Tạo nhóm'}
         </Button>
       </DialogActions>

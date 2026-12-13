@@ -66,15 +66,17 @@ function DiscoverTab() {
   const [cohort, setCohort] = useState('');
   const q = useDebounce(text.trim(), 300);
   const debouncedCohort = useDebounce(cohort.trim(), 300);
+  const cohortNum = Number(debouncedCohort);
+  const cohortValid = debouncedCohort === '' || (Number.isInteger(cohortNum) && cohortNum >= 1 && cohortNum <= 99);
 
   const filters = {
     q: q || undefined,
     courseId: courseId ?? undefined,
     majorId: majorId ?? undefined,
-    cohort: debouncedCohort || undefined,
+    cohort: debouncedCohort && cohortValid ? cohortNum : undefined,
   };
   const query = useDiscoverGroups(filters);
-  const noFilter = !q && !courseId && !majorId && !debouncedCohort;
+  const noFilter = !q && !courseId && !majorId && !filters.cohort;
 
   return (
     <>
@@ -92,6 +94,7 @@ function DiscoverTab() {
                       onChange={(_, m) => setMajorId(m?.id ?? null)}
                       renderInput={(params) => <TextField {...params} label="Chuyên ngành" />} />
         <TextField size="small" label="Khóa" type="number" sx={{ minWidth: 100 }}
+                   error={!cohortValid} helperText={!cohortValid ? 'Từ 1 đến 99' : undefined}
                    slotProps={{ htmlInput: { min: 1, max: 99 } }}
                    value={cohort} onChange={(e) => setCohort(e.target.value)} />
       </Stack>
@@ -122,7 +125,7 @@ function InviteRow({ group, invitedAt }) {
     <Paper sx={{ p: 1.5 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
         <Avatar variant="rounded" src={group.avatarUrl ?? undefined} sx={{ width: 48, height: 48, borderRadius: 3 }}>
-          {group.name[0]}
+          {group.name?.[0]}
         </Avatar>
         <Box sx={{ flex: '1 1 200px', minWidth: 0 }}>
           <Link component={RouterLink} to={`/groups/${group.id}`} underline="hover"

@@ -25,8 +25,13 @@ const linkOf = (n) => {
     case 'POST': return `/posts/${n.postId ?? n.targetId}`;
     case 'COMMENT': return n.postId ? `/posts/${n.postId}` : null;       // e.g. someone liked your comment
     case 'CONVERSATION': return `/messages/${n.targetId}`;              // warning about a hidden message
-    // "muốn tham gia nhóm" goes to the owner's requests tab; other group notifications to the group
-    case 'GROUP': return `/groups/${n.targetId}${n.content?.startsWith('muốn tham gia') ? '?tab=requests' : ''}`;
+    // Join requests -> requests tab, deadlines -> deadlines tab, other group notifications -> group page
+    case 'GROUP': {
+      const tab = n.content?.startsWith('muốn tham gia') ? '?tab=requests'
+        : n.content?.startsWith('đã thêm hạn chót') ? '?tab=deadlines'
+          : '';
+      return `/groups/${n.targetId}${tab}`;
+    }
     case 'USER': return `/users/${n.targetId}`;
     // REPORT_RESULT points at the reporter's own report and opens ReportedContentDialog, which asks the
     // backend on every click whether the content can still be opened. (Older REPORT_RESULT rows may

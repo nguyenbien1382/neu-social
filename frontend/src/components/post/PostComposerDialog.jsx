@@ -11,6 +11,7 @@ import { getErrorMessage } from '../../utils/errors';
 import { formatSize, POST_VISIBILITY } from '../../utils/format';
 import { makeThumbnail } from '../../utils/image';
 import { toEditable } from '../../utils/richText';
+import { toLocalDateTime } from '../../utils/time';
 import MentionField from '../ui/MentionField';
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
@@ -23,8 +24,10 @@ const MAX_TAGS = 5;
 // ---------- poll (backend: 2-10 options, closesAt between 5 minutes and 365 days ahead, or none) ----------
 const MIN_OPTIONS = 2;
 const MAX_OPTIONS = 10;
+let uidSeq = 0;
+const uid = () => globalThis.crypto?.randomUUID?.() ?? `id-${Date.now()}-${++uidSeq}`;
 const makePoll = () => ({
-  options: [{ id: crypto.randomUUID(), text: '' }, { id: crypto.randomUUID(), text: '' }],
+  options: [{ id: uid(), text: '' }, { id: uid(), text: '' }],
   multipleChoice: false,
   duration: 'NONE',
   customAt: '',
@@ -48,17 +51,20 @@ function pollError(poll) {
   if (closesAt === undefined) return 'Hãy chọn thời điểm kết thúc';
   if (closesAt) {
     const ahead = closesAt.getTime() - Date.now();
-    if (ahead < 5 * 60 * 1000) return 'Thời điểm kết thúc phải sau ít nhất 5 phút';
+    if (Number.isNaN(ahead) || ahead < 5 * 60 * 1000) return 'Thời điểm kết thúc phải sau ít nhất 5 phút';
     if (ahead > 365 * DAY) return 'Thời điểm kết thúc tối đa là 1 năm';
   }
   return null;
 }
 
-const pollBody = (poll) => ({
-  options: poll.options.map((o) => o.text.trim()),
-  multipleChoice: poll.multipleChoice,             // always sent: the backend rejects a missing boolean
-  closesAt: closesAtOf(poll)?.toISOString() ?? null,
-});
+const pollBody = (poll) => {
+  const closesAt = closesAtOf(poll);
+  return {
+    options: poll.options.map((o) => o.text.trim()),
+    multipleChoice: poll.multipleChoice,             // always sent: the backend rejects a missing boolean
+    closesAt: closesAt ? toLocalDateTime(closesAt) : null,
+  };
+};
 
 function PollEditor({ poll, onChange, problem, needsText, onRemove, disabled }) {
   const setOption = (id, text) =>
@@ -92,7 +98,7 @@ function PollEditor({ poll, onChange, problem, needsText, onRemove, disabled }) 
       </Stack>
       <Button size="small" startIcon={<Plus size={16} />} sx={{ mt: 1 }}
               disabled={disabled || poll.options.length >= MAX_OPTIONS}
-              onClick={() => onChange({ ...poll, options: [...poll.options, { id: crypto.randomUUID(), text: '' }] })}>
+              onClick={() => onChange({ ...poll, options: [...poll.options, { id: uid(), text: '' }] })}>
         Thêm phương án ({poll.options.length}/{MAX_OPTIONS})
       </Button>
 
@@ -151,7 +157,7 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
     postType: post?.postType ?? initialType,
     visibility: post?.visibility ?? 'PUBLIC',
     courseId: post ? (post.course?.id ?? null) : initialCourseId,
-    tagIds: post?.tags.map((t) => t.id) ?? [],
+    tagIds: post?.tags?.map((t) => t.id) ?? [],
     anonymous: post?.anonymous ?? false,     // chosen when creating; the backend ignores it on edit
   }), [post, initialType, initialCourseId]);
 
@@ -166,19 +172,22 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
 
   const uploadedRef = useRef(new Map());   // item key -> file id, so a retry doesn't upload twice
   const itemsRef = useRef(items);
+  const removedKeysRef = useRef(new Set());
   const mountedRef = useRef(true);
   useEffect(() => { itemsRef.current = items; });
-  useEffect(() => () => {
-    mountedRef.current = false;
-    itemsRef.current.forEach((i) => i.preview && URL.revokeObjectURL(i.preview));
-    itemsRef.current = [];
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      itemsRef.current.forEach((i) => i.preview && URL.revokeObjectURL(i.preview));
+    };
   }, []);
 
   const isDirty =
     text.value !== initialText ||
     JSON.stringify(form) !== JSON.stringify(initialForm) ||
     items.some((i) => i.file) ||
-    items.length !== (post?.attachments.length ?? 0) ||
+    items.length !== (post?.attachments?.length ?? 0) ||
     poll !== null;
 
   const hasContent = text.value.trim().length > 0;
@@ -188,6 +197,7 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
     (hasContent || items.length > 0) &&
     (form.postType !== 'QUESTION' || hasContent) &&
     (!poll || (hasContent && !pollProblem)) &&      // a poll needs a question to go with it
+    (!post?.poll || hasContent) &&                  // an existing poll still needs question text
     (!isEdit || isDirty);
 
   const set = (name, value) => setForm((f) => ({ ...f, [name]: value }));
@@ -196,7 +206,7 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
     setError('');
     const accepted = [];
     for (const file of fileList) {
-      const ext = file.name.split('.').pop().toLowerCase();
+      const ext = file.name.includes('.') ? file.name.split('.').pop().toLowerCase() : '';
       const isImage = IMAGE_TYPES.includes(file.type);
       if (!isImage && !DOC_EXT.includes(ext)) {
         setError(`"${file.name}": định dạng không được hỗ trợ`);
@@ -206,7 +216,7 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
         setError(`"${file.name}" vượt quá ${isImage ? 5 : 50} MB`);
         continue;
       }
-      accepted.push({ key: crypto.randomUUID(), file, isImage, preview: null });
+      accepted.push({ key: uid(), file, isImage, preview: null });
     }
     if (items.length + accepted.length > MAX_FILES) {
       setError(`Tối đa ${MAX_FILES} tệp cho mỗi bài viết`);
@@ -220,7 +230,7 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
   const attachThumbnail = async (item) => {
     try {
       const url = await makeThumbnail(item.file);
-      if (!mountedRef.current || !itemsRef.current.some((i) => i.key === item.key)) {
+      if (!mountedRef.current || removedKeysRef.current.has(item.key)) {
         URL.revokeObjectURL(url);          // unmounted or removed before the thumbnail was ready
         return;
       }
@@ -231,6 +241,7 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
   };
 
   const removeItem = (key) => {
+    removedKeysRef.current.add(key);
     setItems((cur) => {
       const item = cur.find((i) => i.key === key);
       if (item?.preview) URL.revokeObjectURL(item.preview);
@@ -309,7 +320,7 @@ function ComposerBody({ onClose, post, groupId, initialType, initialCourseId }) 
           </ToggleButtonGroup>
 
           <MentionField mention={text} fullWidth multiline minRows={4} autoFocus disabled={submitting}
-                        placeholder={poll ? 'Đặt câu hỏi cho cuộc bình chọn...'
+                        placeholder={(poll || post?.poll) ? 'Đặt câu hỏi cho cuộc bình chọn...'
                           : form.postType === 'QUESTION' ? 'Bạn muốn hỏi điều gì?' : 'Bạn đang nghĩ gì?'}
                         helperText="Gõ @ để nhắc đến bạn bè, # để gắn hashtag"
                         slotProps={{ htmlInput: { maxLength: 10000 } }} />
