@@ -3,9 +3,12 @@ services:
     image: postgres:17
     container_name: neu-social-db
     environment:
+      TZ: Asia/Ho_Chi_Minh
+      PGTZ: Asia/Ho_Chi_Minh
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    command: ["postgres", "-c", "timezone=Asia/Ho_Chi_Minh"]
     ports:
       - "5433:5432"
     volumes:

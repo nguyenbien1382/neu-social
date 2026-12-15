@@ -4,9 +4,12 @@ services:
     container_name: neu-social-db
     restart: unless-stopped
     environment:
+      TZ: Asia/Ho_Chi_Minh
+      PGTZ: Asia/Ho_Chi_Minh
       POSTGRES_DB: ${POSTGRES_DB:-neu_social}
       POSTGRES_USER: ${POSTGRES_USER:-neu}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    command: ["postgres", "-c", "timezone=Asia/Ho_Chi_Minh"]
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -23,6 +26,7 @@ services:
       db:
         condition: service_healthy
     environment:
+      TZ: Asia/Ho_Chi_Minh
       SERVER_PORT: 8081
       DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-neu_social}
       DB_USERNAME: ${POSTGRES_USER:-neu}
@@ -40,7 +44,7 @@ services:
       REGISTRATION_EMAIL_DOMAINS: ${REGISTRATION_EMAIL_DOMAINS-st.neu.edu.vn,neu.edu.vn}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@neusocial.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
-      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=70.0}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=70.0 -Duser.timezone=Asia/Ho_Chi_Minh}
     volumes:
       - uploads:/data/uploads
     healthcheck:

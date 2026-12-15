@@ -2,6 +2,8 @@ server:
   port: ${SERVER_PORT:8081}
   forward-headers-strategy: framework
 spring:
+  jackson:
+    time-zone: Asia/Ho_Chi_Minh
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5433/neu_social}
     username: ${DB_USERNAME:neu}
@@ -12,6 +14,7 @@ spring:
     properties:
       hibernate:
         default_batch_fetch_size: 20 # Flyway creates the tables, Hibernate only checks them
+        jdbc.time_zone: Asia/Ho_Chi_Minh
     open-in-view: false
   flyway:
     enabled: true

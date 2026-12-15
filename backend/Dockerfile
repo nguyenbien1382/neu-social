@@ -18,7 +18,7 @@ FROM eclipse-temurin:21-jre
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends fonts-liberation \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends fonts-liberation tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system appuser && useradd --system --gid appuser appuser \
     && mkdir -p /data/uploads \
@@ -28,9 +28,10 @@ COPY --from=builder --chown=appuser:appuser /app/app.jar /app/app.jar
 
 USER appuser
 
-ENV SERVER_PORT=8081 \
+ENV TZ=Asia/Ho_Chi_Minh \
+    SERVER_PORT=8081 \
     UPLOAD_DIR=/data/uploads \
-    JAVA_OPTS="-XX:MaxRAMPercentage=70.0"
+    JAVA_OPTS="-XX:MaxRAMPercentage=70.0 -Duser.timezone=Asia/Ho_Chi_Minh"
 
 EXPOSE 8081
 
