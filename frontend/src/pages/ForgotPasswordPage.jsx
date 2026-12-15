@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Box, Button, Link, TextField } from '@mui/material';
 import AuthLayout from '../layouts/AuthLayout';
 import { authApi } from '../api/authApi';
@@ -7,7 +7,8 @@ import { getErrorMessage } from '../utils/errors';
 
 export default function ForgotPasswordPage() {
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
+  const [searchParams] = useSearchParams();
+  const [email, setEmail] = useState(() => searchParams.get('email') ?? '');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 

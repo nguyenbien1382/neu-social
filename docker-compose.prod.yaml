@@ -35,6 +35,7 @@ services:
       MAIL_USERNAME: ${MAIL_USERNAME:-}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-no-reply@neu-social.local}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
       # Single '-' preserves an explicit empty string (allowing any email domain)
       REGISTRATION_EMAIL_DOMAINS: ${REGISTRATION_EMAIL_DOMAINS-st.neu.edu.vn,neu.edu.vn}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@neusocial.local}

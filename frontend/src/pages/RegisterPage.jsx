@@ -107,8 +107,7 @@ export default function RegisterPage() {
         <Box component="form" onSubmit={handleSubmit}>
           <TextField name="email" label="Email" type="email" autoComplete="username" fullWidth margin="normal"
                      value={form.email} onChange={handleChange} required
-                     slotProps={{ htmlInput: { maxLength: 255, spellCheck: false, enterKeyHint: 'next' } }}
-                     helperText="Dùng email trường: @st.neu.edu.vn (sinh viên) hoặc @neu.edu.vn (giảng viên, cán bộ)" />
+                     slotProps={{ htmlInput: { maxLength: 255, spellCheck: false, enterKeyHint: 'next' } }} />
           <TextField name="fullName" label="Họ và tên" autoComplete="name" fullWidth margin="normal"
                      value={form.fullName} onChange={handleChange} required
                      slotProps={{ htmlInput: { maxLength: 100, enterKeyHint: 'next' } }} />

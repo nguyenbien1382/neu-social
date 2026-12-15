@@ -3,10 +3,13 @@ package vn.neu.edu.social.auth.service;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import vn.neu.edu.social.auth.dto.*;
 import vn.neu.edu.social.auth.entity.*;
 import vn.neu.edu.social.auth.repository.AccountRepository;
@@ -17,6 +20,7 @@ import vn.neu.edu.social.profile.repository.MajorRepository;
 import vn.neu.edu.social.profile.repository.ProfileRepository;
 import vn.neu.edu.social.auth.security.JwtService;
 import vn.neu.edu.social.common.AppException;
+import vn.neu.edu.social.common.mail.MailService;
 import vn.neu.edu.social.common.realtime.WebSocketSessionRegistry;
 
 import java.time.LocalDateTime;
@@ -24,6 +28,7 @@ import java.time.format.DateTimeFormatter;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class AuthService {
 
     private final AccountRepository accountRepository;
@@ -34,6 +39,7 @@ public class AuthService {
     private final VerificationService verificationService;
     private final RegistrationPolicy registrationPolicy;
     private final WebSocketSessionRegistry sessionRegistry;
+    private final MailService mailService;
 
     private static final DateTimeFormatter UNTIL = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy");
 
@@ -134,6 +140,7 @@ public class AuthService {
         account.setPasswordHash(passwordEncoder.encode(req.newPassword()));
         account.revokeTokens();
         sessionRegistry.disconnectAccount(account.getId());
+        sendPasswordChangedAlertAfterCommit(account.getEmail(), LocalDateTime.now());
     }
 
     /** Changing the password while logged in: the current password must be given again. */
@@ -150,6 +157,7 @@ public class AuthService {
         account.setPasswordHash(passwordEncoder.encode(req.newPassword()));
         account.revokeTokens();
         sessionRegistry.disconnectAccount(account.getId());
+        sendPasswordChangedAlertAfterCommit(account.getEmail(), LocalDateTime.now());
     }
 
     @Transactional(readOnly = true)
@@ -205,6 +213,26 @@ public class AuthService {
 
     private String blankToNull(String s) {
         return (s == null || s.isBlank()) ? null : s.trim();
+    }
+
+    private void sendPasswordChangedAlertAfterCommit(String email, LocalDateTime changedAt) {
+        Runnable send = () -> {
+            try {
+                mailService.sendPasswordChangedAlert(email, changedAt);
+            } catch (Exception e) {
+                log.error("Failed to send password changed alert email to {}", email, e);
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    send.run();
+                }
+            });
+        } else {
+            send.run();
+        }
     }
 }
 
