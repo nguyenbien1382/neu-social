@@ -17,6 +17,7 @@ export const chatApi = {
   openDirect: (accountId) => api.post('/conversations/direct', { accountId }).then(unwrap),
   createGroup: (body) => api.post('/conversations/group', body).then(unwrap),
   rename: (id, name) => api.put(`/conversations/${id}`, { name }).then(unwrap),
+  deleteGroup: (id) => api.delete(`/conversations/${id}`).then(unwrap),
   changeAvatar: (id, avatarFileId) => api.put(`/conversations/${id}/avatar`, { avatarFileId }).then(unwrap),
   members: (id) => api.get(`/conversations/${id}/members`).then(unwrap),
   addMembers: (id, memberIds) => api.post(`/conversations/${id}/members`, { memberIds }).then(unwrap),

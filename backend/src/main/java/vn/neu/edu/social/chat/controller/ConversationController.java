@@ -109,6 +109,12 @@ public class ConversationController {
         return ApiResponse.ok(conversationService.rename(me, id, req));
     }
 
+    @DeleteMapping("/{id}")
+    public ApiResponse<Void> deleteGroup(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {
+        conversationService.deleteGroup(me, id);
+        return ApiResponse.ok(null);
+    }
+
     @PutMapping("/{id}/avatar")
     public ApiResponse<ConversationResponse> changeAvatar(@AuthenticationPrincipal AuthUser me, @PathVariable Long id,
                                                           @RequestBody ChatAvatarRequest req) {

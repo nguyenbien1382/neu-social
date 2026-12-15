@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, ButtonBase, CircularProgress, Divider, IconButton, Menu, MenuItem, Popover, Stack,
-  TextField, Tooltip, Typography, useMediaQuery,
+  Alert, Box, Button, ButtonBase, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider,
+  IconButton, Menu, MenuItem, Popover, Stack, TextField, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import {
   ArrowLeft, BellOff, EllipsisVertical, Paperclip, Pencil, Pin, Search, SearchX, SendHorizontal, X,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { fileApi } from '../../api/fileApi';
 import {
@@ -38,7 +39,8 @@ function seenState(message, reads, isGroup) {
 
 export default function ChatWindow({ conversationId }) {
   const navigate = useNavigate();
-  const { data: conversation, isError } = useConversation(conversationId);
+  const queryClient = useQueryClient();
+  const { data: conversation, isError, error: conversationError } = useConversation(conversationId);
   const messages = useMessages(conversationId);
   const send = useSendMessage(conversationId);
   const markRead = useMarkRead();
@@ -58,21 +60,46 @@ export default function ChatWindow({ conversationId }) {
   const [uploading, setUploading] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameValue, setRenameValue] = useState('');
+  const [renameError, setRenameError] = useState('');
   const [replyingTo, setReplyingTo] = useState(null);       // the message being answered
   const [editing, setEditing] = useState(null);             // my message being edited
   const [forwarding, setForwarding] = useState(null);       // the message being forwarded
   const [pinsAnchor, setPinsAnchor] = useState(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [searching, setSearching] = useState(false);
   const fileInput = useRef(null);
   const textInput = useRef(null);
+  const wasLoaded = useRef(false);
 
   const items = messages.data?.pages.flatMap((p) => p.items) ?? [];   // newest first
   const newestId = items[0]?.id;
   const myNewest = items.find((m) => m.mine && !m.recalled && !m.hiddenByAdmin);
 
-  // Opening the conversation, or receiving a message while it is open, marks it as read
+  // Track whether this conversation had loaded; if it disappears (disbanded / removed) via realtime, auto-exit
   const loaded = Boolean(conversation);
+  useEffect(() => {
+    if (loaded) wasLoaded.current = true;
+  }, [loaded]);
+
+  useEffect(() => {
+    if (wasLoaded.current && isError && conversationError?.response?.status === 404) {
+      const numId = Number(conversationId);
+      if (Number.isInteger(numId) && numId > 0) {
+        queryClient.removeQueries({ queryKey: ['conversations', 'detail', numId] });
+        queryClient.removeQueries({ queryKey: ['conversations', 'members', numId] });
+        queryClient.removeQueries({ queryKey: ['conversations', 'pins', numId] });
+        queryClient.removeQueries({ queryKey: ['conversations', 'reads', numId] });
+        queryClient.removeQueries({ queryKey: ['messages', numId] });
+        queryClient.removeQueries({ queryKey: ['messageSearch', numId] });
+      }
+      navigate('/messages', { replace: true });
+    }
+  }, [conversationId, conversationError, isError, navigate, queryClient]);
+
+  // Opening the conversation, or receiving a message while it is open, marks it as read
   useEffect(() => {
     if (loaded && newestId) markRead.mutate(conversationId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -90,6 +117,7 @@ export default function ChatWindow({ conversationId }) {
   if (!conversation) return null;
 
   const isGroup = conversation.type === 'GROUP';
+  const isAdmin = conversation.myRole === 'ADMIN';
   // Message request from someone who isn't a friend. The server says which side we are on:
   // requestPending = I received it (accept / decline), requestedByMe = I sent it (waiting).
   const showRequestBanner = Boolean(conversation.requestPending);
@@ -148,6 +176,27 @@ export default function ChatWindow({ conversationId }) {
     }
   };
 
+  const openRename = () => {
+    setMenuAnchor(null);
+    setRenameValue(conversation.name ?? '');
+    setRenameError('');
+    setRenameOpen(true);
+  };
+  const submitRename = (e) => {
+    e.preventDefault();
+    const trimmed = renameValue.trim();
+    if (!trimmed || action.isPending) return;
+    if (trimmed === (conversation.name ?? '').trim()) {
+      setRenameOpen(false);
+      return;
+    }
+    setRenameError('');
+    action.mutate({ action: 'rename', name: trimmed }, {
+      onSuccess: () => setRenameOpen(false),
+      onError: (err) => setRenameError(messageOf(err, 'Không đổi được tên nhóm chat')),
+    });
+  };
+
   const askLeave = () => {
     setMenuAnchor(null);
     setConfirmLeave(true);
@@ -156,6 +205,16 @@ export default function ChatWindow({ conversationId }) {
     action.mutate({ action: 'leave' }, {
       onSuccess: () => navigate('/messages'),
       onError: (e) => { setConfirmLeave(false); setError(messageOf(e, 'Không rời được nhóm chat')); },
+    });
+
+  const askDelete = () => {
+    setMenuAnchor(null);
+    setConfirmDelete(true);
+  };
+  const deleteGroup = () =>
+    action.mutate({ action: 'deleteGroup' }, {
+      onSuccess: () => navigate('/messages', { replace: true }),
+      onError: (e) => { setConfirmDelete(false); setError(messageOf(e, 'Không giải tán được nhóm chat')); },
     });
 
   const answerRequest = (accept) =>
@@ -214,7 +273,9 @@ export default function ChatWindow({ conversationId }) {
             {conversation.muted ? 'Bật thông báo' : 'Tắt thông báo'}
           </MenuItem>
           {isGroup && <MenuItem onClick={() => { setMenuAnchor(null); setMembersOpen(true); }}>Thành viên</MenuItem>}
+          {isGroup && isAdmin && <MenuItem onClick={openRename}>Đổi tên nhóm chat</MenuItem>}
           {isGroup && <MenuItem onClick={askLeave} sx={{ color: 'error.main' }}>Rời nhóm chat</MenuItem>}
+          {isGroup && isAdmin && <MenuItem onClick={askDelete} sx={{ color: 'error.main' }}>Giải tán nhóm chat</MenuItem>}
         </Menu>
       </Box>
 
@@ -372,6 +433,36 @@ export default function ChatWindow({ conversationId }) {
                      text="Bạn sẽ không nhận được tin nhắn mới của nhóm này nữa."
                      confirmLabel="Rời nhóm"
                      onConfirm={leave} onClose={() => setConfirmLeave(false)} />
+
+      <ConfirmDialog open={confirmDelete} danger busy={action.isPending}
+                     title="Giải tán nhóm chat?"
+                     text="Toàn bộ tin nhắn và tệp đính kèm trong nhóm chat này sẽ bị xóa vĩnh viễn với tất cả thành viên và không thể hoàn tác."
+                     confirmLabel="Giải tán nhóm"
+                     onConfirm={deleteGroup} onClose={() => setConfirmDelete(false)} />
+
+      <Dialog open={renameOpen} onClose={() => !action.isPending && setRenameOpen(false)} fullWidth maxWidth="xs">
+        <Box component="form" onSubmit={submitRename}>
+          <DialogTitle>Đổi tên nhóm chat</DialogTitle>
+          <DialogContent>
+            {renameError && <Alert severity="error" sx={{ mb: 1.5 }}>{renameError}</Alert>}
+            <TextField
+              autoFocus fullWidth margin="dense" label="Tên nhóm chat"
+              value={renameValue}
+              onChange={(e) => setRenameValue(e.target.value)}
+              disabled={action.isPending}
+              slotProps={{ htmlInput: { maxLength: 150 } }}
+              helperText={`${renameValue.trim().length}/150 ký tự`}
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setRenameOpen(false)} disabled={action.isPending}>Hủy</Button>
+            <Button type="submit" variant="contained"
+                    disabled={!renameValue.trim() || renameValue.trim() === (conversation.name ?? '').trim() || action.isPending}>
+              {action.isPending ? 'Đang lưu...' : 'Lưu'}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
 
       {isGroup && (
         <ChatMembersDialog open={membersOpen} onClose={() => setMembersOpen(false)} conversation={conversation} />

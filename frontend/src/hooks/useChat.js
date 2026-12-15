@@ -224,6 +224,7 @@ export function useCreateGroupChat() {
 
 const ACTIONS = {
   rename: (id, { name }) => chatApi.rename(id, name),
+  deleteGroup: (id) => chatApi.deleteGroup(id),
   changeAvatar: (id, { avatarFileId }) => chatApi.changeAvatar(id, avatarFileId),
   addMembers: (id, { memberIds }) => chatApi.addMembers(id, memberIds),
   removeMember: (id, { accountId }) => chatApi.removeMember(id, accountId),
@@ -241,12 +242,13 @@ export function useChatAction(id) {
       queryClient.invalidateQueries({ queryKey: ['conversations', 'list'] });
       queryClient.invalidateQueries({ queryKey: ['conversations', 'unread'] });
       queryClient.invalidateQueries({ queryKey: ['conversations', 'requestCount'] });
-      if (action === 'leave' && !error) {
+      if ((action === 'leave' || action === 'deleteGroup') && !error) {
         queryClient.removeQueries({ queryKey: ['conversations', 'detail', numId] });
         queryClient.removeQueries({ queryKey: ['conversations', 'members', numId] });
         queryClient.removeQueries({ queryKey: ['conversations', 'pins', numId] });
         queryClient.removeQueries({ queryKey: ['conversations', 'reads', numId] });
         queryClient.removeQueries({ queryKey: ['messages', numId] });
+        queryClient.removeQueries({ queryKey: ['messageSearch', numId] });
       } else {
         queryClient.invalidateQueries({ queryKey: ['conversations', 'detail', numId] });
         queryClient.invalidateQueries({ queryKey: ['conversations', 'members', numId] });

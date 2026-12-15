@@ -103,9 +103,7 @@ public class ConversationService {
         ConversationMember mine = chatAccess.requireMember(id, me.id());
         if (!mine.isRequestPending()) throw bad("Cuộc trò chuyện này không phải tin nhắn chờ");
         List<Long> everyone = memberRepository.findAccountIds(id);
-        notificationService.forgetTargets("CONVERSATION", List.of(id));
-        conversationRepository.delete(c);                 // members and messages go with it (ON DELETE CASCADE)
-        publisher.publish(everyone, RealtimeEvent.conversation(id));
+        deleteConversation(c, everyone);
     }
 
     // ---------- read receipts and typing ----------
@@ -267,6 +265,16 @@ public class ConversationService {
     }
 
     @Transactional
+    public void deleteGroup(AuthUser me, Long id) {
+        Conversation c = conversationRepository.findByIdForUpdate(id).orElseThrow(() ->
+                new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy cuộc trò chuyện"));
+        chatAccess.requireAdmin(id, me.id());
+        if (c.getType() != ConversationType.GROUP) throw bad("Thao tác chỉ áp dụng cho nhóm chat");
+        List<Long> everyone = memberRepository.findAccountIds(id);
+        deleteConversation(c, everyone);
+    }
+
+    @Transactional
     public void leave(AuthUser me, Long id) {
         Conversation c = conversationRepository.findByIdForUpdate(id).orElseThrow(() ->
                 new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy cuộc trò chuyện"));
@@ -277,14 +285,7 @@ public class ConversationService {
 
         List<ConversationMember> rest = memberRepository.findByIdConversationIdOrderByJoinedAtAsc(id);
         if (rest.isEmpty()) {
-            String oldAvatar = c.getAvatarUrl();
-            c.setAvatarUrl(null);
-            notificationService.forgetTargets("CONVERSATION", List.of(id));
-            conversationRepository.delete(c);          // messages go with it (ON DELETE CASCADE)
-            if (oldAvatar != null) {
-                fileStorageService.unpublishAvatar(oldAvatar);
-            }
-            publisher.publish(List.of(me.id()), RealtimeEvent.conversation(id));
+            deleteConversation(c, List.of(me.id()));
             return;
         }
         if (rest.stream().noneMatch(m -> m.getRole() == ConversationRole.ADMIN)) {
@@ -357,6 +358,18 @@ public class ConversationService {
         if (!valid.containsAll(ids)) {
             throw bad("Chỉ có thể thêm bạn bè vào nhóm chat");
         }
+    }
+
+    private void deleteConversation(Conversation c, Collection<Long> recipients) {
+        Long id = c.getId();
+        String oldAvatar = c.getAvatarUrl();
+        c.setAvatarUrl(null);
+        notificationService.forgetTargets("CONVERSATION", List.of(id));
+        conversationRepository.delete(c);          // members and messages go with it (ON DELETE CASCADE)
+        if (oldAvatar != null) {
+            fileStorageService.unpublishAvatar(oldAvatar);
+        }
+        publisher.publish(recipients, RealtimeEvent.conversation(id));
     }
 
     private void notifyMembers(Long id) {
