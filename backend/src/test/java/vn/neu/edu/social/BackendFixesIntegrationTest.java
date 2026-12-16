@@ -446,6 +446,78 @@ class BackendFixesIntegrationTest {
                 () -> verificationService.verify(acc, VerificationType.ACTIVATION, "654321"));
     }
 
+    // ---------- 10. Direct chat clear ("Xóa đoạn chat phía tôi") & 2-level block ----------
+
+    @Test
+    void directChat_clearForMeAndTwoLevelBlocking_workEndToEnd() {
+        Long aId = createAccount("dc-a", "USER", "ACTIVE", "PUBLIC", null, null, null);
+        Long bId = createAccount("dc-b", "USER", "ACTIVE", "PUBLIC", null, null, null);
+        jdbc.update("INSERT INTO friendships (sender_id, receiver_id, status) VALUES (?, ?, 'ACCEPTED')", aId, bId);
+
+        AuthUser a = new AuthUser(aId, "a@neu.edu.vn", AccountRole.USER);
+        AuthUser b = new AuthUser(bId, "b@neu.edu.vn", AccountRole.USER);
+
+        ConversationResponse conv = conversationService.openDirect(a, bId);
+        assertTrue(conv.friendWithOther());
+        assertTrue(conv.peerActive());
+        assertFalse(conv.chatBlocked());
+
+        MessageResponse m1 = messageService.send(a, conv.id(), new SendMessageRequest(MessageType.TEXT, "hello one", null, null, null));
+        MessageResponse m2 = messageService.send(b, conv.id(), new SendMessageRequest(MessageType.TEXT, "hello two", null, null, null));
+
+        // A clears the direct chat for themselves
+        conversationService.clearDirect(a, conv.id());
+
+        // Conversation disappears from A's inbox and history is empty, while B keeps both messages
+        assertTrue(conversationService.list(a, false, 0, 20).items().stream().noneMatch(c -> c.id().equals(conv.id())));
+        assertEquals(0, messageService.history(a, conv.id(), null, 30).items().size());
+        assertEquals(0, messageService.search(a, conv.id(), "hello", null, 20).items().size());
+        assertEquals(2, messageService.history(b, conv.id(), null, 30).items().size());
+
+        // When B sends a new message, the conversation reappears for A showing only the new message
+        MessageResponse m3 = messageService.send(b, conv.id(), new SendMessageRequest(MessageType.TEXT, "after clear", null, null, m1.id()));
+        assertTrue(conversationService.list(a, false, 0, 20).items().stream().anyMatch(c -> c.id().equals(conv.id())));
+        List<MessageResponse> aHistory = messageService.history(a, conv.id(), null, 30).items();
+        assertEquals(1, aHistory.size());
+        assertEquals(m3.id(), aHistory.get(0).id());
+        // Quoted pre-clear message text must not leak to A
+        assertEquals("Bạn đã xóa tin nhắn này", aHistory.get(0).replyTo().text());
+        assertNotNull(m2.id());
+
+        // Message-only block: blocks direct chat while keeping friendship & profile intact
+        conversationService.blockDirectMessages(a, conv.id());
+        ConversationResponse aViewBlocked = conversationService.get(a, conv.id());
+        assertTrue(aViewBlocked.messageBlockedByMe());
+        assertFalse(aViewBlocked.blockedByMe());
+        assertTrue(aViewBlocked.chatBlocked());
+        assertTrue(aViewBlocked.friendWithOther());
+        assertEquals(1, blockService.chatBlockedUsers(aId, 0, 20).items().size());
+
+        // Neither side can send messages while message-blocked, and unread badge excludes message-blocked peer
+        AppException bSendEx = assertThrows(AppException.class,
+                () -> messageService.send(b, conv.id(), new SendMessageRequest(MessageType.TEXT, "blocked?", null, null, null)));
+        assertEquals(HttpStatus.FORBIDDEN, bSendEx.getStatus());
+        assertEquals(0L, conversationService.unreadCount(a));
+
+        // Upgrading to full profile block supersedes message-only block
+        blockService.block(aId, bId);
+        ConversationResponse aViewProfileBlocked = conversationService.get(a, conv.id());
+        assertTrue(aViewProfileBlocked.blockedByMe());
+        assertFalse(aViewProfileBlocked.messageBlockedByMe());
+        assertTrue(aViewProfileBlocked.chatBlocked());
+        assertFalse(aViewProfileBlocked.friendWithOther());
+        assertEquals(0, blockService.chatBlockedUsers(aId, 0, 20).items().size());
+        assertEquals(1, blockService.blockedUsers(aId, 0, 20).items().size());
+
+        // Unblocking profile restores messaging cleanly
+        blockService.unblock(aId, bId);
+        ConversationResponse aViewRestored = conversationService.get(a, conv.id());
+        assertFalse(aViewRestored.chatBlocked());
+        assertTrue(aViewRestored.friendWithOther());
+        MessageResponse m4 = messageService.send(b, conv.id(), new SendMessageRequest(MessageType.TEXT, "back again", null, null, null));
+        assertNotNull(m4.id());
+    }
+
     // ---------- fixture helpers ----------
 
     private Long createAccount(String prefix, String role, String status, String visibility,

@@ -99,8 +99,9 @@ public class MessageActionService {
     public List<MessageResponse> pinned(AuthUser me, Long conversationId) {
         ConversationMember member = chatAccess.requireMember(conversationId, me.id());
         LocalDateTime since = chatAccess.historyStart(member);
-        List<Message> pins = messageRepository.findVisiblePinned(conversationId, me.id(), since);
-        return assembler.toMessages(pins, me, since);
+        long afterId = chatAccess.clearedAfterId(member);
+        List<Message> pins = messageRepository.findVisiblePinned(conversationId, me.id(), afterId, since);
+        return assembler.toMessages(pins, me, since, afterId);
     }
 
     // ---------- reactions ----------

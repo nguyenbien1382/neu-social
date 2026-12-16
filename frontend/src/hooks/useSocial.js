@@ -30,13 +30,15 @@ export function useSocialAction(userId) {
       queryClient.invalidateQueries({ queryKey: ['friends'] });
       queryClient.invalidateQueries({ queryKey: ['friendRequests'] });
       queryClient.invalidateQueries({ queryKey: ['blocks'] });
+      queryClient.invalidateQueries({ queryKey: ['chatBlocks'] });
       queryClient.invalidateQueries({ queryKey: ['people'] });
       queryClient.invalidateQueries({ queryKey: ['suggestions'] });
       queryClient.invalidateQueries({ queryKey: ['search', 'users'] });
       queryClient.invalidateQueries({ queryKey: ['search', 'all'] });
       queryClient.invalidateQueries({ queryKey: ['groupInviteCandidates'] });
       // Accepting a friend request moves any pending message request into the normal inbox
-      if (actionName === 'accept' || actionName === 'sendRequest') {
+      if (actionName === 'accept' || actionName === 'sendRequest'
+          || actionName === 'blockMessages' || actionName === 'unblockMessages') {
         queryClient.invalidateQueries({ queryKey: ['conversations'] });
       }
       if (actionName === 'block' || actionName === 'unblock') {

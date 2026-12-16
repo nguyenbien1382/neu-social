@@ -97,7 +97,8 @@ public class MessageService {
         }
 
         deliver(target, m);
-        return assembler.toMessages(List.of(m), me, chatAccess.historyStart(target.mine())).get(0);
+        return assembler.toMessages(List.of(m), me, chatAccess.historyStart(target.mine()),
+                chatAccess.clearedAfterId(target.mine())).get(0);
     }
 
     // ---------- forward ----------
@@ -134,14 +135,16 @@ public class MessageService {
     /** Newest first; the frontend shows it bottom-up, so no reversing is needed. */
     @Transactional(readOnly = true)
     public CursorPage<MessageResponse> history(AuthUser me, Long conversationId, Long before, int size) {
-        LocalDateTime since = chatAccess.historyStart(chatAccess.requireMember(conversationId, me.id()));
+        ConversationMember member = chatAccess.requireMember(conversationId, me.id());
+        LocalDateTime since = chatAccess.historyStart(member);
+        long afterId = chatAccess.clearedAfterId(member);
         List<Message> rows = messageRepository.findHistory(conversationId, me.id(),
-                before == null ? Long.MAX_VALUE : before, since,
+                before == null ? Long.MAX_VALUE : before, afterId, since,
                 PageRequest.of(0, size + 1));                       // one extra row = "there is more"
         boolean more = rows.size() > size;
         if (more) rows = rows.subList(0, size);
         Long next = more ? rows.get(rows.size() - 1).getId() : null;
-        return new CursorPage<>(assembler.toMessages(rows, me, since), next);
+        return new CursorPage<>(assembler.toMessages(rows, me, since, afterId), next);
     }
 
     // ---------- helpers ----------
@@ -169,7 +172,7 @@ public class MessageService {
         if (c.getType() == ConversationType.DIRECT) {
             boolean unreachable = memberIds.stream()
                     .filter(id -> !id.equals(me.id()))
-                    .anyMatch(id -> !socialGuard.isActive(id) || socialGuard.isBlocked(me.id(), id));
+                    .anyMatch(id -> !socialGuard.isActive(id) || socialGuard.isChatBlocked(me.id(), id));
             if (unreachable) {
                 throw new AppException(HttpStatus.FORBIDDEN, "Bạn không thể nhắn tin cho người dùng này");
             }
@@ -222,7 +225,8 @@ public class MessageService {
                     RealtimeEvent.message(m.getConversationId()));
         }
         ConversationMember mine = chatAccess.requireMember(m.getConversationId(), me.id());
-        return assembler.toMessages(List.of(m), me, chatAccess.historyStart(mine)).get(0);
+        return assembler.toMessages(List.of(m), me, chatAccess.historyStart(mine),
+                chatAccess.clearedAfterId(mine)).get(0);
     }
 
     // ---------- search ----------
@@ -235,11 +239,12 @@ public class MessageService {
         if (text.length() > 100) text = text.substring(0, 100);
         String pattern = "%" + text.replace("!", "!!").replace("%", "!%").replace("_", "!_").replace(" ", "%") + "%";
         LocalDateTime since = chatAccess.historyStart(mine);
+        long afterId = chatAccess.clearedAfterId(mine);
         List<Message> rows = messageRepository.search(conversationId, me.id(), pattern,
-                before == null ? Long.MAX_VALUE : before, since, size + 1);
+                before == null ? Long.MAX_VALUE : before, afterId, since, size + 1);
         boolean more = rows.size() > size;
         if (more) rows = rows.subList(0, size);
-        return new CursorPage<>(assembler.toMessages(rows, me, since), more ? rows.get(rows.size() - 1).getId() : null);
+        return new CursorPage<>(assembler.toMessages(rows, me, since, afterId), more ? rows.get(rows.size() - 1).getId() : null);
     }
 
     private AppException bad(String message) {

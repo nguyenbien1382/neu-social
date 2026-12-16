@@ -57,6 +57,18 @@ public class RelationshipController {
         return ApiResponse.ok(null);
     }
 
+    @PostMapping("/{id:\\d+}/chat-block")
+    public ApiResponse<Void> blockMessages(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        blockService.blockMessages(user.id(), id);
+        return ApiResponse.ok(null);
+    }
+
+    @DeleteMapping("/{id:\\d+}/chat-block")
+    public ApiResponse<Void> unblockMessages(@AuthenticationPrincipal AuthUser user, @PathVariable Long id) {
+        blockService.unblockMessages(user.id(), id);
+        return ApiResponse.ok(null);
+    }
+
     @GetMapping("/{id:\\d+}/friends")
     public ApiResponse<PageResponse<UserListItem>> friendsOf(@AuthenticationPrincipal AuthUser user, @PathVariable Long id,
                                                              @RequestParam(defaultValue = "0") int page,
@@ -99,5 +111,12 @@ public class RelationshipController {
                                                           @RequestParam(defaultValue = "0") int page,
                                                           @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(blockService.blockedUsers(user.id(), Paging.page(page), cap(size)));
+    }
+
+    @GetMapping("/me/chat-blocks")
+    public ApiResponse<PageResponse<UserListItem>> chatBlocks(@AuthenticationPrincipal AuthUser user,
+                                                              @RequestParam(defaultValue = "0") int page,
+                                                              @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(blockService.chatBlockedUsers(user.id(), Paging.page(page), cap(size)));
     }
 }

@@ -17,6 +17,7 @@ import vn.neu.edu.social.social.entity.BlockId;
 import vn.neu.edu.social.social.entity.Friendship;
 import vn.neu.edu.social.social.entity.FriendshipStatus;
 import vn.neu.edu.social.social.repository.BlockRepository;
+import vn.neu.edu.social.social.repository.ChatBlockRepository;
 import vn.neu.edu.social.social.repository.FollowRepository;
 import vn.neu.edu.social.social.repository.FriendshipRepository;
 
@@ -37,6 +38,7 @@ class BlockServiceTest {
     private static final Long OTHER = 2L;
 
     @Mock BlockRepository blockRepository;
+    @Mock ChatBlockRepository chatBlockRepository;
     @Mock FollowRepository followRepository;
     @Mock FriendshipRepository friendshipRepository;
     @Mock GroupInviteRepository groupInviteRepository;
@@ -76,6 +78,7 @@ class BlockServiceTest {
         service.block(ME, OTHER);
 
         verify(followRepository).deleteBetween(ME, OTHER);
+        verify(chatBlockRepository).deleteIfExists(new BlockId(ME, OTHER));
         verify(groupInviteRepository).deleteBetween(ME, OTHER);
         verify(friendshipRepository).delete(theirs);
         verify(notificationService).removeFriendRequest(ME, OTHER);   // I was the receiver
@@ -119,5 +122,37 @@ class BlockServiceTest {
         when(blockRepository.existsById(new BlockId(OTHER, ME))).thenReturn(true);
         AppException revEx = assertThrows(AppException.class, () -> service.block(ME, OTHER));
         assertEquals(HttpStatus.NOT_FOUND, revEx.getStatus());
+    }
+
+    @Test
+    void blockMessages_insertsChatBlockWithoutTouchingFollowOrFriendship() {
+        when(accountRepository.findById(OTHER)).thenReturn(Optional.of(account(AccountRole.USER, AccountStatus.ACTIVE)));
+        when(blockRepository.existsById(new BlockId(OTHER, ME))).thenReturn(false);
+        when(blockRepository.existsById(new BlockId(ME, OTHER))).thenReturn(false);
+
+        service.blockMessages(ME, OTHER);
+
+        verify(chatBlockRepository).insertIgnore(ME, OTHER);
+        verify(followRepository, never()).deleteBetween(any(), any());
+        verify(friendshipRepository, never()).delete(any());
+    }
+
+    @Test
+    void blockMessages_whenAlreadyProfileBlocked_throwsBadRequest() {
+        when(accountRepository.findById(OTHER)).thenReturn(Optional.of(account(AccountRole.USER, AccountStatus.ACTIVE)));
+        when(blockRepository.existsById(new BlockId(OTHER, ME))).thenReturn(false);
+        when(blockRepository.existsById(new BlockId(ME, OTHER))).thenReturn(true);
+
+        AppException ex = assertThrows(AppException.class, () -> service.blockMessages(ME, OTHER));
+
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        verify(chatBlockRepository, never()).insertIgnore(any(), any());
+    }
+
+    @Test
+    void unblockMessages_deletesChatBlock() {
+        service.unblockMessages(ME, OTHER);
+
+        verify(chatBlockRepository).deleteIfExists(new BlockId(ME, OTHER));
     }
 }

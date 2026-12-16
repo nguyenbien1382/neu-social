@@ -10,6 +10,7 @@ import vn.neu.edu.social.common.AppException;
 import vn.neu.edu.social.social.entity.BlockId;
 import vn.neu.edu.social.social.entity.FriendshipStatus;
 import vn.neu.edu.social.social.repository.BlockRepository;
+import vn.neu.edu.social.social.repository.ChatBlockRepository;
 import vn.neu.edu.social.social.repository.FriendshipRepository;
 
 @Component
@@ -19,6 +20,7 @@ public class SocialGuard {
     private final AccountRepository accountRepository;
     private final FriendshipRepository friendshipRepository;
     private final BlockRepository blockRepository;
+    private final ChatBlockRepository chatBlockRepository;
 
     public boolean areFriends(Long a, Long b) {
         // A friendship is kept while one side blocks the other, but it does not count until unblocked
@@ -35,6 +37,21 @@ public class SocialGuard {
     /** Is there a block between a and b, in either direction? */
     public boolean isBlocked(Long a, Long b) {
         return blockRepository.existsEitherWay(a, b);
+    }
+
+    /** Did blocker block direct messages from blocked? (one direction) */
+    public boolean hasBlockedMessages(Long blocker, Long blocked) {
+        return chatBlockRepository.existsById(new BlockId(blocker, blocked));
+    }
+
+    /** Is there a message-only block between a and b, in either direction? */
+    public boolean isMessageBlocked(Long a, Long b) {
+        return chatBlockRepository.existsEitherWay(a, b);
+    }
+
+    /** Is direct messaging blocked between a and b (either full profile block or message-only block)? */
+    public boolean isChatBlocked(Long a, Long b) {
+        return isBlocked(a, b) || isMessageBlocked(a, b);
     }
 
     public boolean isActive(Long accountId) {

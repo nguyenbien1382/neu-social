@@ -16,6 +16,8 @@ export const socialApi = {
   unfollow: (id) => api.delete(`/users/${id}/follow`).then(unwrap),
   block: (id) => api.post(`/users/${id}/block`).then(unwrap),
   unblock: (id) => api.delete(`/users/${id}/block`).then(unwrap),
+  blockMessages: (id) => api.post(`/users/${id}/chat-block`).then(unwrap),
+  unblockMessages: (id) => api.delete(`/users/${id}/chat-block`).then(unwrap),
 
   friends: list('/friends'),
   // Every friend, for pickers: the backend caps a page at 50, so walk through all the pages
@@ -30,6 +32,7 @@ export const socialApi = {
   incoming: list('/friends/requests/incoming'),
   outgoing: list('/friends/requests/outgoing'),
   blocks: list('/users/me/blocks'),
+  chatBlocks: list('/users/me/chat-blocks'),
 
   // Someone else's lists (403 when their profile is restricted). kind = friends | followers | following | mutual-friends
   userList: (userId, kind, page = 0) =>

@@ -24,6 +24,9 @@ export const chatApi = {
   removeMember: (id, accountId) => api.delete(`/conversations/${id}/members/${accountId}`).then(unwrap),
   leave: (id) => api.post(`/conversations/${id}/leave`).then(unwrap),
   mute: (id, muted) => api.put(`/conversations/${id}/mute`, { muted }).then(unwrap),
+  clearDirect: (id) => api.post(`/conversations/${id}/clear`).then(unwrap),
+  blockMessages: (id) => api.post(`/conversations/${id}/block-messages`).then(unwrap),
+  unblockMessages: (id) => api.delete(`/conversations/${id}/block-messages`).then(unwrap),
   markRead: (id) => api.post(`/conversations/${id}/read`).then(unwrap),
   messages: (id, before) =>
     api.get(`/conversations/${id}/messages`, { params: { before, size: 30 } }).then(unwrap),

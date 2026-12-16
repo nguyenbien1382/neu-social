@@ -103,6 +103,7 @@ public class AccountDeletionService {
         cleanup.deleteFriendships(id);
         cleanup.deleteFollows(id);
         cleanup.deleteBlocks(id);
+        cleanup.deleteChatBlocks(id);
         cleanup.deleteCourseFollows(id);
         cleanup.deletePostLikes(id);
         cleanup.deleteCommentLikes(id);

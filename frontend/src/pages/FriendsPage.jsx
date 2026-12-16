@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
-import { Alert, Badge, Box, Button, Paper, Tab, Tabs } from '@mui/material';
+import { Alert, Badge, Box, Button, Divider, Paper, Tab, Tabs, Typography } from '@mui/material';
 import { Ban, Send, UserRoundPlus, Users } from 'lucide-react';
 import { socialApi } from '../api/socialApi';
 import { useIncomingCount, useSocialAction, useUserList } from '../hooks/useSocial';
@@ -40,7 +40,7 @@ export default function FriendsPage() {
                    : t.label} />
           ))}
         </Tabs>
-        <UserList key={current.key} tab={current} />
+        {current.key === 'blocks' ? <BlocksPanel /> : <UserList key={current.key} tab={current} />}
       </Paper>
       {current.key === 'friends' && (
         <Box sx={{ mt: 2 }}><SuggestionsCard size={10} title="Gợi ý kết bạn" /></Box>
@@ -86,6 +86,7 @@ function FriendRow({ item, tab }) {
     incoming: <>{button('Chấp nhận', 'accept', 'contained')}{button('Từ chối', 'reject')}</>,
     outgoing: button('Hủy lời mời', 'cancelRequest'),
     blocks: button('Bỏ chặn', 'unblock'),
+    chatBlocks: button('Bỏ chặn tin nhắn', 'unblockMessages'),
   }[tab.key];
 
   return (
@@ -93,6 +94,65 @@ function FriendRow({ item, tab }) {
       <UserRow user={user} actions={actions}
                secondary={item.since && `${tab.since} ${new Date(item.since).toLocaleDateString('vi-VN')}`} />
       {action.isError && <Alert severity="error" sx={{ mx: 2, mb: 1 }}>{getErrorMessage(action.error)}</Alert>}
+    </>
+  );
+}
+
+const PROFILE_BLOCKS_TAB = { key: 'blocks', since: 'Chặn lúc' };
+const CHAT_BLOCKS_TAB = { key: 'chatBlocks', since: 'Chặn tin nhắn lúc' };
+
+function BlocksPanel() {
+  const profileBlocks = useUserList(['blocks'], socialApi.blocks);
+  const chatBlocks = useUserList(['chatBlocks'], socialApi.chatBlocks);
+
+  if (profileBlocks.isLoading || chatBlocks.isLoading) return <LoadingState compact />;
+  if (profileBlocks.isError) return <ErrorState compact error={profileBlocks.error} onRetry={() => profileBlocks.refetch()} />;
+  if (chatBlocks.isError) return <ErrorState compact error={chatBlocks.error} onRetry={() => chatBlocks.refetch()} />;
+
+  const profileItems = profileBlocks.data.pages.flatMap((p) => p.items);
+  const chatItems = chatBlocks.data.pages.flatMap((p) => p.items);
+
+  if (profileItems.length === 0 && chatItems.length === 0) {
+    return <EmptyState icon={Ban} title="Bạn chưa chặn ai." />;
+  }
+
+  return (
+    <>
+      {profileItems.length > 0 && (
+        <Box>
+          <Box sx={{ px: 2, pt: 1.5, pb: 0.75 }}>
+            <Typography variant="overline" color="text.secondary" component="h3">
+              Chặn trang cá nhân (chặn tất cả)
+            </Typography>
+          </Box>
+          {profileItems.map((item) => <FriendRow key={`p-${item.user.id}`} item={item} tab={PROFILE_BLOCKS_TAB} />)}
+          {profileBlocks.hasNextPage && (
+            <Box sx={{ textAlign: 'center', py: 1.25, borderTop: 1, borderColor: 'divider' }}>
+              <Button size="small" onClick={() => profileBlocks.fetchNextPage()} disabled={profileBlocks.isFetchingNextPage}>
+                {profileBlocks.isFetchingNextPage ? 'Đang tải...' : 'Xem thêm'}
+              </Button>
+            </Box>
+          )}
+        </Box>
+      )}
+      {profileItems.length > 0 && chatItems.length > 0 && <Divider />}
+      {chatItems.length > 0 && (
+        <Box>
+          <Box sx={{ px: 2, pt: 1.5, pb: 0.75 }}>
+            <Typography variant="overline" color="text.secondary" component="h3">
+              Chặn tin nhắn (chỉ chặn nhắn tin 1-1)
+            </Typography>
+          </Box>
+          {chatItems.map((item) => <FriendRow key={`c-${item.user.id}`} item={item} tab={CHAT_BLOCKS_TAB} />)}
+          {chatBlocks.hasNextPage && (
+            <Box sx={{ textAlign: 'center', py: 1.25, borderTop: 1, borderColor: 'divider' }}>
+              <Button size="small" onClick={() => chatBlocks.fetchNextPage()} disabled={chatBlocks.isFetchingNextPage}>
+                {chatBlocks.isFetchingNextPage ? 'Đang tải...' : 'Xem thêm'}
+              </Button>
+            </Box>
+          )}
+        </Box>
+      )}
     </>
   );
 }

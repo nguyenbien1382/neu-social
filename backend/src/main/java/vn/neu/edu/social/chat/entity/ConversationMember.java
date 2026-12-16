@@ -33,6 +33,13 @@ public class ConversationMember {
     @Column(name = "request_pending", nullable = false)
     private boolean requestPending = false;
 
+    /** Direct chat cleared "for me": messages with id <= clearedMessageId are hidden from this member. */
+    @Column(name = "cleared_at")
+    private LocalDateTime clearedAt;
+
+    @Column(name = "cleared_message_id")
+    private Long clearedMessageId;
+
     @CreationTimestamp
     @Column(name = "joined_at", nullable = false, updatable = false)
     private LocalDateTime joinedAt;

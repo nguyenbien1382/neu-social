@@ -27,6 +27,7 @@ import vn.neu.edu.social.post.repository.PostRepository;
 import vn.neu.edu.social.post.service.PostAccessPolicy;
 import vn.neu.edu.social.post.service.PostAssembler;
 import vn.neu.edu.social.social.dto.UserCard;
+import vn.neu.edu.social.social.service.SocialGuard;
 import vn.neu.edu.social.social.service.UserCardMapper;
 
 import java.time.LocalDateTime;
@@ -50,6 +51,7 @@ public class ChatAssembler {
     private final PostRepository postRepository;
     private final PostAccessPolicy postAccessPolicy;
     private final PostAssembler postAssembler;
+    private final SocialGuard socialGuard;
     private final UserCardMapper userCards;
     private final FileStorageService fileStorageService;
 
@@ -94,6 +96,14 @@ public class ChatAssembler {
                             .map(id -> card(cards, id)).toList()
                     : List.of();
 
+            boolean direct = c.getType() == ConversationType.DIRECT;
+            Long otherId = (direct && other != null) ? other.id() : null;
+            boolean blockedByMe = otherId != null && socialGuard.hasBlocked(me, otherId);
+            boolean messageBlockedByMe = otherId != null && socialGuard.hasBlockedMessages(me, otherId);
+            boolean chatBlocked = otherId != null && socialGuard.isChatBlocked(me, otherId);
+            boolean peerActive = !direct || (otherId != null && socialGuard.isActive(otherId));
+            boolean friendWithOther = otherId != null && peerActive && socialGuard.areFriends(me, otherId);
+
             return new ConversationResponse(c.getId(), c.getType().name(), name, avatar, other,
                     list.size(),
                     mine == null ? null : mine.getRole().name(),
@@ -102,8 +112,13 @@ public class ChatAssembler {
                     preview(latest.get(c.getId()), cards),
                     previews,
                     mine != null && mine.isRequestPending(),
-                    c.getType() == ConversationType.DIRECT && list.stream().anyMatch(m ->
-                            !m.getId().getAccountId().equals(me) && m.isRequestPending()));
+                    direct && list.stream().anyMatch(m ->
+                            !m.getId().getAccountId().equals(me) && m.isRequestPending()),
+                    blockedByMe,
+                    messageBlockedByMe,
+                    chatBlocked,
+                    peerActive,
+                    friendWithOther);
         }).toList();
     }
 
@@ -126,6 +141,10 @@ public class ChatAssembler {
      * viewer joined the group chat, and that quote must not show its text.
      */
     public List<MessageResponse> toMessages(List<Message> messages, AuthUser viewer, LocalDateTime since) {
+        return toMessages(messages, viewer, since, 0L);
+    }
+
+    public List<MessageResponse> toMessages(List<Message> messages, AuthUser viewer, LocalDateTime since, long afterId) {
         if (messages.isEmpty()) return List.of();
         List<Long> ids = messages.stream().map(Message::getId).toList();
 
@@ -140,7 +159,9 @@ public class ChatAssembler {
 
         Set<Long> accountIds = messages.stream().map(Message::getSenderId).collect(Collectors.toSet());
         quoted.values().stream()
-                .filter(q -> !q.getCreatedAt().isBefore(since) && !hiddenReplies.contains(q.getId()))
+                .filter(q -> !q.getCreatedAt().isBefore(since)
+                        && (afterId <= 0 || q.getId() == null || q.getId() > afterId)
+                        && !hiddenReplies.contains(q.getId()))
                 .forEach(q -> accountIds.add(q.getSenderId()));
         Map<Long, UserCard> cards = userCards.load(accountIds);
 
@@ -163,6 +184,7 @@ public class ChatAssembler {
                     : new AttachmentItem(f.getId(), f.getFileType().name(), f.getOriginalName(),
                                          f.getSize(), fileStorageService.publicUrl(f));
             Message q = m.getReplyToId() == null ? null : quoted.get(m.getReplyToId());
+            boolean clearedQuote = q != null && afterId > 0 && q.getId() != null && q.getId() <= afterId;
             return new MessageResponse(m.getId(), m.getConversationId(), card(cards, m.getSenderId()),
                     m.getMessageType().name(),
                     gone ? null : m.getContent(),
@@ -170,7 +192,7 @@ public class ChatAssembler {
                     gone || m.getPostId() == null ? null : posts.get(m.getPostId()),
                     m.getCreatedAt(), m.getSenderId().equals(viewer.id()),
                     recalled, m.isForwarded(), m.isPinned(),
-                    q == null ? null : quote(q, cards, since, hiddenReplies.contains(q.getId())),
+                    q == null ? null : quote(q, cards, since, hiddenReplies.contains(q.getId()) || clearedQuote),
                     gone ? List.of() : summarize(reactions.getOrDefault(m.getId(), List.of()), viewer.id()),
                     m.getEditedAt() != null && !gone,
                     m.isHidden() && !recalled);

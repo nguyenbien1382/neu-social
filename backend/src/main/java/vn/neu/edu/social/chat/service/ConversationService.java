@@ -31,8 +31,11 @@ import vn.neu.edu.social.common.realtime.RealtimePublisher;
 import vn.neu.edu.social.notification.service.NotificationService;
 import vn.neu.edu.social.social.dto.UserCard;
 import vn.neu.edu.social.social.repository.FriendshipRepository;
+import vn.neu.edu.social.social.service.BlockService;
 import vn.neu.edu.social.social.service.SocialGuard;
 import vn.neu.edu.social.social.service.UserCardMapper;
+
+import java.time.LocalDateTime;
 
 import java.util.Collection;
 import java.util.HashSet;
@@ -53,6 +56,7 @@ public class ConversationService {
     private final MessageRepository messageRepository;
     private final ChatAccess chatAccess;
     private final ChatAssembler assembler;
+    private final BlockService blockService;
     private final SocialGuard socialGuard;
     private final UserCardMapper userCards;
     private final RealtimePublisher publisher;
@@ -310,6 +314,42 @@ public class ConversationService {
         publisher.publish(List.of(me.id()), RealtimeEvent.conversation(id));
     }
 
+    /** Clears a DIRECT conversation for me only: hides the chat and all current messages on my side. */
+    @Transactional
+    public void clearDirect(AuthUser me, Long id) {
+        Conversation c = load(id);
+        ConversationMember mine = chatAccess.requireMember(id, me.id());
+        if (c.getType() != ConversationType.DIRECT) {
+            throw bad("Thao tác chỉ áp dụng cho cuộc trò chuyện 1-1");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        mine.setClearedAt(now);
+        messageRepository.findFirstByConversationIdOrderByIdDesc(id).ifPresent(last -> {
+            mine.setClearedMessageId(last.getId());
+            if (mine.getLastReadMessageId() == null || last.getId() > mine.getLastReadMessageId()) {
+                mine.setLastReadMessageId(last.getId());
+                mine.setLastReadAt(last.getCreatedAt());
+            }
+        });
+        publisher.publish(List.of(me.id()), RealtimeEvent.conversation(id));
+    }
+
+    /** Blocks direct messages only with the peer of a DIRECT conversation (profile/posts stay unaffected). */
+    @Transactional
+    public void blockDirectMessages(AuthUser me, Long id) {
+        Long otherId = requireDirectPeerId(me.id(), id);
+        blockService.blockMessages(me.id(), otherId);
+        notifyMembers(id);
+    }
+
+    /** Unblocks direct messages with the peer of a DIRECT conversation. */
+    @Transactional
+    public void unblockDirectMessages(AuthUser me, Long id) {
+        Long otherId = requireDirectPeerId(me.id(), id);
+        blockService.unblockMessages(me.id(), otherId);
+        notifyMembers(id);
+    }
+
     @Transactional
     public void markRead(AuthUser me, Long id) {
         ConversationMember mine = chatAccess.requireMember(id, me.id());
@@ -343,6 +383,18 @@ public class ConversationService {
         Conversation c = load(id);
         if (c.getType() != ConversationType.GROUP) throw bad("Thao tác chỉ áp dụng cho nhóm chat");
         return c;
+    }
+
+    private Long requireDirectPeerId(Long me, Long id) {
+        Conversation c = load(id);
+        chatAccess.requireMember(id, me);
+        if (c.getType() != ConversationType.DIRECT) {
+            throw bad("Thao tác chỉ áp dụng cho cuộc trò chuyện 1-1");
+        }
+        return memberRepository.findAccountIds(id).stream()
+                .filter(accountId -> !accountId.equals(me))
+                .findFirst()
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng"));
     }
 
     private Conversation requireGroupForUpdate(Long id) {

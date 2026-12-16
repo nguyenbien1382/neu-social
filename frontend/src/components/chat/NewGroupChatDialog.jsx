@@ -12,18 +12,18 @@ import PickRow from '../ui/PickRow';
 const MIN_MEMBERS = 2;
 const MAX_FRIENDS = 49; // backend MAX_MEMBERS = 50 (creator + 49 friends)
 
-export default function NewGroupChatDialog({ open, onClose }) {
+export default function NewGroupChatDialog({ open, onClose, initialMemberId = null }) {
   const { data: friends = [], isLoading } = useAllFriends(open);
   const create = useCreateGroupChat();
   const [name, setName] = useState('');
-  const [selected, setSelected] = useState([]);
+  const [selected, setSelected] = useState(() => (initialMemberId ? [initialMemberId] : []));
 
   const toggle = (id) =>
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length < MAX_FRIENDS ? [...s, id] : s));
 
   const resetAndClose = () => {
     setName('');
-    setSelected([]);
+    setSelected(initialMemberId ? [initialMemberId] : []);
     create.reset();
     onClose();
   };

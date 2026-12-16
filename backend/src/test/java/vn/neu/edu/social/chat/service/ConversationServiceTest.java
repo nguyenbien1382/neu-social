@@ -15,6 +15,7 @@ import vn.neu.edu.social.chat.entity.Conversation;
 import vn.neu.edu.social.chat.entity.ConversationMember;
 import vn.neu.edu.social.chat.entity.ConversationRole;
 import vn.neu.edu.social.chat.entity.ConversationType;
+import vn.neu.edu.social.chat.entity.Message;
 import vn.neu.edu.social.chat.repository.ConversationMemberRepository;
 import vn.neu.edu.social.chat.repository.ConversationRepository;
 import vn.neu.edu.social.chat.repository.MessageRepository;
@@ -24,9 +25,11 @@ import vn.neu.edu.social.common.realtime.RealtimePublisher;
 import vn.neu.edu.social.file.service.FileStorageService;
 import vn.neu.edu.social.notification.service.NotificationService;
 import vn.neu.edu.social.social.repository.FriendshipRepository;
+import vn.neu.edu.social.social.service.BlockService;
 import vn.neu.edu.social.social.service.SocialGuard;
 import vn.neu.edu.social.social.service.UserCardMapper;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -50,6 +53,7 @@ class ConversationServiceTest {
     @Mock MessageRepository messageRepository;
     @Mock ChatAccess chatAccess;
     @Mock ChatAssembler assembler;
+    @Mock BlockService blockService;
     @Mock SocialGuard socialGuard;
     @Mock UserCardMapper userCards;
     @Mock RealtimePublisher publisher;
@@ -121,7 +125,8 @@ class ConversationServiceTest {
         group.setName("Old Name");
 
         ConversationResponse response = new ConversationResponse(
-                GROUP_ID, "GROUP", "New Name", null, null, 3, "ADMIN", false, 0, null, List.of(), false, false);
+                GROUP_ID, "GROUP", "New Name", null, null, 3, "ADMIN", false, 0, null, List.of(), false, false,
+                false, false, false, true, false);
 
         when(chatAccess.requireAdmin(GROUP_ID, ADMIN.id()))
                 .thenReturn(new ConversationMember(GROUP_ID, ADMIN.id(), ConversationRole.ADMIN));
@@ -134,5 +139,60 @@ class ConversationServiceTest {
         assertEquals("New Name", group.getName());
         assertEquals("New Name", result.name());
         verify(publisher).publish(List.of(1L, 2L, 3L), RealtimeEvent.conversation(GROUP_ID));
+    }
+
+    @Test
+    void clearDirect_setsClearedMessageIdAndAdvancesLastRead() {
+        Conversation direct = new Conversation();
+        direct.setId(GROUP_ID);
+        direct.setType(ConversationType.DIRECT);
+        ConversationMember mine = new ConversationMember(GROUP_ID, ADMIN.id(), ConversationRole.MEMBER);
+        Message latest = new Message();
+        latest.setId(99L);
+        latest.setCreatedAt(LocalDateTime.of(2026, 12, 16, 10, 0));
+
+        when(conversationRepository.findById(GROUP_ID)).thenReturn(Optional.of(direct));
+        when(chatAccess.requireMember(GROUP_ID, ADMIN.id())).thenReturn(mine);
+        when(messageRepository.findFirstByConversationIdOrderByIdDesc(GROUP_ID)).thenReturn(Optional.of(latest));
+
+        service.clearDirect(ADMIN, GROUP_ID);
+
+        assertEquals(99L, mine.getClearedMessageId());
+        assertEquals(99L, mine.getLastReadMessageId());
+        assertEquals(latest.getCreatedAt(), mine.getLastReadAt());
+        verify(publisher).publish(List.of(ADMIN.id()), RealtimeEvent.conversation(GROUP_ID));
+    }
+
+    @Test
+    void clearDirect_onGroupConversation_throwsBadRequest() {
+        Conversation group = new Conversation();
+        group.setId(GROUP_ID);
+        group.setType(ConversationType.GROUP);
+
+        when(conversationRepository.findById(GROUP_ID)).thenReturn(Optional.of(group));
+        when(chatAccess.requireMember(GROUP_ID, ADMIN.id()))
+                .thenReturn(new ConversationMember(GROUP_ID, ADMIN.id(), ConversationRole.ADMIN));
+
+        AppException ex = assertThrows(AppException.class, () -> service.clearDirect(ADMIN, GROUP_ID));
+
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+    }
+
+    @Test
+    void blockAndUnblockDirectMessages_delegatesToBlockServiceAndNotifiesMembers() {
+        Conversation direct = new Conversation();
+        direct.setId(GROUP_ID);
+        direct.setType(ConversationType.DIRECT);
+
+        when(conversationRepository.findById(GROUP_ID)).thenReturn(Optional.of(direct));
+        when(chatAccess.requireMember(GROUP_ID, ADMIN.id()))
+                .thenReturn(new ConversationMember(GROUP_ID, ADMIN.id(), ConversationRole.MEMBER));
+        when(memberRepository.findAccountIds(GROUP_ID)).thenReturn(List.of(ADMIN.id(), MEMBER.id()));
+
+        service.blockDirectMessages(ADMIN, GROUP_ID);
+        verify(blockService).blockMessages(ADMIN.id(), MEMBER.id());
+
+        service.unblockDirectMessages(ADMIN, GROUP_ID);
+        verify(blockService).unblockMessages(ADMIN.id(), MEMBER.id());
     }
 }

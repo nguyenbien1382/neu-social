@@ -153,6 +153,24 @@ public class ConversationController {
         return ApiResponse.ok(null);
     }
 
+    @PostMapping("/{id}/clear")
+    public ApiResponse<Void> clearDirect(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {
+        conversationService.clearDirect(me, id);
+        return ApiResponse.ok(null);
+    }
+
+    @PostMapping("/{id}/block-messages")
+    public ApiResponse<Void> blockDirectMessages(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {
+        conversationService.blockDirectMessages(me, id);
+        return ApiResponse.ok(null);
+    }
+
+    @DeleteMapping("/{id}/block-messages")
+    public ApiResponse<Void> unblockDirectMessages(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {
+        conversationService.unblockDirectMessages(me, id);
+        return ApiResponse.ok(null);
+    }
+
     @PostMapping("/{id}/read")
     public ApiResponse<Void> markRead(@AuthenticationPrincipal AuthUser me, @PathVariable Long id) {
         conversationService.markRead(me, id);

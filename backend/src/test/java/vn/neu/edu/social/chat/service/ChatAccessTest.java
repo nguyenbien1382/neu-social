@@ -108,4 +108,48 @@ class ChatAccessTest {
 
         assertEquals(HttpStatus.NOT_FOUND, e.getStatus());
     }
+
+    @Test
+    void directChat_whenMessageBlocked_rejectsInteractions() {
+        Conversation c = new Conversation();
+        c.setType(ConversationType.DIRECT);
+        when(conversationRepository.findById(CONVERSATION)).thenReturn(Optional.of(c));
+        when(memberRepository.findAccountIds(CONVERSATION)).thenReturn(List.of(ME, 2L));
+        when(socialGuard.isBlocked(ME, 2L)).thenReturn(false);
+        when(socialGuard.isMessageBlocked(ME, 2L)).thenReturn(true);
+
+        AppException e = assertThrows(AppException.class,
+                () -> chatAccess.requireNotBlockedInDirect(CONVERSATION, ME));
+
+        assertEquals(HttpStatus.FORBIDDEN, e.getStatus());
+    }
+
+    @Test
+    void directChat_messageAtOrBeforeClearedMessageId_isNotFound() {
+        ConversationMember member = new ConversationMember(CONVERSATION, ME, ConversationRole.MEMBER);
+        member.setJoinedAt(JOINED);
+        member.setClearedMessageId(MESSAGE);
+        when(memberRepository.findById(new ConversationMemberId(CONVERSATION, ME))).thenReturn(Optional.of(member));
+
+        Message m = new Message();
+        m.setId(MESSAGE);
+        m.setConversationId(CONVERSATION);
+        m.setCreatedAt(JOINED);
+        when(messageRepository.findById(MESSAGE)).thenReturn(Optional.of(m));
+
+        AppException e = assertThrows(AppException.class, () -> chatAccess.requireMessage(MESSAGE, ME));
+
+        assertEquals(HttpStatus.NOT_FOUND, e.getStatus());
+    }
+
+    @Test
+    void directChat_messageAfterClearedMessageId_isVisible() {
+        setUp(ConversationType.DIRECT, JOINED);
+        ConversationMember member = memberRepository.findById(new ConversationMemberId(CONVERSATION, ME)).orElseThrow();
+        member.setClearedMessageId(MESSAGE - 1);
+        Message m = messageRepository.findById(MESSAGE).orElseThrow();
+        m.setId(MESSAGE);
+
+        assertSame(m, chatAccess.requireMessage(MESSAGE, ME));
+    }
 }

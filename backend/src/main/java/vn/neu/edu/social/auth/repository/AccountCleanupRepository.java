@@ -29,6 +29,10 @@ public interface AccountCleanupRepository extends Repository<Account, Long> {
     int deleteBlocks(@Param("id") Long id);
 
     @Modifying
+    @Query(value = "DELETE FROM chat_blocks WHERE blocker_id = :id OR blocked_id = :id", nativeQuery = true)
+    int deleteChatBlocks(@Param("id") Long id);
+
+    @Modifying
     @Query(value = "DELETE FROM course_follows WHERE account_id = :id", nativeQuery = true)
     int deleteCourseFollows(@Param("id") Long id);
 

@@ -230,6 +230,9 @@ const ACTIONS = {
   removeMember: (id, { accountId }) => chatApi.removeMember(id, accountId),
   leave: (id) => chatApi.leave(id),
   mute: (id, { muted }) => chatApi.mute(id, muted),
+  clearDirect: (id) => chatApi.clearDirect(id),
+  blockMessages: (id) => chatApi.blockMessages(id),
+  unblockMessages: (id) => chatApi.unblockMessages(id),
 };
 
 /** action.mutate({ action: 'mute', muted: true }) */
@@ -242,7 +245,7 @@ export function useChatAction(id) {
       queryClient.invalidateQueries({ queryKey: ['conversations', 'list'] });
       queryClient.invalidateQueries({ queryKey: ['conversations', 'unread'] });
       queryClient.invalidateQueries({ queryKey: ['conversations', 'requestCount'] });
-      if ((action === 'leave' || action === 'deleteGroup') && !error) {
+      if ((action === 'leave' || action === 'deleteGroup' || action === 'clearDirect') && !error) {
         queryClient.removeQueries({ queryKey: ['conversations', 'detail', numId] });
         queryClient.removeQueries({ queryKey: ['conversations', 'members', numId] });
         queryClient.removeQueries({ queryKey: ['conversations', 'pins', numId] });
@@ -252,6 +255,10 @@ export function useChatAction(id) {
       } else {
         queryClient.invalidateQueries({ queryKey: ['conversations', 'detail', numId] });
         queryClient.invalidateQueries({ queryKey: ['conversations', 'members', numId] });
+        if (action === 'blockMessages' || action === 'unblockMessages') {
+          queryClient.invalidateQueries({ queryKey: ['conversations', 'reads', numId] });
+          queryClient.invalidateQueries({ queryKey: ['chatBlocks'] });
+        }
       }
     },
   });

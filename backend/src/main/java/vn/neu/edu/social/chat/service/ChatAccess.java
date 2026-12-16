@@ -46,14 +46,15 @@ public class ChatAccess {
         return m;
     }
 
-    /** True if this is a DIRECT conversation and there is a block between me and the other person. */
+    /** True if this is a DIRECT conversation and there is a profile block or message-only block between me and the other person. */
     public boolean isBlockedInDirect(Long conversationId, Long me) {
         boolean direct = conversationRepository.findById(conversationId)
                 .map(c -> c.getType() == ConversationType.DIRECT)
                 .orElse(false);
         if (!direct) return false;
         return memberRepository.findAccountIds(conversationId).stream()
-                .anyMatch(id -> !id.equals(me) && socialGuard.isBlocked(me, id));
+                .anyMatch(id -> !id.equals(me)
+                        && (socialGuard.isBlocked(me, id) || socialGuard.isMessageBlocked(me, id)));
     }
 
     /** Rejects write/interaction actions in a DIRECT chat when either side has blocked the other. */
@@ -95,8 +96,16 @@ public class ChatAccess {
         return group ? member.getJoinedAt() : BEGINNING;
     }
 
+    /** Message id boundary for direct chat "Xóa đoạn chat phía tôi" (0 means nothing cleared). */
+    public long clearedAfterId(ConversationMember member) {
+        return member.getClearedMessageId() == null ? 0L : member.getClearedMessageId();
+    }
+
     /** Was this message sent at a time the member may see? */
     public boolean canSee(ConversationMember member, Message m) {
+        if (member.getClearedMessageId() != null && m.getId() != null && m.getId() <= member.getClearedMessageId()) {
+            return false;
+        }
         return !m.getCreatedAt().isBefore(historyStart(member));
     }
 
